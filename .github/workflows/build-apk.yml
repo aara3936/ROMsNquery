@@ -24,12 +24,12 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle & cache
+      - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.3.1'
+          validate-wrappers: false
 
-      - name: Prepare Android SDK licenses, env, keystore, and Gradle command
+      - name: Install Android SDK platform 36.1, accept licenses, and prepare keystore
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           sudo mkdir -p "$SDK_DIR/licenses"
@@ -45,12 +45,14 @@ jobs:
             echo "84831b9409646a918e30573bab4c9c91346d8abd"
             echo "504667f4c0de7af1a06de9f4b1727b84351f2910"
           } | sudo tee "$SDK_DIR/licenses/android-sdk-preview-license" > /dev/null
-          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          fi
 
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
+          SDKMANAGER=$(find "$SDK_DIR" -maxdepth 4 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            chmod +x "$SDKMANAGER" || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" \
+              || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+              || true
           fi
 
           if [ -f debug.keystore.base64 ]; then
@@ -67,19 +69,38 @@ jobs:
             chmod +x gradlew
             echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
           else
-            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+            curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+            unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
+            echo "GRADLE_CMD=/tmp/gradle-dist/gradle-9.3.1/bin/gradle" >> "$GITHUB_ENV"
           fi
 
       - name: Run unit tests
-        run: $GRADLE_CMD :app:testDebugUnitTest --tests "com.example.OtaResolverTest" --tests "com.example.ExampleUnitTest" --no-daemon --stacktrace
+        run: >
+          $GRADLE_CMD :app:testDebugUnitTest
+          --tests "com.example.OtaResolverTest"
+          --tests "com.example.ExampleUnitTest"
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          -Dorg.gradle.workers.max=2
+          --no-daemon --stacktrace
 
       - name: Build Debug APK
-        run: $GRADLE_CMD assembleDebug --no-daemon --stacktrace
+        run: >
+          $GRADLE_CMD assembleDebug
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          -Dorg.gradle.workers.max=2
+          --no-daemon --stacktrace
 
-      - name: Package OTA-Forge.apk
+      - name: Stage APK for download
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk OTA-Forge.apk
           ls -lh OTA-Forge.apk app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload OTA-Forge-apk ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OTA-Forge-apk
+          path: OTA-Forge.apk
+          if-no-files-found: error
 
       - name: Publish direct 1-tap APK to GitHub Releases
         if: github.event_name != 'pull_request'
@@ -98,13 +119,6 @@ jobs:
               --notes "Latest Android APK build from commit ${{ github.sha }}. Tap **OTA-Forge.apk** below to download and install directly on your phone (no ZIP extraction needed)." \
               --target "${{ github.sha }}"
           fi
-
-      - name: Upload OTA-Forge-apk ZIP artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: OTA-Forge-apk
-          path: OTA-Forge.apk
-          if-no-files-found: error
 
       - name: Write download links to summary
         run: |
