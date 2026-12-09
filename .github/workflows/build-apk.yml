@@ -2,9 +2,9 @@ name: Build OTA Forge APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 permissions:
@@ -24,34 +24,62 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK & licenses
-        uses: android-actions/setup-android@v3
-
-      - name: Setup Gradle cache
+      - name: Setup Gradle & cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
-      - name: Prepare debug keystore and wrapper
+      - name: Prepare Android SDK licenses, env, keystore, and Gradle command
         run: |
-          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sudo mkdir -p "$SDK_DIR/licenses"
+          sudo chmod -R a+rwX "$SDK_DIR"
+          {
+            echo ""
+            echo "24333f8a63b6825ea9c5514f83c2829b004d1fee"
+            echo "d56f5187479451eabf01fb78af6dfcb131a6481e"
+            echo "e9acab5b5fbb560a72cfaecce8946896ff6aab9d"
+          } | sudo tee "$SDK_DIR/licenses/android-sdk-license" > /dev/null
+          {
+            echo ""
+            echo "84831b9409646a918e30573bab4c9c91346d8abd"
+            echo "504667f4c0de7af1a06de9f4b1727b84351f2910"
+          } | sudo tee "$SDK_DIR/licenses/android-sdk-preview-license" > /dev/null
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
-          if [ ! -f debug.keystore ]; then
+
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || true
+          fi
+          if ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            rm -f debug.keystore
             keytool -genkeypair -v -keystore debug.keystore -storepass android \
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
-          chmod +x gradlew
+
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            chmod +x gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+          fi
 
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.OtaResolverTest" --tests "com.example.ExampleUnitTest" --no-daemon
+        run: $GRADLE_CMD :app:testDebugUnitTest --tests "com.example.OtaResolverTest" --tests "com.example.ExampleUnitTest" --no-daemon --stacktrace
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: $GRADLE_CMD assembleDebug --no-daemon --stacktrace
 
-      - name: Stage direct APK file
+      - name: Package OTA-Forge.apk
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk OTA-Forge.apk
-          ls -lh OTA-Forge.apk
+          ls -lh OTA-Forge.apk app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish direct 1-tap APK to GitHub Releases
         if: github.event_name != 'pull_request'
@@ -63,15 +91,15 @@ jobs:
             gh release upload latest-apk OTA-Forge.apk --clobber
             gh release edit latest-apk \
               --title "OTA Forge (Latest APK)" \
-              --notes "Latest Android APK build from commit ${{ github.sha }}. Tap **OTA-Forge.apk** below to download and install directly on your phone (no unzipping required)."
+              --notes "Latest Android APK build from commit ${{ github.sha }}. Tap **OTA-Forge.apk** below to download and install directly on your phone (no ZIP extraction needed)."
           else
             gh release create latest-apk OTA-Forge.apk \
               --title "OTA Forge (Latest APK)" \
-              --notes "Latest Android APK build from commit ${{ github.sha }}. Tap **OTA-Forge.apk** below to download and install directly on your phone (no unzipping required)." \
+              --notes "Latest Android APK build from commit ${{ github.sha }}. Tap **OTA-Forge.apk** below to download and install directly on your phone (no ZIP extraction needed)." \
               --target "${{ github.sha }}"
           fi
 
-      - name: Upload OTA Forge APK artifact (backup)
+      - name: Upload OTA-Forge-apk ZIP artifact
         uses: actions/upload-artifact@v4
         with:
           name: OTA-Forge-apk
@@ -80,7 +108,7 @@ jobs:
 
       - name: Write download links to summary
         run: |
-          echo "## OTA Forge APK Ready" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Direct 1-Tap Phone Download (No ZIP):** https://github.com/${{ github.repository }}/releases/tag/latest-apk" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Direct APK URL:** https://github.com/${{ github.repository }}/releases/download/latest-apk/OTA-Forge.apk" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Backup ZIP Artifact:** See **OTA-Forge-apk** under Artifacts at the bottom of this run." >> "$GITHUB_STEP_SUMMARY"
+          echo "## OTA Forge APK Built Successfully" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Direct 1-Tap Phone Download (APK directly, no ZIP):** https://github.com/${{ github.repository }}/releases/tag/latest-apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Direct File URL:** https://github.com/${{ github.repository }}/releases/download/latest-apk/OTA-Forge.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Backup ZIP Artifact (contains OTA-Forge.apk):** Download **OTA-Forge-apk** from the Artifacts section below." >> "$GITHUB_STEP_SUMMARY"
