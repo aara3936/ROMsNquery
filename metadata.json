@@ -1,0 +1,6 @@
+{
+  "name": "OTA Forge",
+  "description": "Custom ROM OTA updater, staged rollout inspector, and GitHub release engineering console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
