@@ -1,4 +1,4 @@
-package com.example.ui.admin
+package com.example.ui.developer_portal
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.OtaRelease
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
+import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
 import com.example.ui.InspectorSimulatorState
 import com.example.ui.OtaForgeUiState
@@ -61,17 +62,17 @@ import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.TraceStepRow
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
-import com.example.ui.updater.TraceStepRow
 import com.example.util.Formatters
 import kotlin.math.roundToInt
 
 @Composable
-fun AdminInspectorSyncTab(
+fun DeveloperInspectorAndSyncScreen(
   uiState: OtaForgeUiState,
   onFetchManifest: (String, String) -> Unit,
   onSelectActivePath: (String) -> Unit,
@@ -119,12 +120,11 @@ fun AdminInspectorSyncTab(
     verticalArrangement = Arrangement.spacedBy(14.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // 1. Fetch & Sync Banner
     item {
-      Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
         SectionCard(
           title = "GitHub Contents API Sync",
-          subtitle = "Pull remote {folder}/{device}/{region}.json, preview JSON, and commit updates",
+          subtitle = "Pull remote {folder}/{device}/{region}.json, preview JSON diff, and commit updates",
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -185,11 +185,7 @@ fun AdminInspectorSyncTab(
 
           if (admin.syncBannerMessage != null) {
             Spacer(modifier = Modifier.height(10.dp))
-            StatusMessageBanner(
-              message = admin.syncBannerMessage,
-              hint = null,
-              isError = false,
-            )
+            StatusMessageBanner(message = admin.syncBannerMessage, hint = null, isError = false)
           }
           if (admin.syncErrorMessage != null) {
             Spacer(modifier = Modifier.height(10.dp))
@@ -203,10 +199,9 @@ fun AdminInspectorSyncTab(
       }
     }
 
-    // 2. Staged Manifest Preview & Commit Card
     if (activeManifest != null) {
       item {
-        Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+        Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
           SectionCard(
             title = "Live JSON Preview & Commit",
             subtitle = activeManifest.path,
@@ -239,26 +234,69 @@ fun AdminInspectorSyncTab(
               Spacer(modifier = Modifier.height(8.dp))
             }
 
-            // Diff summary
-            Text(
-              text =
-                "Diff: ${activeManifest.originalReleases.size} remote -> ${activeManifest.releases.size} staged entries" +
-                  (activeManifest.lastSyncStatus?.let { " • $it" } ?: ""),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            var showDiffCompare by remember { mutableStateOf(false) }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text =
+                  "Diff: ${activeManifest.originalReleases.size} remote -> ${activeManifest.releases.size} staged" +
+                    (activeManifest.lastSyncStatus?.let { " • $it" } ?: ""),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              FilterChip(
+                selected = showDiffCompare,
+                onClick = { showDiffCompare = !showDiffCompare },
+                label = { Text(if (showDiffCompare) "Hide Diff" else "Side-by-Side Diff") },
+              )
+            }
             Spacer(modifier = Modifier.height(8.dp))
+
+            if (showDiffCompare) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Column(modifier = Modifier.padding(10.dp)) {
+                    Text("REMOTE JSON", style = MaterialTheme.typography.labelSmall, color = StatusAmber)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                      text = activeManifest.originalJson,
+                      style = TextStyle(fontFamily = MonoFontFamily, fontSize = 11.sp, lineHeight = 15.sp),
+                    )
+                  }
+                }
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = StatusEmerald.copy(alpha = 0.08f),
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Column(modifier = Modifier.padding(10.dp)) {
+                    Text("STAGED JSON", style = MaterialTheme.typography.labelSmall, color = StatusEmerald)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                      text = activeManifest.editableJson,
+                      style = TextStyle(fontFamily = MonoFontFamily, fontSize = 11.sp, lineHeight = 15.sp),
+                    )
+                  }
+                }
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+            }
 
             OutlinedTextField(
               value = activeManifest.editableJson,
               onValueChange = { onUpdateJson(activeManifest.path, it) },
               label = { Text("Editable JSON Array") },
-              textStyle =
-                TextStyle(
-                  fontFamily = MonoFontFamily,
-                  fontSize = 12.sp,
-                  lineHeight = 17.sp,
-                ),
+              textStyle = TextStyle(fontFamily = MonoFontFamily, fontSize = 12.sp, lineHeight = 17.sp),
               minLines = 8,
               maxLines = 16,
               isError = activeManifest.jsonParseError != null,
@@ -313,13 +351,12 @@ fun AdminInspectorSyncTab(
       }
     }
 
-    // 3. Release Query & Slab Inspector Simulator
     item {
       val sim = admin.inspector
-      Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
         SectionCard(
           title = "Release Query & Slab Inspector",
-          subtitle = "Simulate schedule gates, rollout bucket, and incremental/full fallback priority",
+          subtitle = "Simulate schedule gates, halt checks, rollout bucket, and incremental/full fallback priority",
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -349,10 +386,7 @@ fun AdminInspectorSyncTab(
           }
 
           Spacer(modifier = Modifier.height(8.dp))
-          Text(
-            text = "Simulated Rollout Bucket: ${sim.bucket}",
-            style = MaterialTheme.typography.titleSmall,
-          )
+          Text(text = "Simulated Rollout Bucket: ${sim.bucket}", style = MaterialTheme.typography.titleSmall)
           Slider(
             value = sim.bucket.toFloat(),
             onValueChange = { v -> onUpdateInspector { it.copy(bucket = v.roundToInt()) } },
@@ -398,12 +432,11 @@ fun AdminInspectorSyncTab(
       }
     }
 
-    // 4. Filterable Release Table
     item {
-      Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
         SectionCard(
           title = "Staged & Loaded Releases (${filteredReleases.size})",
-          subtitle = "Filter by channel, status, or slab window and tap Edit to modify in Release Form",
+          subtitle = "Filter by channel, status, or slab window and tap Edit to modify in Builds & Chains",
         ) {
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -454,7 +487,7 @@ fun AdminInspectorSyncTab(
 
     items(filteredReleases, key = { (path, rel) -> "$path-${rel.releaseId}" }) { (path, release) ->
       Surface(
-        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
@@ -474,10 +507,7 @@ fun AdminInspectorSyncTab(
               ReleaseStatusBadge(release.status)
             }
             Row {
-              IconButton(
-                onClick = { onEditRelease(release) },
-                modifier = Modifier.size(48.dp),
-              ) {
+              IconButton(onClick = { onEditRelease(release) }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Filled.Edit, contentDescription = "Edit release ${release.releaseId}")
               }
               IconButton(
@@ -504,11 +534,7 @@ fun AdminInspectorSyncTab(
 }
 
 @Composable
-private fun StatusMessageBanner(
-  message: String,
-  hint: String?,
-  isError: Boolean,
-) {
+private fun StatusMessageBanner(message: String, hint: String?, isError: Boolean) {
   val color = if (isError) StatusCoral else StatusEmerald
   Surface(
     shape = RoundedCornerShape(10.dp),
@@ -539,39 +565,71 @@ private fun StatusMessageBanner(
   }
 }
 
+private data class OutcomeDisplay(
+  val label: String,
+  val color: androidx.compose.ui.graphics.Color,
+  val summary: String,
+  val trace: List<TraceStep>,
+)
+
 @Composable
 private fun SimulatorOutcomeBox(resolution: UpdateResolution) {
-  val (label, color, summary, trace) =
+  val outcome =
     when (resolution) {
       is UpdateResolution.UpdateAvailable ->
-        listOf(
-          "MATCH: ${resolution.primaryRelease.toIncremental}",
-          StatusEmerald,
-          resolution.matchReason,
-          resolution.trace,
+        OutcomeDisplay(
+          label = "MATCH: ${resolution.primaryRelease.toIncremental}",
+          color = StatusEmerald,
+          summary = resolution.matchReason,
+          trace = resolution.trace,
         )
-      is UpdateResolution.HeldBack ->
-        listOf("HELD BACK", StatusAmber, resolution.reasonSummary, resolution.trace)
+      is UpdateResolution.ScheduledComingSoon ->
+        OutcomeDisplay(
+          label = "SCHEDULED",
+          color = StatusAmber,
+          summary = resolution.reasonSummary,
+          trace = resolution.trace,
+        )
+      is UpdateResolution.StagedNotInSlab ->
+        OutcomeDisplay(
+          label = "HELD IN SLAB",
+          color = StatusAmber,
+          summary = resolution.reasonSummary,
+          trace = resolution.trace,
+        )
+      is UpdateResolution.BuildHalted ->
+        OutcomeDisplay(
+          label = resolution.statusLabel,
+          color = StatusCoral,
+          summary = resolution.reasonSummary,
+          trace = resolution.trace,
+        )
       is UpdateResolution.UpToDate ->
-        listOf("UP TO DATE", StatusEmerald, "Already on ${resolution.currentIncremental}.", resolution.trace)
+        OutcomeDisplay(
+          label = "UP TO DATE",
+          color = StatusEmerald,
+          summary = "Already on ${resolution.currentIncremental}.",
+          trace = resolution.trace,
+        )
       is UpdateResolution.NoUpdateAvailable ->
-        listOf("NO MATCH", StatusSlate, resolution.reason, resolution.trace)
+        OutcomeDisplay(
+          label = "NO MATCH",
+          color = StatusSlate,
+          summary = resolution.reason,
+          trace = resolution.trace,
+        )
     }
-
-  val badgeColor = color as androidx.compose.ui.graphics.Color
-  @Suppress("UNCHECKED_CAST")
-  val steps = trace as List<com.example.domain.TraceStep>
 
   Surface(
     shape = RoundedCornerShape(12.dp),
-    color = badgeColor.copy(alpha = 0.1f),
-    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.4f)),
+    color = outcome.color.copy(alpha = 0.1f),
+    border = BorderStroke(1.dp, outcome.color.copy(alpha = 0.4f)),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      StatusBadge(text = label as String, color = badgeColor)
-      Text(text = summary as String, style = MaterialTheme.typography.bodySmall)
-      steps.forEach { step -> TraceStepRow(step) }
+      StatusBadge(text = outcome.label, color = outcome.color)
+      Text(text = outcome.summary, style = MaterialTheme.typography.bodySmall)
+      outcome.trace.forEach { step -> TraceStepRow(step) }
     }
   }
 }

@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -48,9 +50,9 @@ fun StatusBadge(
 ) {
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(6.dp),
+    shape = RoundedCornerShape(8.dp),
     color = color.copy(alpha = 0.16f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+    border = BorderStroke(1.dp, color.copy(alpha = 0.48f)),
   ) {
     Text(
       text = text.uppercase(),
@@ -58,7 +60,7 @@ fun StatusBadge(
       color = color,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
     )
   }
 }
@@ -77,8 +79,9 @@ fun ReleaseStatusBadge(status: ReleaseStatus, modifier: Modifier = Modifier) {
     when (status) {
       ReleaseStatus.ACTIVE -> StatusEmerald
       ReleaseStatus.SCHEDULED -> StatusAmber
-      ReleaseStatus.PAUSED -> StatusCoral
-      ReleaseStatus.DRAFT -> StatusSlate
+      ReleaseStatus.PAUSED -> StatusAmber
+      ReleaseStatus.HALTED, ReleaseStatus.ROLLED_BACK -> StatusCoral
+      ReleaseStatus.DRAFT, ReleaseStatus.EOL -> StatusSlate
       ReleaseStatus.SUPERSEDED -> StatusViolet
     }
   StatusBadge(text = status.label, color = color, modifier = modifier)
@@ -91,7 +94,7 @@ fun ChannelBadge(channel: ReleaseChannel, modifier: Modifier = Modifier) {
       ReleaseChannel.STABLE -> StatusEmerald
       ReleaseChannel.BETA -> MaterialTheme.colorScheme.primary
       ReleaseChannel.STAGED -> StatusAmber
-      ReleaseChannel.ALPHA -> StatusViolet
+      ReleaseChannel.CANARY -> StatusViolet
       ReleaseChannel.HOTFIX -> StatusCoral
     }
   StatusBadge(text = channel.label, color = color, modifier = modifier)
@@ -102,17 +105,42 @@ fun SectionCard(
   title: String,
   subtitle: String? = null,
   trailing: (@Composable () -> Unit)? = null,
+  accentColor: Color = MaterialTheme.colorScheme.primary,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
+  val shape = RoundedCornerShape(20.dp)
+  val borderBrush =
+    Brush.linearGradient(
+      colors =
+        listOf(
+          accentColor.copy(alpha = 0.42f),
+          MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+          MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+        )
+    )
+  val surfaceBrush =
+    Brush.verticalGradient(
+      colors =
+        listOf(
+          MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+          MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+        )
+    )
+
   Surface(
-    modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(16.dp),
-    color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+    modifier = modifier.fillMaxWidth().clip(shape),
+    shape = shape,
+    color = Color.Transparent,
+    border = BorderStroke(1.dp, borderBrush),
     tonalElevation = 2.dp,
   ) {
-    Column(modifier = Modifier.padding(16.dp)) {
+    Column(
+      modifier =
+        Modifier
+          .background(surfaceBrush)
+          .padding(18.dp)
+    ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -138,8 +166,39 @@ fun SectionCard(
           trailing()
         }
       }
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(14.dp))
       content()
+    }
+  }
+}
+
+@Composable
+fun KpiMetricTile(
+  label: String,
+  value: String,
+  accent: Color,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(16.dp),
+    color = accent.copy(alpha = 0.11f),
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.38f)),
+  ) {
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+      Text(
+        text = value,
+        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        color = accent,
+      )
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }
@@ -153,9 +212,9 @@ fun CopyableShaRow(
 ) {
   val clipboard = LocalClipboardManager.current
   Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.62f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
@@ -207,9 +266,9 @@ fun KeyValueChip(
       modifier
         .background(
           color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(10.dp),
         )
-        .padding(horizontal = 10.dp, vertical = 6.dp)
+        .padding(horizontal = 10.dp, vertical = 7.dp)
   ) {
     Column {
       Text(
@@ -223,6 +282,29 @@ fun KeyValueChip(
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+fun TraceStepRow(step: com.example.domain.TraceStep) {
+  val color = if (step.passed) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.padding(10.dp)) {
+      Text(
+        text = step.routeLabel,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = step.reason,
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
       )
     }
   }

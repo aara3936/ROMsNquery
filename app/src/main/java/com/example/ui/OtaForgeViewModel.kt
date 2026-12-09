@@ -15,7 +15,6 @@ import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
-import com.example.data.model.ScheduleMode
 import com.example.data.network.GitHubCommitResult
 import com.example.data.network.GitHubOtaClient
 import com.example.data.security.SecureConfigStore
@@ -102,12 +101,12 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun setAppMode(mode: AppMode) {
-    _uiState.update { it.copy(appMode = mode) }
+  fun navigateToPortal(route: PortalRoute) {
+    _uiState.update { it.copy(portalRoute = route) }
   }
 
-  fun setAdminSubTab(tab: AdminSubTab) {
-    _uiState.update { it.copy(admin = it.admin.copy(subTab = tab)) }
+  fun setDeveloperSection(section: DeveloperSection) {
+    _uiState.update { it.copy(admin = it.admin.copy(section = section)) }
   }
 
   fun updateGitHubConfig(
@@ -121,7 +120,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { configStore.saveGitHubConfig(updated) }
   }
 
-  // -------------------- UPDATER MODE --------------------
+  // -------------------- USER PORTAL --------------------
 
   fun updateUpdaterContext(
     device: String = _uiState.value.updater.device,
@@ -158,7 +157,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   fun randomizeClientBucket() {
     val next = Random.nextInt(0, 100)
     updateUpdaterContext(clientBucket = next)
-    emitMessage("Generated client rollout bucket: $next")
+    emitMessage("Generated rollout bucket: $next")
   }
 
   fun checkForUpdates() {
@@ -263,27 +262,18 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  fun startOrResumeDownload(release: OtaRelease) {
-    downloadManager.startOrResume(release)
-  }
+  fun startOrResumeDownload(release: OtaRelease) = downloadManager.startOrResume(release)
 
-  fun pauseDownload(type: PackageType) {
-    downloadManager.pause(type)
-  }
+  fun pauseDownload(type: PackageType) = downloadManager.pause(type)
 
-  fun cancelDownload(type: PackageType) {
-    downloadManager.cancel(type)
-  }
+  fun cancelDownload(type: PackageType) = downloadManager.cancel(type)
 
-  fun verifyDownloaded(type: PackageType) {
-    downloadManager.verifyDownloadedFile(type)
-  }
+  fun verifyDownloaded(type: PackageType) = downloadManager.verifyDownloadedFile(type)
 
-  fun verifyLocalFile(type: PackageType, uri: Uri, release: OtaRelease) {
+  fun verifyLocalFile(type: PackageType, uri: Uri, release: OtaRelease) =
     downloadManager.verifyLocalUri(type, uri, release)
-  }
 
-  // -------------------- ADMIN: CONNECTION & AUTH --------------------
+  // -------------------- DEVELOPER: CONNECTION & REGISTRY SYNC --------------------
 
   fun updateTokenInput(token: String) {
     _uiState.update { it.copy(admin = it.admin.copy(tokenInput = token)) }
@@ -297,9 +287,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     val token = _uiState.value.admin.tokenInput.trim()
     viewModelScope.launch {
       configStore.saveToken(token)
-      _uiState.update {
-        it.copy(admin = it.admin.copy(hasSavedToken = token.isNotBlank()))
-      }
+      _uiState.update { it.copy(admin = it.admin.copy(hasSavedToken = token.isNotBlank())) }
       emitMessage(
         if (token.isNotBlank()) "PAT encrypted via Android Keystore and saved locally"
         else "Token cleared"
@@ -312,12 +300,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       configStore.clearToken()
       _uiState.update {
         it.copy(
-          admin =
-            it.admin.copy(
-              tokenInput = "",
-              hasSavedToken = false,
-              connectionStatus = null,
-            )
+          admin = it.admin.copy(tokenInput = "", hasSavedToken = false, connectionStatus = null)
         )
       }
       emitMessage("GitHub Personal Access Token removed")
@@ -331,18 +314,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       _uiState.update { it.copy(admin = it.admin.copy(isTestingConnection = true)) }
       val status = gitHubClient.testConnection(config, token)
       _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isTestingConnection = false,
-              connectionStatus = status,
-            )
-        )
+        it.copy(admin = it.admin.copy(isTestingConnection = false, connectionStatus = status))
       }
     }
   }
-
-  // -------------------- ADMIN: DEVICE & REGION REGISTRY --------------------
 
   fun upsertDevice(entry: DeviceRegistryEntry) {
     val cleanCode = entry.codename.trim().lowercase()
@@ -391,7 +366,153 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(updated)) }
   }
 
-  // -------------------- ADMIN: RELEASE BUILDER --------------------
+  fun pullRegistryFromGitHub() {
+    val config = _uiState.value.gitHubConfig
+    if (!config.isValidRepoConfig()) {
+      emitMessage("Configure GitHub Owner, Repo, and Branch first")
+      return
+    }
+    val token = _uiState.value.admin.tokenInput.trim()
+    val path = config.registryPath()
+
+    viewModelScope.launch {
+      _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = true)) }
+      val res = gitHubClient.fetchRawContentsAtPath(config, path, token, parseAsReleases = false)
+      res.fold(
+        onSuccess = { fetched ->
+          if (!fetched.existedOnGitHub) {
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    registryRemoteSha = null,
+                    syncBannerMessage = "$path not found yet on GitHub. Push Registry to create it.",
+                  )
+              )
+            }
+          } else {
+            val parsed = OtaJsonCodec.parseRegistry(fetched.rawJson)
+            parsed.fold(
+              onSuccess = { (devs, regs) ->
+                val finalDevs = devs.ifEmpty { _uiState.value.admin.devices }
+                val finalRegs = regs.ifEmpty { _uiState.value.admin.regions }
+                configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(finalDevs))
+                configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
+                _uiState.update {
+                  it.copy(
+                    admin =
+                      it.admin.copy(
+                        isSyncingGitHub = false,
+                        devices = finalDevs,
+                        regions = finalRegs,
+                        registryRemoteSha = fetched.sha,
+                        syncBannerMessage =
+                          "Pulled ${finalDevs.size} devices & ${finalRegs.size} regions from $path.",
+                      )
+                  )
+                }
+              },
+              onFailure = { err ->
+                _uiState.update {
+                  it.copy(
+                    admin =
+                      it.admin.copy(
+                        isSyncingGitHub = false,
+                        syncErrorMessage = "Failed parsing $path: ${err.message}",
+                      )
+                  )
+                }
+              },
+            )
+          }
+        },
+        onFailure = { err ->
+          _uiState.update {
+            it.copy(
+              admin =
+                it.admin.copy(
+                  isSyncingGitHub = false,
+                  syncErrorMessage = err.message ?: "Failed pulling $path",
+                )
+            )
+          }
+        },
+      )
+    }
+  }
+
+  fun pushRegistryToGitHub() {
+    val config = _uiState.value.gitHubConfig
+    val admin = _uiState.value.admin
+    val token = admin.tokenInput.trim()
+    val path = config.registryPath()
+    val payloadJson = OtaJsonCodec.serializeRegistry(admin.devices, admin.regions)
+
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(admin = it.admin.copy(isSyncingGitHub = true, syncErrorMessage = null))
+      }
+      val existingSha =
+        admin.registryRemoteSha
+          ?: gitHubClient
+            .fetchRawContentsAtPath(config, path, token, parseAsReleases = false)
+            .getOrNull()
+            ?.sha
+
+      when (
+        val res =
+          gitHubClient.commitContentsFile(
+            config = config,
+            path = path,
+            jsonContent = payloadJson,
+            sha = existingSha,
+            commitMessage =
+              "Update device & region registry (${admin.devices.size} devices, ${admin.regions.size} regions)",
+            token = token,
+          )
+      ) {
+        is GitHubCommitResult.Success -> {
+          _uiState.update {
+            it.copy(
+              admin =
+                it.admin.copy(
+                  isSyncingGitHub = false,
+                  registryRemoteSha = res.newSha,
+                  syncBannerMessage = "Committed $path to ${config.branch}.",
+                )
+            )
+          }
+        }
+        is GitHubCommitResult.ShaConflict -> {
+          _uiState.update {
+            it.copy(
+              admin =
+                it.admin.copy(
+                  isSyncingGitHub = false,
+                  syncErrorMessage = res.message,
+                  syncErrorHint = "Tap Pull Registry before pushing to sync latest SHA.",
+                )
+            )
+          }
+        }
+        is GitHubCommitResult.Failure -> {
+          _uiState.update {
+            it.copy(
+              admin =
+                it.admin.copy(
+                  isSyncingGitHub = false,
+                  syncErrorMessage = "HTTP ${res.httpCode}: ${res.message}",
+                  syncErrorHint = res.hint,
+                )
+            )
+          }
+        }
+      }
+    }
+  }
+
+  // -------------------- DEVELOPER: RELEASE BUILDER & BULK CLONE --------------------
 
   fun updateBuilder(transform: (ReleaseBuilderState) -> ReleaseBuilderState) {
     _uiState.update { state ->
@@ -407,6 +528,14 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         if (clean in b.selectedRegions) b.selectedRegions - clean
         else b.selectedRegions + clean
       b.copy(selectedRegions = next)
+    }
+  }
+
+  fun updateRegionOverride(regionCode: String, transform: (RegionBatchOverride) -> RegionBatchOverride) {
+    val clean = regionCode.trim().lowercase()
+    updateBuilder { b ->
+      val existing = b.regionOverrides[clean] ?: RegionBatchOverride(regionCode = clean)
+      b.copy(regionOverrides = b.regionOverrides + (clean to transform(existing)))
     }
   }
 
@@ -427,30 +556,45 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     updateBuilder {
       ReleaseBuilderState(
         releaseId = release.releaseId,
+        buildId = release.buildId,
         device = release.device,
         selectedRegions = setOf(release.region),
         channel = release.channel,
         fromIncremental = release.fromIncremental,
         toIncremental = release.toIncremental,
         packageType = release.packageType,
+        androidVersion = release.androidVersion,
+        securityPatch = release.securityPatch,
+        romVersion = release.romVersion,
+        buildType = release.buildType,
         slabStart = release.rolloutSlab.startPercent,
         slabEnd = release.rolloutSlab.endPercent,
         scheduleMode = release.scheduleMode,
         publishAt = release.publishAt,
         expiresAt = release.expiresAt,
         status = release.status,
+        minRequiredIncremental = release.minRequiredIncremental,
+        forceFullRom = release.forceFullRom,
         url = release.url,
         sizeBytesInput = if (release.sizeBytes > 0L) release.sizeBytes.toString() else "",
         sha256 = release.sha256,
+        md5 = release.md5,
+        gpgSignature = release.gpgSignature,
         mirrorsInput = release.mirrorUrls.joinToString(", "),
         changelog = release.changelog,
+        secSecurity = release.changelogSections.security,
+        secSystem = release.changelogSections.system,
+        secUi = release.changelogSections.ui,
+        secCamera = release.changelogSections.camera,
+        secPerformance = release.changelogSections.performance,
+        secBugFixes = release.changelogSections.bugFixes,
       )
     }
-    setAdminSubTab(AdminSubTab.BUILDER)
-    emitMessage("Loaded ${release.releaseId} into Release Form")
+    setDeveloperSection(DeveloperSection.BUILDS_CHAINS)
+    emitMessage("Loaded ${release.releaseId} into Release Builder")
   }
 
-  fun stageBuilderReleasesAndInspect() {
+  fun stageBuilderReleasesAndInspect(targetSection: DeveloperSection = DeveloperSection.INSPECTOR_SYNC) {
     val config = _uiState.value.gitHubConfig
     val builder = _uiState.value.admin.builder
     val targetRegions = builder.selectedRegions.toList().sorted()
@@ -458,8 +602,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       emitMessage("Select a device and at least one target region")
       return
     }
-    if (builder.toIncremental.isBlank() || builder.url.isBlank()) {
-      emitMessage("Target incremental build ID and download URL are required")
+    if (builder.toIncremental.isBlank()) {
+      emitMessage("Target incremental build ID is required")
       return
     }
 
@@ -488,22 +632,28 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
         val newEntry = builder.buildReleaseForRegion(region)
 
-        // Reuse existing staged manifest if already fetched, else fetch from GitHub Contents API if repo configured
         val existingStaged = stagedMap[path]
-        val (sha, existed, baseReleases) =
+        val (sha, existed, origJson, baseReleases) =
           if (existingStaged != null) {
-            Triple(existingStaged.remoteSha, existingStaged.existedOnGitHub, existingStaged.originalReleases)
+            Quad(
+              existingStaged.remoteSha,
+              existingStaged.existedOnGitHub,
+              existingStaged.originalJson,
+              existingStaged.originalReleases,
+            )
           } else if (config.isValidRepoConfig()) {
             val fetched = gitHubClient.fetchContentsFile(config, builder.device, region, token)
             fetched.fold(
-              onSuccess = { res -> Triple(res.sha, res.existedOnGitHub, res.releases) },
+              onSuccess = { res ->
+                Quad(res.sha, res.existedOnGitHub, OtaJsonCodec.serializeReleases(res.releases), res.releases)
+              },
               onFailure = { err ->
                 fetchError = err.message
-                Triple(null, false, emptyList())
+                Quad(null, false, "[]", emptyList())
               },
             )
           } else {
-            Triple(null, false, emptyList())
+            Quad(null, false, "[]", emptyList())
           }
 
         val currentBase = existingStaged?.releases ?: baseReleases
@@ -528,6 +678,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             region = newEntry.region,
             remoteSha = sha,
             existedOnGitHub = existed,
+            originalJson = origJson,
             originalReleases = baseReleases,
             releases = updatedList,
             editableJson = jsonPreview,
@@ -542,9 +693,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               isSyncingGitHub = false,
               stagedManifests = stagedMap,
               activeManifestPath = firstPath ?: state.admin.activeManifestPath,
-              subTab = AdminSubTab.INSPECTOR_SYNC,
+              section = targetSection,
               syncBannerMessage =
-                "Staged ${targetRegions.size} region manifest(s) for review & GitHub commit.",
+                "Staged ${targetRegions.size} regional manifest(s) for review & GitHub commit.",
               syncErrorMessage = fetchError,
               inspector =
                 state.admin.inspector.copy(
@@ -558,7 +709,74 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
-  // -------------------- ADMIN: INSPECTOR, FILTERS & GITHUB SYNC --------------------
+  // -------------------- DEVELOPER: SLAB PROMOTION, HALT & SYNC --------------------
+
+  fun promoteReleaseSlab(path: String, releaseId: String) {
+    updateSingleStagedRelease(path, releaseId) { rel ->
+      val nextSlab = rel.rolloutSlab.nextPromotedSlab()
+      rel.copy(rolloutSlab = nextSlab, status = ReleaseStatus.ACTIVE)
+    }
+    emitMessage("Promoted rollout slab")
+  }
+
+  fun setReleaseStatus(path: String, releaseId: String, status: ReleaseStatus) {
+    updateSingleStagedRelease(path, releaseId) { rel -> rel.copy(status = status) }
+    emitMessage("Updated release status to ${status.label}")
+  }
+
+  private fun updateSingleStagedRelease(
+    path: String,
+    releaseId: String,
+    transform: (OtaRelease) -> OtaRelease,
+  ) {
+    val existing = _uiState.value.admin.stagedManifests[path] ?: return
+    val nextList = existing.releases.map { if (it.releaseId == releaseId) transform(it) else it }
+    val updated =
+      existing.copy(
+        releases = nextList,
+        editableJson = OtaJsonCodec.serializeReleases(nextList),
+        jsonParseError = null,
+      )
+    _uiState.update {
+      it.copy(admin = it.admin.copy(stagedManifests = it.admin.stagedManifests + (path to updated)))
+    }
+    runSimulator()
+  }
+
+  fun validateDeltaChains(): List<DeltaChainValidation> {
+    val all = _uiState.value.admin.stagedManifests.values.flatMap { it.releases }
+    return all
+      .filter { it.packageType == PackageType.INCREMENTAL }
+      .map { inc ->
+        val sameScope =
+          all.filter {
+            it.device.equals(inc.device, ignoreCase = true) &&
+              it.region.equals(inc.region, ignoreCase = true)
+          }
+        val hasFullFallback =
+          sameScope.any {
+            it.packageType == PackageType.FULL &&
+              it.fromIncremental == "*" &&
+              it.toIncremental == inc.toIncremental
+          }
+        val hasBase =
+          inc.fromIncremental.isNotBlank() && inc.fromIncremental != inc.toIncremental
+        val msg =
+          when {
+            !hasBase -> "Invalid incremental base '${inc.fromIncremental}'"
+            !hasFullFallback -> "Missing Full ROM (*) fallback for target ${inc.toIncremental}"
+            else -> "Valid delta chain + Full ROM fallback present"
+          }
+        DeltaChainValidation(
+          device = inc.device,
+          region = inc.region,
+          chainLabel = "${inc.fromIncremental} -> ${inc.toIncremental}",
+          hasFullFallback = hasFullFallback,
+          hasBaseOrTargetValid = hasBase,
+          message = msg,
+        )
+      }
+  }
 
   fun fetchManifestIntoAdmin(device: String, region: String) {
     val config = _uiState.value.gitHubConfig
@@ -567,7 +785,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         it.copy(
           admin =
             it.admin.copy(
-              syncErrorMessage = "Configure GitHub Owner, Repo, and Branch in Connection tab first."
+              syncErrorMessage = "Configure GitHub Owner, Repo, and Branch first."
             )
         )
       }
@@ -599,10 +817,12 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               region = region.trim().lowercase(),
               remoteSha = fetched.sha,
               existedOnGitHub = fetched.existedOnGitHub,
+              originalJson = pretty,
               originalReleases = fetched.releases,
               releases = fetched.releases,
               editableJson = pretty,
-              commitMessage = "Update ${device.trim().lowercase()} ${region.trim().lowercase()} OTA manifest",
+              commitMessage =
+                "Update ${device.trim().lowercase()} ${region.trim().lowercase()} OTA manifest",
             )
           _uiState.update { state ->
             state.copy(
@@ -613,8 +833,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   activeManifestPath = fetched.path,
                   syncBannerMessage =
                     if (fetched.existedOnGitHub)
-                      "Loaded ${fetched.releases.size} release(s) from ${fetched.path} (SHA ${fetched.sha?.take(7)})."
-                    else "File ${fetched.path} does not exist yet (404). Starting with empty array [].",
+                      "Loaded ${fetched.releases.size} release(s) from ${fetched.path}."
+                    else "File ${fetched.path} does not exist yet (404). Starting with [].",
                 )
             )
           }
@@ -645,17 +865,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     val updated =
       parsed.fold(
         onSuccess = { list ->
-          existing.copy(
-            editableJson = newJson,
-            releases = list,
-            jsonParseError = null,
-          )
+          existing.copy(editableJson = newJson, releases = list, jsonParseError = null)
         },
         onFailure = { err ->
-          existing.copy(
-            editableJson = newJson,
-            jsonParseError = err.message ?: "Invalid JSON",
-          )
+          existing.copy(editableJson = newJson, jsonParseError = err.message ?: "Invalid JSON")
         },
       )
     _uiState.update {
@@ -710,22 +923,23 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         )
       }
 
-      val result =
-        gitHubClient.commitContentsFile(
-          config = config,
-          path = staged.path,
-          jsonContent = staged.editableJson,
-          sha = staged.remoteSha,
-          commitMessage = staged.commitMessage.ifBlank { "Update ${staged.path}" },
-          token = token,
-        )
-
-      when (result) {
+      when (
+        val result =
+          gitHubClient.commitContentsFile(
+            config = config,
+            path = staged.path,
+            jsonContent = staged.editableJson,
+            sha = staged.remoteSha,
+            commitMessage = staged.commitMessage.ifBlank { "Update ${staged.path}" },
+            token = token,
+          )
+      ) {
         is GitHubCommitResult.Success -> {
           val updated =
             staged.copy(
               remoteSha = result.newSha,
               existedOnGitHub = true,
+              originalJson = staged.editableJson,
               originalReleases = staged.releases,
               hasShaConflict = false,
               lastCommitUrl = result.commitUrl,
@@ -751,7 +965,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   isSyncingGitHub = false,
                   stagedManifests = state.admin.stagedManifests + (path to updated),
                   syncErrorMessage = result.message,
-                  syncErrorHint = "Tap 'Refresh SHA & Merge' to pull latest remote SHA and preserve your staged changes.",
+                  syncErrorHint = "Tap 'Refresh SHA' to sync latest remote SHA and preserve staged edits.",
                 )
             )
           }
@@ -818,6 +1032,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               staged.copy(
                 remoteSha = res.newSha,
                 existedOnGitHub = true,
+                originalJson = staged.editableJson,
                 originalReleases = staged.releases,
                 hasShaConflict = false,
                 lastCommitUrl = res.commitUrl,
@@ -867,6 +1082,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             staged.copy(
               remoteSha = remote.sha,
               existedOnGitHub = remote.existedOnGitHub,
+              originalJson = OtaJsonCodec.serializeReleases(remote.releases),
               originalReleases = remote.releases,
               hasShaConflict = false,
               lastSyncStatus = "SHA refreshed (${remote.sha?.take(7) ?: "new"})",
@@ -879,8 +1095,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   stagedManifests = state.admin.stagedManifests + (path to updated),
                   syncErrorMessage = null,
                   syncErrorHint = null,
-                  syncBannerMessage =
-                    "Refreshed remote SHA for $path. Review JSON and tap Commit to push.",
+                  syncBannerMessage = "Refreshed remote SHA for $path. Review diff and commit.",
                 )
             )
           }
@@ -942,4 +1157,6 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   private fun emitMessage(msg: String) {
     _snackbarEvents.tryEmit(msg)
   }
+
+  private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 }

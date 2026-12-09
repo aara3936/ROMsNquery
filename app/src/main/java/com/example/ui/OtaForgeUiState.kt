@@ -1,6 +1,8 @@
 package com.example.ui
 
 import com.example.data.download.DownloadManagerState
+import com.example.data.model.BuildType
+import com.example.data.model.ChangelogSections
 import com.example.data.model.DefaultRegistrySeeds
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
@@ -14,20 +16,22 @@ import com.example.data.model.ScheduleMode
 import com.example.data.network.RepoConnectionStatus
 import com.example.domain.UpdateResolution
 
-enum class AppMode(val label: String) {
-  UPDATER("Updater"),
-  ADMIN("Admin Console"),
+enum class PortalRoute(val routeSlug: String, val label: String) {
+  ENTRY("/", "Portal Switcher"),
+  USER("/user", "User Portal"),
+  DEVELOPER("/developer", "Developer Portal"),
 }
 
-enum class AdminSubTab(val label: String) {
-  CONNECTION("Connection"),
-  REGISTRY("Registry"),
-  BUILDER("Release Form"),
+enum class DeveloperSection(val label: String) {
+  OVERVIEW("Overview & Matrix"),
+  BUILDS_CHAINS("Builds & Chains"),
+  DEVICES_REGIONS("Devices & Regions"),
+  CYCLES_CONTROLS("Slabs & Controls"),
   INSPECTOR_SYNC("Inspector & Sync"),
 }
 
 data class UpdaterUiState(
-  val device: String = "serenity",
+  val device: String = "poco_c71",
   val region: String = "in",
   val currentIncremental: String = "100",
   val channelFilter: ReleaseChannel? = null,
@@ -41,35 +45,73 @@ data class UpdaterUiState(
   val rawManifestPreview: String = "",
 )
 
+data class RegionBatchOverride(
+  val regionCode: String,
+  val url: String = "",
+  val sizeBytesInput: String = "",
+  val sha256: String = "",
+  val regionalNote: String = "",
+)
+
 data class ReleaseBuilderState(
   val releaseId: String = "",
-  val device: String = "serenity",
+  val buildId: String = "AP3A.261205.001",
+  val device: String = "poco_c71",
   val selectedRegions: Set<String> = setOf("in"),
   val customRegionInput: String = "",
   val channel: ReleaseChannel = ReleaseChannel.STABLE,
   val fromIncremental: String = "100",
   val toIncremental: String = "105",
   val packageType: PackageType = PackageType.INCREMENTAL,
+  val androidVersion: String = "15",
+  val securityPatch: String = "2026-12-05",
+  val romVersion: String = "ForgeOS 3.2",
+  val buildType: BuildType = BuildType.USER,
   val slabStart: Int = 0,
   val slabEnd: Int = 100,
   val scheduleMode: ScheduleMode = ScheduleMode.IMMEDIATE,
   val publishAt: String = "",
   val expiresAt: String = "",
   val status: ReleaseStatus = ReleaseStatus.ACTIVE,
+  val minRequiredIncremental: String = "",
+  val forceFullRom: Boolean = false,
   val url: String = "",
   val sizeBytesInput: String = "",
   val sha256: String = "",
+  val md5: String = "",
+  val gpgSignature: String = "",
   val mirrorsInput: String = "",
   val changelog: String = "",
+  val secSecurity: String = "",
+  val secSystem: String = "",
+  val secUi: String = "",
+  val secCamera: String = "",
+  val secPerformance: String = "",
+  val secBugFixes: String = "",
+  val usePerRegionOverrides: Boolean = false,
+  val regionOverrides: Map<String, RegionBatchOverride> = emptyMap(),
 ) {
   fun buildReleaseForRegion(regionCode: String): OtaRelease {
     val cleanRegion = regionCode.trim().lowercase()
     val cleanDevice = device.trim().lowercase()
-    val cleanFrom = fromIncremental.trim().ifEmpty { if (packageType == PackageType.FULL) "*" else "100" }
+    val cleanFrom =
+      fromIncremental.trim().ifEmpty { if (packageType == PackageType.FULL) "*" else "100" }
     val cleanTo = toIncremental.trim()
     val effectiveId =
       releaseId.trim().takeIf { it.isNotEmpty() && selectedRegions.size <= 1 }
         ?: "$cleanDevice-$cleanRegion-${packageType.wireValue}-${cleanFrom.replace("*", "full")}-to-$cleanTo"
+
+    val override = if (usePerRegionOverrides) regionOverrides[cleanRegion] else null
+    val effectiveUrl = override?.url?.trim()?.ifEmpty { null } ?: url.trim()
+    val effectiveSize =
+      override?.sizeBytesInput?.trim()?.toLongOrNull()
+        ?: sizeBytesInput.trim().toLongOrNull()
+        ?: 0L
+    val effectiveSha = override?.sha256?.trim()?.lowercase()?.ifEmpty { null } ?: sha256.trim().lowercase()
+    val regionalNotesMap =
+      regionOverrides.mapNotNull { (k, v) ->
+        v.regionalNote.trim().takeIf { it.isNotEmpty() }?.let { k to it }
+      }.toMap()
 
     val mirrors =
       mirrorsInput
@@ -79,22 +121,41 @@ data class ReleaseBuilderState(
 
     return OtaRelease(
       releaseId = effectiveId,
+      buildId = buildId.trim(),
       device = cleanDevice,
       region = cleanRegion,
       channel = channel,
       fromIncremental = cleanFrom,
       toIncremental = cleanTo,
       packageType = packageType,
+      androidVersion = androidVersion.trim().ifEmpty { "15" },
+      securityPatch = securityPatch.trim(),
+      romVersion = romVersion.trim(),
+      buildType = buildType,
       rolloutSlab = RolloutSlab(slabStart.coerceIn(0, 100), slabEnd.coerceIn(0, 100)),
       scheduleMode = scheduleMode,
       publishAt = if (scheduleMode == ScheduleMode.SCHEDULED) publishAt.trim() else "",
       expiresAt = expiresAt.trim(),
       status = status,
-      url = url.trim(),
-      sizeBytes = sizeBytesInput.trim().toLongOrNull()?.coerceAtLeast(0L) ?: 0L,
-      sha256 = sha256.trim().lowercase(),
+      minRequiredIncremental = minRequiredIncremental.trim(),
+      forceFullRom = forceFullRom,
+      url = effectiveUrl,
+      sizeBytes = effectiveSize.coerceAtLeast(0L),
+      sha256 = effectiveSha,
+      md5 = md5.trim().lowercase(),
+      gpgSignature = gpgSignature.trim(),
       mirrorUrls = mirrors,
       changelog = changelog.trim(),
+      changelogSections =
+        ChangelogSections(
+          security = secSecurity.trim(),
+          system = secSystem.trim(),
+          ui = secUi.trim(),
+          camera = secCamera.trim(),
+          performance = secPerformance.trim(),
+          bugFixes = secBugFixes.trim(),
+          regionalNotes = regionalNotesMap,
+        ),
     )
   }
 }
@@ -105,6 +166,7 @@ data class StagedManifest(
   val region: String,
   val remoteSha: String?,
   val existedOnGitHub: Boolean,
+  val originalJson: String,
   val originalReleases: List<OtaRelease>,
   val releases: List<OtaRelease>,
   val editableJson: String,
@@ -113,10 +175,22 @@ data class StagedManifest(
   val lastSyncStatus: String? = null,
   val hasShaConflict: Boolean = false,
   val lastCommitUrl: String? = null,
+) {
+  val hasUnsavedChanges: Boolean
+    get() = editableJson.trim() != originalJson.trim()
+}
+
+data class DeltaChainValidation(
+  val device: String,
+  val region: String,
+  val chainLabel: String,
+  val hasFullFallback: Boolean,
+  val hasBaseOrTargetValid: Boolean,
+  val message: String,
 )
 
 data class InspectorSimulatorState(
-  val device: String = "serenity",
+  val device: String = "poco_c71",
   val region: String = "in",
   val currentIncremental: String = "100",
   val bucket: Int = 12,
@@ -134,7 +208,7 @@ data class ReleaseFilterState(
 )
 
 data class AdminUiState(
-  val subTab: AdminSubTab = AdminSubTab.CONNECTION,
+  val section: DeveloperSection = DeveloperSection.OVERVIEW,
   val tokenInput: String = "",
   val hasSavedToken: Boolean = false,
   val showToken: Boolean = false,
@@ -142,6 +216,7 @@ data class AdminUiState(
   val connectionStatus: RepoConnectionStatus? = null,
   val devices: List<DeviceRegistryEntry> = DefaultRegistrySeeds.devices,
   val regions: List<RegionRegistryEntry> = DefaultRegistrySeeds.regions,
+  val registryRemoteSha: String? = null,
   val builder: ReleaseBuilderState = ReleaseBuilderState(),
   val stagedManifests: Map<String, StagedManifest> = emptyMap(),
   val activeManifestPath: String? = null,
@@ -154,7 +229,7 @@ data class AdminUiState(
 )
 
 data class OtaForgeUiState(
-  val appMode: AppMode = AppMode.UPDATER,
+  val portalRoute: PortalRoute = PortalRoute.ENTRY,
   val gitHubConfig: GitHubConfig = GitHubConfig(),
   val updater: UpdaterUiState = UpdaterUiState(),
   val admin: AdminUiState = AdminUiState(),

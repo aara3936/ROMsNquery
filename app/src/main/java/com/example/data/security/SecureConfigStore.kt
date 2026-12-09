@@ -46,7 +46,7 @@ class SecureConfigStore(private val context: Context) {
         owner = prefs[Keys.OWNER] ?: "",
         repo = prefs[Keys.REPO] ?: "",
         branch = prefs[Keys.BRANCH] ?: "main",
-        dataRoot = prefs[Keys.DATA_ROOT] ?: "ota-data",
+        dataRoot = prefs[Keys.DATA_ROOT] ?: "releases",
       )
     }
 
@@ -56,7 +56,7 @@ class SecureConfigStore(private val context: Context) {
   val lastUpdaterDeviceFlow: Flow<Triple<String, String, String>> =
     context.otaDataStore.data.map { prefs ->
       Triple(
-        prefs[Keys.LAST_DEVICE] ?: "serenity",
+        prefs[Keys.LAST_DEVICE] ?: "poco_c71",
         prefs[Keys.LAST_REGION] ?: "in",
         prefs[Keys.LAST_INCREMENTAL] ?: "100",
       )
@@ -67,7 +67,7 @@ class SecureConfigStore(private val context: Context) {
       prefs[Keys.OWNER] = config.owner.trim()
       prefs[Keys.REPO] = config.repo.trim()
       prefs[Keys.BRANCH] = config.branch.trim().ifEmpty { "main" }
-      prefs[Keys.DATA_ROOT] = config.dataRoot.trim().ifEmpty { "ota-data" }
+      prefs[Keys.DATA_ROOT] = config.dataRoot.trim().ifEmpty { "releases" }
     }
   }
 
@@ -184,8 +184,11 @@ class SecureConfigStore(private val context: Context) {
           JSONObject().apply {
             put("codename", d.codename)
             put("displayName", d.displayName)
+            put("soc", d.soc)
             put("partitionNotes", d.partitionNotes)
+            put("dynamicPartitions", d.dynamicPartitions)
             put("buildTags", d.buildTags)
+            put("defaultRomProps", d.defaultRomProps)
             put("defaultFallbackToFull", d.defaultFallbackToFull)
           }
         )
@@ -202,8 +205,11 @@ class SecureConfigStore(private val context: Context) {
             com.example.data.model.DeviceRegistryEntry(
               codename = o.optString("codename"),
               displayName = o.optString("displayName"),
-              partitionNotes = o.optString("partitionNotes", "A/B Dynamic • VAB"),
+              soc = o.optString("soc", "Snapdragon"),
+              partitionNotes = o.optString("partitionNotes", "A/B Virtual"),
+              dynamicPartitions = o.optBoolean("dynamicPartitions", true),
               buildTags = o.optString("buildTags", "release-keys"),
+              defaultRomProps = o.optString("defaultRomProps"),
               defaultFallbackToFull = o.optBoolean("defaultFallbackToFull", true),
             )
           )
@@ -219,6 +225,7 @@ class SecureConfigStore(private val context: Context) {
             put("code", r.code)
             put("carrierTag", r.carrierTag)
             put("notes", r.notes)
+            put("buildPropOverrides", r.buildPropOverrides)
             put("isActive", r.isActive)
           }
         )
@@ -236,6 +243,7 @@ class SecureConfigStore(private val context: Context) {
               code = o.optString("code"),
               carrierTag = o.optString("carrierTag"),
               notes = o.optString("notes"),
+              buildPropOverrides = o.optString("buildPropOverrides"),
               isActive = o.optBoolean("isActive", true),
             )
           )

@@ -9,40 +9,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -61,15 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ui.AdminSubTab
-import com.example.ui.AppMode
+import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeViewModel
-import com.example.ui.admin.AdminConnectionTab
-import com.example.ui.admin.AdminInspectorSyncTab
-import com.example.ui.admin.AdminRegistryTab
-import com.example.ui.admin.AdminReleaseBuilderTab
+import com.example.ui.PortalRoute
+import com.example.ui.developer_portal.DeveloperPortalShell
+import com.example.ui.entry.PortalEntryScreen
 import com.example.ui.theme.OtaForgeTheme
-import com.example.ui.updater.UpdaterScreen
+import com.example.ui.user_portal.UserPortalScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -106,253 +91,138 @@ fun OtaForgeRootScreen(
     }
   }
 
-  BackHandler(enabled = uiState.appMode == AppMode.ADMIN) {
-    if (uiState.admin.subTab != AdminSubTab.CONNECTION) {
-      viewModel.setAdminSubTab(AdminSubTab.CONNECTION)
+  BackHandler(enabled = uiState.portalRoute != PortalRoute.ENTRY) {
+    if (uiState.portalRoute == PortalRoute.DEVELOPER &&
+        uiState.admin.section != DeveloperSection.OVERVIEW) {
+      viewModel.setDeveloperSection(DeveloperSection.OVERVIEW)
     } else {
-      viewModel.setAppMode(AppMode.UPDATER)
+      viewModel.navigateToPortal(PortalRoute.ENTRY)
     }
   }
 
-  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val useRail = maxWidth >= 720.dp
+  val bgBrush =
+    Brush.verticalGradient(
+      colors =
+        listOf(
+          MaterialTheme.colorScheme.background,
+          MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f),
+          MaterialTheme.colorScheme.background,
+        )
+    )
 
-    Scaffold(
-      modifier = Modifier.fillMaxSize(),
-      contentWindowInsets = WindowInsets.safeDrawing,
-      snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-      topBar = {
-        TopAppBar(
-          title = {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(34.dp),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
+  Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
+    when (uiState.portalRoute) {
+      PortalRoute.ENTRY -> {
+        Scaffold(
+          modifier = Modifier.fillMaxSize(),
+          contentWindowInsets = WindowInsets.safeDrawing,
+          containerColor = androidx.compose.ui.graphics.Color.Transparent,
+          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        ) { innerPadding ->
+          PortalEntryScreen(
+            config = uiState.gitHubConfig,
+            deviceCount = uiState.admin.devices.size,
+            regionCount = uiState.admin.regions.size,
+            isDarkTheme = isDarkTheme,
+            onToggleTheme = onToggleTheme,
+            onSelectPortal = viewModel::navigateToPortal,
+            modifier = Modifier.padding(innerPadding),
+          )
+        }
+      }
+
+      PortalRoute.USER -> {
+        Scaffold(
+          modifier = Modifier.fillMaxSize(),
+          contentWindowInsets = WindowInsets.safeDrawing,
+          containerColor = androidx.compose.ui.graphics.Color.Transparent,
+          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+          topBar = {
+            TopAppBar(
+              title = {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(34.dp),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = Icons.Filled.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                      )
+                    }
+                  }
+                  Column {
+                    Text(
+                      text = "System Update",
+                      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                      text = "/user • Consumer OTA Portal",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              },
+              actions = {
+                IconButton(
+                  onClick = onToggleTheme,
+                  modifier = Modifier.size(48.dp).testTag("user_toggle_theme"),
+                ) {
                   Icon(
-                    imageVector =
-                      if (uiState.appMode == AppMode.UPDATER) Icons.Filled.SystemUpdate
-                      else Icons.Filled.AdminPanelSettings,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                    contentDescription = "Toggle theme",
                   )
                 }
-              }
-              Column {
-                Text(
-                  text = "OTA Forge",
-                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-                Text(
-                  text =
-                    if (uiState.appMode == AppMode.UPDATER) "ROM Client Updater"
-                    else "Release Engineering Console",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-            }
-          },
-          actions = {
-            IconButton(
-              onClick = onToggleTheme,
-              modifier = Modifier.size(48.dp).testTag("toggle_theme_button"),
-            ) {
-              Icon(
-                imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                contentDescription = "Toggle light or dark theme",
-              )
-            }
-          },
-          colors =
-            TopAppBarDefaults.topAppBarColors(
-              containerColor = MaterialTheme.colorScheme.surface,
-            ),
-        )
-      },
-      bottomBar = {
-        if (!useRail) {
-          NavigationBar {
-            NavigationBarItem(
-              selected = uiState.appMode == AppMode.UPDATER,
-              onClick = { viewModel.setAppMode(AppMode.UPDATER) },
-              icon = {
-                Icon(
-                  imageVector =
-                    if (uiState.appMode == AppMode.UPDATER) Icons.Filled.SystemUpdate
-                    else Icons.Outlined.SystemUpdate,
-                  contentDescription = "Updater Mode",
-                )
-              },
-              label = { Text("Updater") },
-              modifier = Modifier.testTag("nav_updater_mode"),
-            )
-            NavigationBarItem(
-              selected = uiState.appMode == AppMode.ADMIN,
-              onClick = { viewModel.setAppMode(AppMode.ADMIN) },
-              icon = {
-                Icon(
-                  imageVector =
-                    if (uiState.appMode == AppMode.ADMIN) Icons.Filled.AdminPanelSettings
-                    else Icons.Outlined.AdminPanelSettings,
-                  contentDescription = "Releaser Admin Mode",
-                )
-              },
-              label = { Text("Releaser Console") },
-              modifier = Modifier.testTag("nav_admin_mode"),
-            )
-          }
-        }
-      },
-    ) { innerPadding ->
-      val bgBrush =
-        Brush.verticalGradient(
-          colors =
-            listOf(
-              MaterialTheme.colorScheme.background,
-              MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
-              MaterialTheme.colorScheme.background,
-            )
-        )
-
-      Row(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .background(bgBrush)
-            .padding(innerPadding)
-      ) {
-        if (useRail) {
-          NavigationRail(modifier = Modifier.fillMaxHeight()) {
-            Spacer(modifier = Modifier.size(12.dp))
-            NavigationRailItem(
-              selected = uiState.appMode == AppMode.UPDATER,
-              onClick = { viewModel.setAppMode(AppMode.UPDATER) },
-              icon = {
-                Icon(
-                  imageVector =
-                    if (uiState.appMode == AppMode.UPDATER) Icons.Filled.SystemUpdate
-                    else Icons.Outlined.SystemUpdate,
-                  contentDescription = "Updater Mode",
-                )
-              },
-              label = { Text("Updater") },
-              modifier = Modifier.testTag("rail_updater_mode"),
-            )
-            NavigationRailItem(
-              selected = uiState.appMode == AppMode.ADMIN,
-              onClick = { viewModel.setAppMode(AppMode.ADMIN) },
-              icon = {
-                Icon(
-                  imageVector =
-                    if (uiState.appMode == AppMode.ADMIN) Icons.Filled.AdminPanelSettings
-                    else Icons.Outlined.AdminPanelSettings,
-                  contentDescription = "Releaser Admin Mode",
-                )
-              },
-              label = { Text("Releaser") },
-              modifier = Modifier.testTag("rail_admin_mode"),
-            )
-          }
-        }
-
-        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-          when (uiState.appMode) {
-            AppMode.UPDATER -> {
-              UpdaterScreen(
-                uiState = uiState,
-                onUpdateConfig = viewModel::updateGitHubConfig,
-                onUpdateContext = viewModel::updateUpdaterContext,
-                onRandomizeBucket = viewModel::randomizeClientBucket,
-                onCheckUpdates = viewModel::checkForUpdates,
-                onStartDownload = viewModel::startOrResumeDownload,
-                onPauseDownload = viewModel::pauseDownload,
-                onCancelDownload = viewModel::cancelDownload,
-                onVerifyDownloaded = viewModel::verifyDownloaded,
-                onVerifyLocalFile = viewModel::verifyLocalFile,
-                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-              )
-            }
-            AppMode.ADMIN -> {
-              Column(modifier = Modifier.fillMaxSize()) {
-                ScrollableTabRow(
-                  selectedTabIndex = uiState.admin.subTab.ordinal,
-                  edgePadding = 12.dp,
-                  containerColor = MaterialTheme.colorScheme.surface,
+                IconButton(
+                  onClick = { viewModel.navigateToPortal(PortalRoute.ENTRY) },
+                  modifier = Modifier.size(48.dp).testTag("user_switch_portal_button"),
                 ) {
-                  AdminSubTab.entries.forEach { tab ->
-                    Tab(
-                      selected = uiState.admin.subTab == tab,
-                      onClick = { viewModel.setAdminSubTab(tab) },
-                      text = { Text(tab.label) },
-                      modifier = Modifier.testTag("admin_subtab_${tab.name.lowercase()}"),
-                    )
-                  }
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                    contentDescription = "Switch Portal",
+                  )
                 }
-
-                when (uiState.admin.subTab) {
-                  AdminSubTab.CONNECTION -> {
-                    AdminConnectionTab(
-                      uiState = uiState,
-                      onUpdateConfig = viewModel::updateGitHubConfig,
-                      onTokenChange = viewModel::updateTokenInput,
-                      onToggleShowToken = viewModel::toggleShowToken,
-                      onSaveToken = viewModel::saveToken,
-                      onClearToken = viewModel::clearToken,
-                      onTestConnection = viewModel::testGitHubConnection,
-                    )
-                  }
-                  AdminSubTab.REGISTRY -> {
-                    AdminRegistryTab(
-                      uiState = uiState,
-                      onUpsertDevice = viewModel::upsertDevice,
-                      onRemoveDevice = viewModel::removeDevice,
-                      onUpsertRegion = viewModel::upsertRegion,
-                      onToggleRegionActive = viewModel::toggleRegionActive,
-                      onRemoveRegion = viewModel::removeRegion,
-                    )
-                  }
-                  AdminSubTab.BUILDER -> {
-                    AdminReleaseBuilderTab(
-                      uiState = uiState,
-                      onUpdateBuilder = viewModel::updateBuilder,
-                      onToggleRegion = viewModel::toggleBuilderRegion,
-                      onSelectAllActiveRegions = viewModel::selectAllActiveBuilderRegions,
-                      onClearRegions = viewModel::clearBuilderRegions,
-                      onApplySlabPreset = viewModel::applySlabPreset,
-                      onStageAndInspect = viewModel::stageBuilderReleasesAndInspect,
-                      currentUtcIso = viewModel::currentUtcIso,
-                    )
-                  }
-                  AdminSubTab.INSPECTOR_SYNC -> {
-                    AdminInspectorSyncTab(
-                      uiState = uiState,
-                      onFetchManifest = viewModel::fetchManifestIntoAdmin,
-                      onSelectActivePath = viewModel::setActiveManifestPath,
-                      onUpdateJson = viewModel::updateEditableJson,
-                      onUpdateCommitMessage = viewModel::updateCommitMessage,
-                      onCommitManifest = viewModel::commitManifest,
-                      onCommitAll = viewModel::commitAllStagedManifests,
-                      onRefreshSha = viewModel::refreshShaForManifest,
-                      onEditRelease = viewModel::loadReleaseIntoBuilder,
-                      onDeleteRelease = viewModel::removeReleaseFromStaged,
-                      onUpdateFilters = viewModel::updateFilters,
-                      onUpdateInspector = viewModel::updateInspector,
-                      onRunSimulator = viewModel::runSimulator,
-                      currentUtcIso = viewModel::currentUtcIso,
-                    )
-                  }
-                }
-              }
-            }
-          }
+              },
+              colors =
+                TopAppBarDefaults.topAppBarColors(
+                  containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                ),
+            )
+          },
+        ) { innerPadding ->
+          UserPortalScreen(
+            uiState = uiState,
+            onUpdateConfig = viewModel::updateGitHubConfig,
+            onUpdateContext = viewModel::updateUpdaterContext,
+            onRandomizeBucket = viewModel::randomizeClientBucket,
+            onCheckUpdates = viewModel::checkForUpdates,
+            onStartDownload = viewModel::startOrResumeDownload,
+            onPauseDownload = viewModel::pauseDownload,
+            onCancelDownload = viewModel::cancelDownload,
+            onVerifyDownloaded = viewModel::verifyDownloaded,
+            onVerifyLocalFile = viewModel::verifyLocalFile,
+            onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            modifier = Modifier.padding(innerPadding),
+          )
         }
+      }
+
+      PortalRoute.DEVELOPER -> {
+        DeveloperPortalShell(
+          uiState = uiState,
+          viewModel = viewModel,
+          isDarkTheme = isDarkTheme,
+          onToggleTheme = onToggleTheme,
+          snackbarHostState = snackbarHostState,
+        )
       }
     }
   }

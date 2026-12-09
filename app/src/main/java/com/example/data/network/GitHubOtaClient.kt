@@ -164,12 +164,24 @@ class GitHubOtaClient(
     region: String,
     token: String,
   ): Result<ContentsFetchResult> =
+    fetchRawContentsAtPath(
+      config = config,
+      path = config.manifestPath(device, region),
+      token = token,
+      parseAsReleases = true,
+    )
+
+  suspend fun fetchRawContentsAtPath(
+    config: GitHubConfig,
+    path: String,
+    token: String,
+    parseAsReleases: Boolean = true,
+  ): Result<ContentsFetchResult> =
     withContext(Dispatchers.IO) {
       runCatching {
         require(config.isValidRepoConfig()) { "GitHub Owner, Repository, and Branch are required." }
         val owner = encodeSegment(config.owner.trim())
         val repo = encodeSegment(config.repo.trim())
-        val path = config.manifestPath(device, region)
         val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
         val branch = URLEncoder.encode(config.branch.trim(), "UTF-8")
         val url = "https://api.github.com/repos/$owner/$repo/contents/$encodedPath?ref=$branch"
@@ -191,7 +203,7 @@ class GitHubOtaClient(
             return@runCatching ContentsFetchResult(
               path = path,
               sha = null,
-              rawJson = "[]",
+              rawJson = if (parseAsReleases) "[]" else "{}",
               releases = emptyList(),
               existedOnGitHub = false,
             )
@@ -205,9 +217,10 @@ class GitHubOtaClient(
           val sha = json.optString("sha").ifBlank { null }
           val contentBase64 = json.optString("content").replace("\n", "").replace("\r", "")
           val decoded =
-            if (contentBase64.isEmpty()) "[]"
+            if (contentBase64.isEmpty()) (if (parseAsReleases) "[]" else "{}")
             else String(Base64.decode(contentBase64, Base64.DEFAULT), Charsets.UTF_8)
-          val releases = OtaJsonCodec.parseReleases(decoded).getOrThrow()
+          val releases =
+            if (parseAsReleases) OtaJsonCodec.parseReleases(decoded).getOrThrow() else emptyList()
           ContentsFetchResult(
             path = path,
             sha = sha,

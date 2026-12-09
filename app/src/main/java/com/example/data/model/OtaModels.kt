@@ -1,7 +1,7 @@
 package com.example.data.model
 
 enum class PackageType(val wireValue: String, val badgeLabel: String) {
-  INCREMENTAL("incremental", "INCREMENTAL"),
+  INCREMENTAL("incremental", "INCREMENTAL OTA"),
   FULL("full", "FULL ROM");
 
   companion object {
@@ -11,15 +11,28 @@ enum class PackageType(val wireValue: String, val badgeLabel: String) {
 }
 
 enum class ReleaseChannel(val wireValue: String, val label: String) {
-  ALPHA("alpha", "Alpha"),
+  CANARY("canary", "Canary"),
   BETA("beta", "Beta"),
   STAGED("staged", "Staged"),
   STABLE("stable", "Stable"),
   HOTFIX("hotfix", "Hotfix");
 
   companion object {
-    fun fromWire(value: String?): ReleaseChannel =
-      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: STABLE
+    fun fromWire(value: String?): ReleaseChannel {
+      val v = value?.trim()?.lowercase()
+      if (v == "alpha") return CANARY
+      return entries.firstOrNull { it.wireValue == v } ?: STABLE
+    }
+  }
+}
+
+enum class BuildType(val wireValue: String) {
+  USER("user"),
+  USERDEBUG("userdebug");
+
+  companion object {
+    fun fromWire(value: String?): BuildType =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: USER
   }
 }
 
@@ -38,6 +51,9 @@ enum class ReleaseStatus(val wireValue: String, val label: String) {
   SCHEDULED("scheduled", "Scheduled"),
   ACTIVE("active", "Active"),
   PAUSED("paused", "Paused"),
+  HALTED("halted", "Halted"),
+  ROLLED_BACK("rolled_back", "Rolled Back"),
+  EOL("eol", "EOL"),
   SUPERSEDED("superseded", "Superseded");
 
   companion object {
@@ -60,47 +76,95 @@ data class RolloutSlab(
 
   fun formattedWindow(): String = "${startPercent.coerceIn(0, 100)}–${endPercent.coerceIn(0, 100)}%"
 
+  fun nextPromotedSlab(): RolloutSlab =
+    when {
+      endPercent <= 5 -> WAVE_1_5_25
+      endPercent <= 25 -> WAVE_2_25_50
+      endPercent <= 50 -> WAVE_3_50_100
+      else -> FULL_0_100
+    }
+
   companion object {
-    val CANARY_5 = RolloutSlab(0, 5)
-    val WAVE_1_25 = RolloutSlab(0, 25)
-    val WAVE_2_50 = RolloutSlab(0, 50)
-    val FULL_100 = RolloutSlab(0, 100)
+    val CANARY_0_5 = RolloutSlab(0, 5)
+    val WAVE_1_5_25 = RolloutSlab(5, 25)
+    val WAVE_2_25_50 = RolloutSlab(25, 50)
+    val WAVE_3_50_100 = RolloutSlab(50, 100)
+    val FULL_0_100 = RolloutSlab(0, 100)
 
     val PRESETS =
       listOf(
-        "Canary 5%" to CANARY_5,
-        "Wave 1 (25%)" to WAVE_1_25,
-        "Wave 2 (50%)" to WAVE_2_50,
-        "Full 100%" to FULL_100,
+        "Canary 0–5%" to CANARY_0_5,
+        "Wave 1 (5–25%)" to WAVE_1_5_25,
+        "Wave 2 (25–50%)" to WAVE_2_25_50,
+        "Wave 3 (50–100%)" to WAVE_3_50_100,
+        "Full 0–100%" to FULL_0_100,
       )
+  }
+}
+
+data class ChangelogSections(
+  val security: String = "",
+  val system: String = "",
+  val ui: String = "",
+  val camera: String = "",
+  val performance: String = "",
+  val bugFixes: String = "",
+  val regionalNotes: Map<String, String> = emptyMap(),
+) {
+  fun hasStructuredEntries(): Boolean =
+    listOf(security, system, ui, camera, performance, bugFixes).any { it.isNotBlank() } ||
+      regionalNotes.isNotEmpty()
+
+  fun nonEmptyCategories(region: String): List<Pair<String, String>> = buildList {
+    if (security.isNotBlank()) add("Security" to security)
+    if (system.isNotBlank()) add("System" to system)
+    if (ui.isNotBlank()) add("UI & Experience" to ui)
+    if (camera.isNotBlank()) add("Camera" to camera)
+    if (performance.isNotBlank()) add("Performance" to performance)
+    if (bugFixes.isNotBlank()) add("Bug Fixes" to bugFixes)
+    val regional = regionalNotes[region.lowercase()] ?: regionalNotes[region]
+    if (!regional.isNullOrBlank()) add("Regional (${region.uppercase()})" to regional)
   }
 }
 
 data class OtaRelease(
   val releaseId: String,
+  val buildId: String = "",
   val device: String,
   val region: String,
   val channel: ReleaseChannel = ReleaseChannel.STABLE,
   val fromIncremental: String,
   val toIncremental: String,
   val packageType: PackageType,
+  val androidVersion: String = "15",
+  val securityPatch: String = "2026-12-05",
+  val romVersion: String = "ForgeOS 3.2",
+  val buildType: BuildType = BuildType.USER,
   val rolloutSlab: RolloutSlab = RolloutSlab(),
   val scheduleMode: ScheduleMode = ScheduleMode.IMMEDIATE,
   val publishAt: String = "",
   val expiresAt: String = "",
   val status: ReleaseStatus = ReleaseStatus.ACTIVE,
+  val minRequiredIncremental: String = "",
+  val forceFullRom: Boolean = false,
   val url: String,
   val sizeBytes: Long,
   val sha256: String,
+  val md5: String = "",
+  val gpgSignature: String = "",
   val mirrorUrls: List<String> = emptyList(),
   val changelog: String = "",
+  val changelogSections: ChangelogSections = ChangelogSections(),
 )
 
 data class DeviceRegistryEntry(
   val codename: String,
   val displayName: String,
-  val partitionNotes: String = "A/B Dynamic • VAB",
+  val soc: String = "Snapdragon 7s Gen 3",
+  val partitionNotes: String = "A/B Virtual",
+  val dynamicPartitions: Boolean = true,
   val buildTags: String = "release-keys",
+  val defaultRomProps: String = "",
   val defaultFallbackToFull: Boolean = true,
 )
 
@@ -108,6 +172,7 @@ data class RegionRegistryEntry(
   val code: String,
   val carrierTag: String = "Open Market",
   val notes: String = "",
+  val buildPropOverrides: String = "",
   val isActive: Boolean = true,
 )
 
@@ -115,7 +180,7 @@ data class GitHubConfig(
   val owner: String = "",
   val repo: String = "",
   val branch: String = "main",
-  val dataRoot: String = "ota-data",
+  val dataRoot: String = "releases",
 ) {
   fun manifestPath(device: String, region: String): String {
     val cleanRoot = dataRoot.trim().trim('/')
@@ -123,6 +188,11 @@ data class GitHubConfig(
     val cleanRegion = region.trim().lowercase()
     return if (cleanRoot.isEmpty()) "$cleanDevice/$cleanRegion.json"
     else "$cleanRoot/$cleanDevice/$cleanRegion.json"
+  }
+
+  fun registryPath(): String {
+    val cleanRoot = dataRoot.trim().trim('/')
+    return if (cleanRoot.isEmpty()) "registry.json" else "$cleanRoot/registry.json"
   }
 
   fun rawUrl(device: String, region: String): String {
@@ -140,44 +210,57 @@ object DefaultRegistrySeeds {
   val devices =
     listOf(
       DeviceRegistryEntry(
+        codename = "poco_c71",
+        displayName = "POCO C71",
+        soc = "Unisoc T7250",
+        partitionNotes = "A/B Virtual",
+        dynamicPartitions = true,
+        buildTags = "release-keys",
+        defaultRomProps = "ro.product.marketname=POCO C71",
+        defaultFallbackToFull = true,
+      ),
+      DeviceRegistryEntry(
         codename = "serenity",
         displayName = "Serenity 5G",
-        partitionNotes = "A/B Virtual • init_boot",
+        soc = "Snapdragon 7s Gen 3",
+        partitionNotes = "A/B Virtual",
+        dynamicPartitions = true,
         buildTags = "release-keys",
         defaultFallbackToFull = true,
       ),
       DeviceRegistryEntry(
         codename = "aurora",
         displayName = "Aurora Pro",
-        partitionNotes = "A/B Dynamic • Retrofit",
+        soc = "Dimensity 9300+",
+        partitionNotes = "A/B Virtual",
+        dynamicPartitions = true,
         buildTags = "release-keys",
         defaultFallbackToFull = true,
       ),
       DeviceRegistryEntry(
         codename = "phoenix",
         displayName = "Phoenix Ultra",
-        partitionNotes = "A/B Virtual • vendor_boot",
+        soc = "Snapdragon 8 Elite",
+        partitionNotes = "A/B Virtual",
+        dynamicPartitions = true,
         buildTags = "release-keys",
         defaultFallbackToFull = true,
       ),
       DeviceRegistryEntry(
         codename = "vortex",
         displayName = "Vortex Fold",
-        partitionNotes = "A/B Dynamic • Dual-Slot",
+        soc = "Snapdragon 8 Gen 3",
+        partitionNotes = "A-only",
+        dynamicPartitions = false,
         buildTags = "release-keys",
         defaultFallbackToFull = true,
-      ),
-      DeviceRegistryEntry(
-        codename = "obsidian",
-        displayName = "Obsidian Lite",
-        partitionNotes = "A-Only • Legacy Recovery",
-        buildTags = "release-keys",
-        defaultFallbackToFull = false,
       ),
     )
 
   val regionCodes =
-    listOf("in", "eu", "id", "tr", "ru", "global", "mea", "tw", "kr", "jp", "br", "mx", "ph")
+    listOf(
+      "in", "eu", "id", "tr", "ru", "global", "mea", "tw", "kr", "jp", "br", "mx", "ph", "th", "vn",
+    )
 
   val regions =
     regionCodes.map { code ->
@@ -196,6 +279,8 @@ object DefaultRegistrySeeds {
           "br" -> "BR-ANATEL"
           "mx" -> "MX-IFT"
           "ph" -> "PH-NTC"
+          "th" -> "TH-NBTC"
+          "vn" -> "VN-MIC"
           else -> code.uppercase()
         }
       RegionRegistryEntry(code = code, carrierTag = carrier, isActive = true)

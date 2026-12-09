@@ -25,8 +25,24 @@ sealed class UpdateResolution {
     val trace: List<TraceStep>,
   ) : UpdateResolution()
 
-  data class HeldBack(
+  data class ScheduledComingSoon(
+    val scheduledReleases: List<OtaRelease>,
+    val publishAtIso: String,
+    val publishAtMillis: Long?,
+    val reasonSummary: String,
+    val trace: List<TraceStep>,
+  ) : UpdateResolution()
+
+  data class StagedNotInSlab(
     val heldReleases: List<OtaRelease>,
+    val clientBucket: Int,
+    val reasonSummary: String,
+    val trace: List<TraceStep>,
+  ) : UpdateResolution()
+
+  data class BuildHalted(
+    val haltedReleases: List<OtaRelease>,
+    val statusLabel: String,
     val reasonSummary: String,
     val trace: List<TraceStep>,
   ) : UpdateResolution()
@@ -72,7 +88,9 @@ object OtaResolver {
     }
 
     val eligible = mutableListOf<OtaRelease>()
-    val heldByScheduleOrSlab = mutableListOf<OtaRelease>()
+    val scheduledHeld = mutableListOf<OtaRelease>()
+    val slabHeld = mutableListOf<OtaRelease>()
+    val haltedHeld = mutableListOf<OtaRelease>()
     var sawAlreadyAtTarget = false
 
     for (release in scoped) {
@@ -91,33 +109,6 @@ object OtaResolver {
         continue
       }
 
-      if (release.status == ReleaseStatus.DRAFT ||
-          release.status == ReleaseStatus.PAUSED ||
-          release.status == ReleaseStatus.SUPERSEDED) {
-        trace +=
-          TraceStep(
-            releaseId = release.releaseId,
-            packageType = release.packageType,
-            routeLabel = routeLabel,
-            passed = false,
-            reason = "Filtered: release status is ${release.status.label}",
-          )
-        continue
-      }
-
-      val expiresMillis = parseIsoMillis(release.expiresAt)
-      if (expiresMillis != null && evaluationTimeMillis >= expiresMillis) {
-        trace +=
-          TraceStep(
-            releaseId = release.releaseId,
-            packageType = release.packageType,
-            routeLabel = routeLabel,
-            passed = false,
-            reason = "Filtered: expired at ${release.expiresAt}",
-          )
-        continue
-      }
-
       val isMatchesTargetPath =
         (release.packageType == PackageType.INCREMENTAL &&
           release.fromIncremental == cleanCurrent &&
@@ -131,26 +122,98 @@ object OtaResolver {
         sawAlreadyAtTarget = true
       }
 
-      // Check schedule gate
+      // 1. Draft / EOL / Superseded filtering
+      if (release.status == ReleaseStatus.DRAFT ||
+          release.status == ReleaseStatus.SUPERSEDED ||
+          release.status == ReleaseStatus.EOL) {
+        trace +=
+          TraceStep(
+            releaseId = release.releaseId,
+            packageType = release.packageType,
+            routeLabel = routeLabel,
+            passed = false,
+            reason = "Filtered: release status is ${release.status.label}",
+          )
+        continue
+      }
+
+      // 2. Halt / Pause / Rollback check
+      if (release.status == ReleaseStatus.PAUSED ||
+          release.status == ReleaseStatus.HALTED ||
+          release.status == ReleaseStatus.ROLLED_BACK) {
+        if (isMatchesTargetPath) haltedHeld += release
+        trace +=
+          TraceStep(
+            releaseId = release.releaseId,
+            packageType = release.packageType,
+            routeLabel = routeLabel,
+            passed = false,
+            reason = "Blocked: release is ${release.status.label}",
+          )
+        continue
+      }
+
+      // 3. Expiration check
+      val expiresMillis = parseIsoMillis(release.expiresAt)
+      if (expiresMillis != null && evaluationTimeMillis >= expiresMillis) {
+        trace +=
+          TraceStep(
+            releaseId = release.releaseId,
+            packageType = release.packageType,
+            routeLabel = routeLabel,
+            passed = false,
+            reason = "Filtered: expired at ${release.expiresAt}",
+          )
+        continue
+      }
+
+      // 4. Schedule check
       if (release.scheduleMode == ScheduleMode.SCHEDULED || release.status == ReleaseStatus.SCHEDULED) {
         val publishMillis = parseIsoMillis(release.publishAt)
         if (publishMillis != null && evaluationTimeMillis < publishMillis) {
-          if (isMatchesTargetPath) heldByScheduleOrSlab += release
+          if (isMatchesTargetPath) scheduledHeld += release
           trace +=
             TraceStep(
               releaseId = release.releaseId,
               packageType = release.packageType,
               routeLabel = routeLabel,
               passed = false,
-              reason = "Held by schedule until ${release.publishAt}",
+              reason = "Scheduled: gated until ${release.publishAt}",
             )
           continue
         }
       }
 
-      // Check rollout slab gate
+      // 5. Minimum required incremental & Force Full ROM check for incremental deltas
+      if (release.packageType == PackageType.INCREMENTAL) {
+        if (release.forceFullRom) {
+          trace +=
+            TraceStep(
+              releaseId = release.releaseId,
+              packageType = release.packageType,
+              routeLabel = routeLabel,
+              passed = false,
+              reason = "Skipped incremental: force_full_rom is enabled",
+            )
+          continue
+        }
+        val minReq = release.minRequiredIncremental.trim()
+        if (minReq.isNotEmpty() && isVersionBelowMin(cleanCurrent, minReq)) {
+          trace +=
+            TraceStep(
+              releaseId = release.releaseId,
+              packageType = release.packageType,
+              routeLabel = routeLabel,
+              passed = false,
+              reason = "Blocked delta: current '$cleanCurrent' is below min_required_incremental '$minReq'",
+            )
+          continue
+        }
+      }
+
+      // 6. Rollout slab gate
       if (!release.rolloutSlab.containsBucket(clientBucket)) {
-        if (isMatchesTargetPath) heldByScheduleOrSlab += release
+        if (isMatchesTargetPath) slabHeld += release
         trace +=
           TraceStep(
             releaseId = release.releaseId,
@@ -158,7 +221,7 @@ object OtaResolver {
             routeLabel = routeLabel,
             passed = false,
             reason =
-              "Held by rollout slab ${release.rolloutSlab.formattedWindow()} (bucket $clientBucket outside window)",
+              "Held in rollout slab ${release.rolloutSlab.formattedWindow()} (bucket $clientBucket outside window)",
           )
         continue
       }
@@ -177,7 +240,7 @@ object OtaResolver {
       } else {
         val msg =
           if (release.toIncremental == cleanCurrent) {
-            "Current build '$cleanCurrent' is already at target '${release.toIncremental}'"
+            "Current build '$cleanCurrent' already matches target '${release.toIncremental}'"
           } else {
             "Build mismatch: requires from_incremental '${release.fromIncremental}', device is '$cleanCurrent'"
           }
@@ -192,10 +255,13 @@ object OtaResolver {
       }
     }
 
+    val forceFullRequired = eligible.any { it.forceFullRom }
     val incrementalMatch =
-      eligible.firstOrNull {
-        it.packageType == PackageType.INCREMENTAL && it.fromIncremental == cleanCurrent
-      }
+      if (forceFullRequired) null
+      else
+        eligible.firstOrNull {
+          it.packageType == PackageType.INCREMENTAL && it.fromIncremental == cleanCurrent
+        }
     val fullFallback =
       eligible.firstOrNull { it.packageType == PackageType.FULL && it.fromIncremental == "*" }
 
@@ -204,7 +270,7 @@ object OtaResolver {
         primaryRelease = incrementalMatch,
         alternateFullRelease = fullFallback,
         matchReason =
-          "Exact incremental match ($cleanCurrent -> ${incrementalMatch.toIncremental}) in slab ${incrementalMatch.rolloutSlab.formattedWindow()}.",
+          "Exact incremental delta ($cleanCurrent -> ${incrementalMatch.toIncremental}) in slab ${incrementalMatch.rolloutSlab.formattedWindow()}.",
         trace = trace,
       )
     }
@@ -214,23 +280,44 @@ object OtaResolver {
         primaryRelease = fullFallback,
         alternateFullRelease = null,
         matchReason =
-          "No incremental delta from '$cleanCurrent'; matched Full ROM fallback (* -> ${fullFallback.toIncremental}) in slab ${fullFallback.rolloutSlab.formattedWindow()}.",
+          if (forceFullRequired)
+            "Full ROM required by release rule (* -> ${fullFallback.toIncremental})."
+          else
+            "No eligible incremental delta from '$cleanCurrent'; matched Full ROM fallback (* -> ${fullFallback.toIncremental}).",
         trace = trace,
       )
     }
 
-    if (heldByScheduleOrSlab.isNotEmpty()) {
-      val firstHeld = heldByScheduleOrSlab.first()
-      val reason =
-        if (firstHeld.scheduleMode == ScheduleMode.SCHEDULED ||
-            firstHeld.status == ReleaseStatus.SCHEDULED) {
-          "Update ${firstHeld.toIncremental} is scheduled for ${firstHeld.publishAt.ifBlank { "later release" }} or gated by rollout slab ${firstHeld.rolloutSlab.formattedWindow()} (bucket $clientBucket)."
-        } else {
-          "Update ${firstHeld.toIncremental} is held back in rollout slab ${firstHeld.rolloutSlab.formattedWindow()} (your client bucket is $clientBucket)."
-        }
-      return UpdateResolution.HeldBack(
-        heldReleases = heldByScheduleOrSlab,
-        reasonSummary = reason,
+    if (scheduledHeld.isNotEmpty()) {
+      val first = scheduledHeld.first()
+      return UpdateResolution.ScheduledComingSoon(
+        scheduledReleases = scheduledHeld,
+        publishAtIso = first.publishAt,
+        publishAtMillis = parseIsoMillis(first.publishAt),
+        reasonSummary =
+          "Build ${first.toIncremental} is scheduled for release at ${first.publishAt}.",
+        trace = trace,
+      )
+    }
+
+    if (slabHeld.isNotEmpty()) {
+      val first = slabHeld.first()
+      return UpdateResolution.StagedNotInSlab(
+        heldReleases = slabHeld,
+        clientBucket = clientBucket,
+        reasonSummary =
+          "Build ${first.toIncremental} is rolling out to slab ${first.rolloutSlab.formattedWindow()} (your bucket is $clientBucket).",
+        trace = trace,
+      )
+    }
+
+    if (haltedHeld.isNotEmpty()) {
+      val first = haltedHeld.first()
+      return UpdateResolution.BuildHalted(
+        haltedReleases = haltedHeld,
+        statusLabel = first.status.label.uppercase(),
+        reasonSummary =
+          "Build ${first.toIncremental} is currently ${first.status.label.lowercase()} by release engineering.",
         trace = trace,
       )
     }
@@ -246,6 +333,16 @@ object OtaResolver {
       reason = "No active incremental chain or full ROM fallback found for build '$cleanCurrent'.",
       trace = trace,
     )
+  }
+
+  private fun isVersionBelowMin(current: String, minRequired: String): Boolean {
+    val curNum = current.toLongOrNull()
+    val minNum = minRequired.toLongOrNull()
+    return if (curNum != null && minNum != null) {
+      curNum < minNum
+    } else {
+      current < minRequired
+    }
   }
 
   fun parseIsoMillis(isoString: String): Long? {
