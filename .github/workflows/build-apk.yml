@@ -24,33 +24,38 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v4
+      - name: Cache Gradle packages and wrapper
+        uses: actions/cache@v4
         with:
-          validate-wrappers: false
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-ota-forge-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-ota-forge-${{ runner.os }}-
 
-      - name: Install Android SDK platform 36.1, accept licenses, and prepare keystore
+      - name: Prepare Android SDK licenses, platform 36.1, keystore, and Gradle
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           sudo mkdir -p "$SDK_DIR/licenses"
-          sudo chmod -R a+rwX "$SDK_DIR"
+          sudo chmod -R a+rwX "$SDK_DIR" || true
           {
             echo ""
             echo "24333f8a63b6825ea9c5514f83c2829b004d1fee"
             echo "d56f5187479451eabf01fb78af6dfcb131a6481e"
             echo "e9acab5b5fbb560a72cfaecce8946896ff6aab9d"
-          } | sudo tee "$SDK_DIR/licenses/android-sdk-license" > /dev/null
+          } | sudo tee -a "$SDK_DIR/licenses/android-sdk-license" > /dev/null
           {
             echo ""
             echo "84831b9409646a918e30573bab4c9c91346d8abd"
             echo "504667f4c0de7af1a06de9f4b1727b84351f2910"
-          } | sudo tee "$SDK_DIR/licenses/android-sdk-preview-license" > /dev/null
+          } | sudo tee -a "$SDK_DIR/licenses/android-sdk-preview-license" > /dev/null
 
           SDKMANAGER=$(find "$SDK_DIR" -maxdepth 4 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
           if [ -n "$SDKMANAGER" ]; then
             chmod +x "$SDKMANAGER" || true
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" \
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36.1" "build-tools;36.1.0" "build-tools;36.0.0" \
               || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
               || true
           fi
@@ -74,6 +79,13 @@ jobs:
             echo "GRADLE_CMD=/tmp/gradle-dist/gradle-9.3.1/bin/gradle" >> "$GITHUB_ENV"
           fi
 
+      - name: Build Debug APK
+        run: >
+          $GRADLE_CMD assembleDebug
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+          -Dorg.gradle.workers.max=2
+          --no-daemon --no-configuration-cache --stacktrace
+
       - name: Run unit tests
         run: >
           $GRADLE_CMD :app:testDebugUnitTest
@@ -81,14 +93,7 @@ jobs:
           --tests "com.example.ExampleUnitTest"
           -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
           -Dorg.gradle.workers.max=2
-          --no-daemon --stacktrace
-
-      - name: Build Debug APK
-        run: >
-          $GRADLE_CMD assembleDebug
-          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
-          -Dorg.gradle.workers.max=2
-          --no-daemon --stacktrace
+          --no-daemon --no-configuration-cache --stacktrace
 
       - name: Stage APK for download
         run: |
