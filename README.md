@@ -122,7 +122,13 @@ Zero secrets are hardcoded in source control. To publish manifests directly from
 
 ---
 
-## 4. Export, Sync to GitHub & Run Locally
+## 4. Build, Download APK on Phone & Sync to GitHub
+
+### 1-Tap APK Download Directly on Your Phone (GitHub Releases)
+This repository includes `.github/workflows/build-apk.yml`, which automatically builds **`OTA-Forge.apk`** on every push to `main` (or manual run from the **Actions** tab):
+1. Push this project to GitHub (via **Push to GitHub** in Google AI Studio) and wait for **Build OTA Forge APK** in the **Actions** tab to finish green.
+2. Open your repository's **Releases** page on your phone browser (`.../releases/tag/latest-apk`) and tap **`OTA-Forge.apk`** — it downloads the `.apk` directly with **no ZIP extraction or USB cable required**.
+3. Tap the downloaded `OTA-Forge.apk` in your phone's **Files / Downloads** app and allow **Install unknown apps** if prompted.
 
 ### Build APK from CLI
 ```bash
