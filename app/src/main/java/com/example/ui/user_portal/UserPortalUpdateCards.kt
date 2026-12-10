@@ -267,6 +267,14 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily),
           color = StatusAmber,
         )
+        if (resolution.publishAtIso.isNotBlank()) {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "Scheduled publication: ${resolution.publishAtIso}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
         ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
@@ -283,6 +291,17 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (resolution.heldReleases.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(6.dp))
+          resolution.heldReleases.forEach { held ->
+            Text(
+              text =
+                "${held.fromIncremental} -> ${held.toIncremental} • Slab ${held.rolloutSlab.formattedWindow()}",
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
         ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
@@ -298,6 +317,18 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (resolution.haltedReleases.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(6.dp))
+          resolution.haltedReleases.forEach { halted ->
+            Text(
+              text =
+                "${halted.fromIncremental} -> ${halted.toIncremental}" +
+                  if (halted.haltReason.isNotBlank()) " • ${halted.haltReason}" else "",
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+              color = StatusCoral,
+            )
+          }
+        }
         ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }

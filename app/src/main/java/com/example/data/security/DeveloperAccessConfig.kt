@@ -18,10 +18,9 @@ object DeveloperAccessConfig {
   /**
    * Default SHA-256 hash (hex lowercase) for the initial Developer Portal access code.
    * Change this constant or rotate inside Setup & Connection prior to shipping.
-   * Initial build-time hash corresponds to default starter code "246810".
    */
   const val DEFAULT_DEV_CODE_HASH: String =
-    "7c2523c985881fb2c2b4cfbe917eb12c4c4b61e898ad4e7160cfca487ca3c4f3"
+    "d4cba04e43281c326176c2fafa1e572cc26fa7918d3ade48800a9ed194250523"
 
   /** Auto-lock inactivity timeout presets in minutes (0 disables auto-lock). */
   val AUTO_LOCK_TIMEOUT_OPTIONS_MINUTES: List<Int> = listOf(5, 15, 30, 0)

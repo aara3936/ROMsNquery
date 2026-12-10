@@ -235,15 +235,16 @@ class OtaResolverTest {
   fun `verifies developer access code and rotated custom pin via constant-time sha256 digest`() {
     assertEquals(
       DeveloperAccessConfig.DEFAULT_DEV_CODE_HASH,
-      DeveloperAccessConfig.sha256Hex("246810"),
+      DeveloperAccessConfig.sha256Hex("009988"),
     )
-    assertTrue(DeveloperAccessConfig.verifyAccessCode("246810"))
+    assertTrue(DeveloperAccessConfig.verifyAccessCode("009988"))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("246810"))
     assertFalse(DeveloperAccessConfig.verifyAccessCode("000000"))
     assertFalse(DeveloperAccessConfig.verifyAccessCode(""))
 
     val customHash = DeveloperAccessConfig.sha256Hex("998877")
     assertTrue(DeveloperAccessConfig.verifyAccessCode("998877", customHash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("246810", customHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("009988", customHash))
     assertEquals(5, DeveloperAccessConfig.MAX_FAILED_ATTEMPTS)
   }
 
