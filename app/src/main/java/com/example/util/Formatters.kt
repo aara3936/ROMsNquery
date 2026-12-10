@@ -28,4 +28,9 @@ object Formatters {
     val trimmed = url.trim().lowercase(Locale.US)
     return trimmed.startsWith("https://") || trimmed.startsWith("http://")
   }
+
+  fun isValidSha256(sha: String): Boolean {
+    val clean = sha.trim()
+    return clean.length == 64 && clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+  }
 }

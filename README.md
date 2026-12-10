@@ -21,21 +21,26 @@ app/src/main/java/com/example/
 │   ├── json/OtaJsonCodec.kt                 # Manifest & registry JSON serialization / parsing
 │   ├── network/GitHubOtaClient.kt           # raw.githubusercontent.com reader + GitHub Contents API client
 │   ├── download/IndependentDownloadManager.kt # Isolated Incremental & Full ROM HTTP Range download + SHA-256 verifier
-│   └── security/SecureConfigStore.kt        # Android Keystore AES-GCM encrypted DataStore for repo config & PAT
+│   └── security/
+│       ├── DeveloperAccessConfig.kt         # Constant-time SHA-256 PIN/Code gate & auto-lock config
+│       └── SecureConfigStore.kt             # Android Keystore AES-GCM encrypted DataStore for repo config & PAT
 ├── ui/
 │   ├── entry/
 │   │   └── PortalEntryScreen.kt             # Clean entry switcher between User Portal (/user) & Developer Portal (/developer)
 │   ├── user_portal/                         # USER PORTAL (Consumer / Read-Only)
-│   │   ├── UserPortalScreen.kt              # Public device/region/channel/bucket settings + layout orchestration
-│   │   ├── UserPortalUpdateCards.kt         # Hero status card, countdowns, rollout/halt states, categorized changelog
-│   │   └── UserPortalDownloadCards.kt       # Two independent Incremental OTA & Full ROM download cards + SHA verification
+│   │   ├── UserPortalScreen.kt              # Public device/region/OEM telemetry settings + layout orchestration
+│   │   ├── UserPortalUpdateCards.kt         # Hero status card, OEM Pass/Blocked diagnostics, countdowns & changelog
+│   │   └── UserPortalDownloadCards.kt       # Two independent Incremental OTA & Full ROM cards + kill-switch lock
 │   ├── developer_portal/                    # DEVELOPER PORTAL (Release Engineering / GitHub Sync)
-│   │   ├── DeveloperPortalShell.kt          # Responsive NavigationRail/NavigationBar shell + top GitHub sync bar
-│   │   ├── DeveloperOverviewScreen.kt       # Telemetry KPIs, live release matrix, & GitHub Repo / PAT settings
-│   │   ├── DeveloperBuildsAndChainsScreen.kt# Incremental/Full release editor, delta chain validator, mirrors & changelog
-│   │   ├── DeveloperDevicesAndRegionsScreen.kt # Multi-device & 15+ region registry, registry.json sync & bulk cloning
-│   │   ├── DeveloperSlabsAndControlsScreen.kt  # Channels, rollout slabs (0–100%), scheduler, promote/halt/rollback
-│   │   └── DeveloperInspectorAndSyncScreen.kt  # Query & Slab Simulator, JSON diff preview, & GitHub Contents API commit
+│   │   ├── DeveloperLockScreen.kt           # SHA-256 Developer Access PIN gate before exposing admin tools
+│   │   ├── DeveloperPortalShell.kt          # Auto-lock timer, manual Lock Portal button & responsive navigation
+│   │   ├── DeveloperOverviewScreen.kt       # Telemetry KPIs, auto-lock controls, release matrix & PAT settings
+│   │   ├── DeveloperOemAndMatrixCards.kt    # Clone Build picker, OEM targeting gates & Upgrade Path Delta Matrix
+│   │   ├── DeveloperBuildsAndChainsScreen.kt# Release editor, auto SHA-256 & byte-size probe, mirrors & changelog
+│   │   ├── DeveloperDevicesAndRegionsScreen.kt # Multi-device & 16+ region registry, registry.json sync & cloning
+│   │   ├── DeveloperSlabsAndControlsScreen.kt  # Channels, rollout slabs (0–100%), Global Kill-Switch & rollback
+│   │   ├── DeveloperAuditAndHistoryCard.kt  # GitHub commit log & snapshot rollback staging
+│   │   └── DeveloperInspectorAndSyncScreen.kt  # Schema validation gate, OEM Query Simulator, JSON diff & commit
 │   ├── components/OtaBadgesAndCards.kt      # Shared Material 3 badges, section cards, and diagnostic rows
 │   ├── theme/{Color.kt,Type.kt,Theme.kt}    # Material 3 dark/light telemetry theme & local fonts
 │   ├── OtaForgeUiState.kt                   # Typed immutable UI state for both portals
@@ -110,15 +115,18 @@ Create one GitHub repository (public if the User Portal reads unauthenticated `r
 
 ---
 
-## 3. GitHub Token Security (Developer Portal Only)
+## 3. Security: Developer Access Lock & GitHub PAT Isolation
 
-Zero secrets are hardcoded in source control. To publish manifests directly from the **Developer Portal**:
-
-1. On GitHub, go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens**.
-2. Scope **Repository access** strictly to **Only select repositories** → pick your OTA manifest repository.
-3. Under **Repository permissions**, set **Contents** to **Read and write** (all other permissions can stay `No access`).
-4. Paste the token into **Developer Portal → Overview → GitHub Connection** and tap **Test Connection**.
-5. The token is encrypted locally on-device using **Android Keystore AES-GCM** (`SecureConfigStore.kt`) and can be cleared anytime with one tap.
+1. **Developer Portal PIN Lock (`/developer`)**:
+   - Accessing the Developer Portal requires unlocking with your private Developer Access Code, verified locally in constant time via SHA-256 (`MessageDigest.isEqual`) against `DEFAULT_DEV_CODE_HASH` in `app/src/main/java/com/example/data/security/DeveloperAccessConfig.kt`.
+   - Before building for production, compute your own code hash (`printf "YOUR_SECRET_CODE" | sha256sum`) and replace `DEFAULT_DEV_CODE_HASH`.
+   - Includes a configurable **inactivity auto-lock timer** (`5 min`, `15 min` default, `30 min`, `Off`) and a one-tap **Lock Portal** button in the top header and sidebar.
+2. **Fine-Grained PAT Encryption**:
+   - Zero tokens are hardcoded in source control.
+   - GitHub write operations (manifest commits, registry sync, and rollbacks) strictly require a saved **Fine-Grained PAT** (`Contents: Read and write` scoped to your OTA repo only).
+   - The token is encrypted locally on-device using **Android Keystore AES-GCM** (`SecureConfigStore.kt`), never logged or printed, and can be cleared anytime with one tap.
+3. **Open Consumer User Portal (`/user`)**:
+   - Remains 100% public and read-only over `raw.githubusercontent.com` without any PIN or PAT.
 
 ---
 

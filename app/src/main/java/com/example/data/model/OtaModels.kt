@@ -62,6 +62,28 @@ enum class ReleaseStatus(val wireValue: String, val label: String) {
   }
 }
 
+enum class BootloaderRequirement(val wireValue: String, val label: String) {
+  ANY("any", "Any"),
+  LOCKED("locked", "Locked Only"),
+  UNLOCKED("unlocked", "Unlocked Only");
+
+  companion object {
+    fun fromWire(value: String?): BootloaderRequirement =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: ANY
+  }
+}
+
+enum class NetworkPolicy(val wireValue: String, val label: String) {
+  WIFI_ONLY("wifi_only", "Wi-Fi Only"),
+  WIFI_AND_CELLULAR("wifi_and_cellular", "Wi-Fi + Mobile Data");
+
+  companion object {
+    fun fromWire(value: String?): NetworkPolicy =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) }
+        ?: WIFI_AND_CELLULAR
+  }
+}
+
 data class RolloutSlab(
   val startPercent: Int = 0,
   val endPercent: Int = 100,
@@ -147,6 +169,22 @@ data class OtaRelease(
   val status: ReleaseStatus = ReleaseStatus.ACTIVE,
   val minRequiredIncremental: String = "",
   val forceFullRom: Boolean = false,
+  // Enterprise OEM Targeting & Compatibility Rules
+  val targetAndroidVersions: List<String> = emptyList(),
+  val minOsVersion: String = "",
+  val maxOsVersion: String = "",
+  val carrierSku: String = "",
+  val regionLock: String = "",
+  val hardwareRevision: String = "",
+  val nvId: String = "",
+  val bootloaderStatus: BootloaderRequirement = BootloaderRequirement.ANY,
+  val batteryMinPercent: Int = 30,
+  val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
+  val mandatoryUpdate: Boolean = false,
+  // Global Kill-Switch
+  val halted: Boolean = false,
+  val haltReason: String = "",
+  // Artifact Metadata
   val url: String,
   val sizeBytes: Long,
   val sha256: String,
@@ -155,6 +193,16 @@ data class OtaRelease(
   val mirrorUrls: List<String> = emptyList(),
   val changelog: String = "",
   val changelogSections: ChangelogSections = ChangelogSections(),
+)
+
+data class DeviceQueryContext(
+  val currentOsVersion: String = "",
+  val carrierSku: String = "",
+  val hardwareRevision: String = "",
+  val nvId: String = "",
+  val isBootloaderLocked: Boolean? = null,
+  val batteryPercent: Int? = null,
+  val isWifiConnected: Boolean? = null,
 )
 
 data class DeviceRegistryEntry(
@@ -177,8 +225,8 @@ data class RegionRegistryEntry(
 )
 
 data class GitHubConfig(
-  val owner: String = "",
-  val repo: String = "",
+  val owner: String = "aara3936",
+  val repo: String = "ROMsNquery",
   val branch: String = "main",
   val dataRoot: String = "releases",
 ) {
@@ -202,64 +250,23 @@ data class GitHubConfig(
     return "https://raw.githubusercontent.com/$cleanOwner/$cleanRepo/$cleanBranch/${manifestPath(device, region)}"
   }
 
+  fun rawRegistryUrl(): String {
+    val cleanOwner = owner.trim()
+    val cleanRepo = repo.trim()
+    val cleanBranch = branch.trim().ifEmpty { "main" }
+    return "https://raw.githubusercontent.com/$cleanOwner/$cleanRepo/$cleanBranch/${registryPath()}"
+  }
+
   fun isValidRepoConfig(): Boolean =
     owner.isNotBlank() && repo.isNotBlank() && branch.isNotBlank()
 }
 
 object DefaultRegistrySeeds {
-  val devices =
-    listOf(
-      DeviceRegistryEntry(
-        codename = "poco_c71",
-        displayName = "POCO C71",
-        soc = "Unisoc T7250",
-        partitionNotes = "A/B Virtual",
-        dynamicPartitions = true,
-        buildTags = "release-keys",
-        defaultRomProps = "ro.product.marketname=POCO C71",
-        defaultFallbackToFull = true,
-      ),
-      DeviceRegistryEntry(
-        codename = "serenity",
-        displayName = "Serenity 5G",
-        soc = "Snapdragon 7s Gen 3",
-        partitionNotes = "A/B Virtual",
-        dynamicPartitions = true,
-        buildTags = "release-keys",
-        defaultFallbackToFull = true,
-      ),
-      DeviceRegistryEntry(
-        codename = "aurora",
-        displayName = "Aurora Pro",
-        soc = "Dimensity 9300+",
-        partitionNotes = "A/B Virtual",
-        dynamicPartitions = true,
-        buildTags = "release-keys",
-        defaultFallbackToFull = true,
-      ),
-      DeviceRegistryEntry(
-        codename = "phoenix",
-        displayName = "Phoenix Ultra",
-        soc = "Snapdragon 8 Elite",
-        partitionNotes = "A/B Virtual",
-        dynamicPartitions = true,
-        buildTags = "release-keys",
-        defaultFallbackToFull = true,
-      ),
-      DeviceRegistryEntry(
-        codename = "vortex",
-        displayName = "Vortex Fold",
-        soc = "Snapdragon 8 Gen 3",
-        partitionNotes = "A-only",
-        dynamicPartitions = false,
-        buildTags = "release-keys",
-        defaultFallbackToFull = true,
-      ),
-    )
+  val devices: List<DeviceRegistryEntry> = emptyList()
 
   val regionCodes =
     listOf(
-      "in", "eu", "id", "tr", "ru", "global", "mea", "tw", "kr", "jp", "br", "mx", "ph", "th", "vn",
+      "in", "eu", "id", "tr", "ru", "global", "mea", "tw", "kr", "jp", "br", "mx", "ph", "th", "vn", "pk",
     )
 
   val regions =
@@ -281,6 +288,7 @@ object DefaultRegistrySeeds {
           "ph" -> "PH-NTC"
           "th" -> "TH-NBTC"
           "vn" -> "VN-MIC"
+          "pk" -> "PK-PTA"
           else -> code.uppercase()
         }
       RegionRegistryEntry(code = code, carrierTag = carrier, isActive = true)

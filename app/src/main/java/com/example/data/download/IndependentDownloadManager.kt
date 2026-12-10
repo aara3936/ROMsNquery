@@ -1,8 +1,13 @@
 package com.example.data.download
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.os.StatFs
+import android.provider.MediaStore
+import com.example.data.background.OtaNotificationHelper
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.util.Formatters
@@ -83,6 +88,7 @@ data class DownloadManagerState(
 class IndependentDownloadManager(
   private val context: Context,
   private val okHttpClient: OkHttpClient,
+  private val onHistoryPersisted: ((List<DownloadHistoryItem>, List<DownloadHistoryItem>) -> Unit)? = null,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val activeJobs = ConcurrentHashMap<PackageType, Job>()
@@ -95,10 +101,29 @@ class IndependentDownloadManager(
     return File(base, "ota_packages").apply { mkdirs() }
   }
 
+  private fun availableFreeBytes(dir: File): Long {
+    return runCatching {
+      val stat = StatFs(dir.absolutePath)
+      stat.availableBytes
+    }.getOrDefault(Long.MAX_VALUE)
+  }
+
   private fun sanitizeFileName(release: OtaRelease): String {
     val raw =
       "${release.device}_${release.region}_${release.packageType.wireValue}_${release.fromIncremental.replace("*", "full")}_to_${release.toIncremental}.zip"
     return raw.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+  }
+
+  fun restoreHistory(
+    incremental: List<DownloadHistoryItem>,
+    full: List<DownloadHistoryItem>,
+  ) {
+    _state.update {
+      it.copy(
+        incrementalHistory = incremental.take(15),
+        fullHistory = full.take(15),
+      )
+    }
   }
 
   private fun updateSlot(type: PackageType, transform: (DownloadSlotState) -> DownloadSlotState) {
@@ -111,14 +136,21 @@ class IndependentDownloadManager(
   }
 
   private fun addHistory(item: DownloadHistoryItem) {
+    var incSnapshot: List<DownloadHistoryItem> = emptyList()
+    var fullSnapshot: List<DownloadHistoryItem> = emptyList()
     _state.update { current ->
-      when (item.packageType) {
-        PackageType.INCREMENTAL ->
-          current.copy(incrementalHistory = (listOf(item) + current.incrementalHistory).take(15))
-        PackageType.FULL ->
-          current.copy(fullHistory = (listOf(item) + current.fullHistory).take(15))
-      }
+      val updated =
+        when (item.packageType) {
+          PackageType.INCREMENTAL ->
+            current.copy(incrementalHistory = (listOf(item) + current.incrementalHistory).take(15))
+          PackageType.FULL ->
+            current.copy(fullHistory = (listOf(item) + current.fullHistory).take(15))
+        }
+      incSnapshot = updated.incrementalHistory
+      fullSnapshot = updated.fullHistory
+      updated
     }
+    onHistoryPersisted?.invoke(incSnapshot, fullSnapshot)
   }
 
   fun attachCandidate(release: OtaRelease) {
@@ -178,7 +210,12 @@ class IndependentDownloadManager(
 
   fun startOrResume(release: OtaRelease) {
     val type = release.packageType
-    if (!Formatters.isValidHttpUrl(release.url)) {
+    val candidateUrls =
+      (listOf(release.url.trim()) + release.mirrorUrls.map { it.trim() })
+        .filter { Formatters.isValidHttpUrl(it) }
+        .distinct()
+
+    if (candidateUrls.isEmpty()) {
       updateSlot(type) {
         it.copy(
           release = release,
@@ -189,135 +226,192 @@ class IndependentDownloadManager(
       return
     }
 
+    val dir = downloadDir()
+    val fileName = sanitizeFileName(release)
+    val finalFile = File(dir, fileName)
+    val partFile = File(dir, "$fileName.part")
+
+    // Pre-flight storage check (require release size + 5% safety buffer minus already-downloaded bytes)
+    val existingBytes = if (partFile.exists()) partFile.length() else 0L
+    if (release.sizeBytes > 0L) {
+      val remainingNeeded =
+        ((release.sizeBytes - existingBytes).coerceAtLeast(0L) * 1.05).toLong()
+      val freeBytes = availableFreeBytes(dir)
+      if (freeBytes < remainingNeeded) {
+        updateSlot(type) {
+          it.copy(
+            release = release,
+            status = DownloadStatus.FAILED,
+            statusMessage =
+              "Insufficient storage: need ${Formatters.formatBytes(remainingNeeded)}, only ${Formatters.formatBytes(freeBytes)} free.",
+          )
+        }
+        return
+      }
+    }
+
     activeJobs[type]?.cancel()
 
     val job =
       scope.launch {
-        val fileName = sanitizeFileName(release)
-        val finalFile = File(downloadDir(), fileName)
-        val partFile = File(downloadDir(), "$fileName.part")
-
         try {
-          var existingOffset = if (partFile.exists()) partFile.length() else 0L
-          val requestBuilder =
-            Request.Builder()
-              .url(release.url.trim())
-              .header("User-Agent", "OTA-Forge-Android/1.0")
-          if (existingOffset > 0L) {
-            requestBuilder.header("Range", "bytes=$existingOffset-")
-          }
+          var lastError: Exception? = null
+          var succeeded = false
 
-          updateSlot(type) {
-            it.copy(
-              release = release,
-              status = DownloadStatus.DOWNLOADING,
-              downloadedBytes = existingOffset,
-              totalBytes = release.sizeBytes,
-              speedBytesPerSec = 0L,
-              computedSha256 = null,
-              statusMessage =
-                if (existingOffset > 0L) "Resuming from ${Formatters.formatBytes(existingOffset)}..."
-                else "Connecting to package host...",
-            )
-          }
-
-          okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-            if (!response.isSuccessful && response.code != 206) {
-              if (response.code == 416 && partFile.exists()) {
-                partFile.delete()
-              }
-              throw IllegalStateException("HTTP ${response.code}: ${response.message}")
-            }
-
-            val isPartial = response.code == 206
-            if (!isPartial && existingOffset > 0L) {
-              existingOffset = 0L
-            }
-            val contentLength = response.body?.contentLength() ?: -1L
-            val totalExpected =
-              when {
-                isPartial && contentLength > 0L -> existingOffset + contentLength
-                contentLength > 0L -> contentLength
-                release.sizeBytes > 0L -> release.sizeBytes
-                else -> 0L
-              }
-            val acceptsRanges =
-              isPartial || response.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
-
-            val bodyStream = response.body?.byteStream()
-              ?: throw IllegalStateException("Empty response body")
-
-            var downloaded = existingOffset
-            var windowBytes = 0L
-            var windowStart = System.currentTimeMillis()
-            val buffer = ByteArray(16 * 1024)
-
-            FileOutputStream(partFile, isPartial).use { out ->
-              bodyStream.use { input ->
-                while (isActive) {
-                  val read = input.read(buffer)
-                  if (read == -1) break
-                  out.write(buffer, 0, read)
-                  downloaded += read
-                  windowBytes += read
-
-                  val now = System.currentTimeMillis()
-                  val elapsed = now - windowStart
-                  if (elapsed >= 350L) {
-                    val speed = (windowBytes * 1000L) / elapsed.coerceAtLeast(1L)
-                    windowBytes = 0L
-                    windowStart = now
-                    updateSlot(type) {
-                      it.copy(
-                        status = DownloadStatus.DOWNLOADING,
-                        downloadedBytes = downloaded,
-                        totalBytes = totalExpected,
-                        speedBytesPerSec = speed,
-                        supportsResume = acceptsRanges,
-                        statusMessage =
-                          "Downloading ${Formatters.formatBytes(downloaded)}${if (totalExpected > 0L) " / ${Formatters.formatBytes(totalExpected)}" else ""}",
-                      )
-                    }
-                  }
-                }
-              }
-            }
-
-            if (!isActive) {
-              return@launch
-            }
-
-            if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile)) {
-              partFile.copyTo(finalFile, overwrite = true)
+          for ((index, targetUrl) in candidateUrls.withIndex()) {
+            if (!isActive) return@launch
+            val isMirror = index > 0
+            if (isMirror && partFile.exists()) {
+              // Avoid Range corruption when switching across mirror CDNs
               partFile.delete()
             }
 
-            updateSlot(type) {
-              it.copy(
-                status = DownloadStatus.COMPLETED,
-                downloadedBytes = finalFile.length(),
-                totalBytes = finalFile.length(),
-                speedBytesPerSec = 0L,
-                localFilePath = finalFile.absolutePath,
-                statusMessage = "Download complete (${Formatters.formatBytes(finalFile.length())}). Verify SHA-256 below.",
-              )
-            }
+            try {
+              var existingOffset = if (partFile.exists()) partFile.length() else 0L
+              val requestBuilder =
+                Request.Builder()
+                  .url(targetUrl)
+                  .header("User-Agent", "OTA-Forge-Android/1.0")
+              if (existingOffset > 0L) {
+                requestBuilder.header("Range", "bytes=$existingOffset-")
+              }
 
-            addHistory(
-              DownloadHistoryItem(
-                id = "${release.releaseId}-${System.currentTimeMillis()}",
-                packageType = type,
-                releaseId = release.releaseId,
-                routeLabel = "${release.fromIncremental} -> ${release.toIncremental}",
-                fileName = finalFile.name,
-                sizeBytes = finalFile.length(),
-                status = DownloadStatus.COMPLETED,
-                computedSha256 = null,
-                expectedSha256 = release.sha256,
-                timestampLabel = nowTimeLabel(),
-              )
-            )
+              updateSlot(type) {
+                it.copy(
+                  release = release,
+                  status = DownloadStatus.DOWNLOADING,
+                  downloadedBytes = existingOffset,
+                  totalBytes = release.sizeBytes,
+                  speedBytesPerSec = 0L,
+                  computedSha256 = null,
+                  statusMessage =
+                    when {
+                      isMirror ->
+                        "Primary failed; trying mirror $index/${candidateUrls.size - 1}..."
+                      existingOffset > 0L ->
+                        "Resuming from ${Formatters.formatBytes(existingOffset)}..."
+                      else -> "Connecting to package host..."
+                    },
+                )
+              }
+
+              okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                if (!response.isSuccessful && response.code != 206) {
+                  if (response.code == 416 && partFile.exists()) {
+                    partFile.delete()
+                  }
+                  throw IllegalStateException("HTTP ${response.code}: ${response.message}")
+                }
+
+                val isPartial = response.code == 206
+                if (!isPartial && existingOffset > 0L) {
+                  existingOffset = 0L
+                }
+                val contentLength = response.body?.contentLength() ?: -1L
+                val totalExpected =
+                  when {
+                    isPartial && contentLength > 0L -> existingOffset + contentLength
+                    contentLength > 0L -> contentLength
+                    release.sizeBytes > 0L -> release.sizeBytes
+                    else -> 0L
+                  }
+                val acceptsRanges =
+                  isPartial ||
+                    response.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
+
+                val bodyStream = response.body?.byteStream()
+                  ?: throw IllegalStateException("Empty response body")
+
+                var downloaded = existingOffset
+                var windowBytes = 0L
+                var windowStart = System.currentTimeMillis()
+                val buffer = ByteArray(16 * 1024)
+
+                FileOutputStream(partFile, isPartial).use { out ->
+                  bodyStream.use { input ->
+                    while (isActive) {
+                      val read = input.read(buffer)
+                      if (read == -1) break
+                      out.write(buffer, 0, read)
+                      downloaded += read
+                      windowBytes += read
+
+                      val now = System.currentTimeMillis()
+                      val elapsed = now - windowStart
+                      if (elapsed >= 350L) {
+                        val speed = (windowBytes * 1000L) / elapsed.coerceAtLeast(1L)
+                        windowBytes = 0L
+                        windowStart = now
+                        val sourceLabel = if (isMirror) "Mirror $index • " else ""
+                        updateSlot(type) {
+                          it.copy(
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadedBytes = downloaded,
+                            totalBytes = totalExpected,
+                            speedBytesPerSec = speed,
+                            supportsResume = acceptsRanges,
+                            statusMessage =
+                              "${sourceLabel}Downloading ${Formatters.formatBytes(downloaded)}${if (totalExpected > 0L) " / ${Formatters.formatBytes(totalExpected)}" else ""}",
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+
+                if (!isActive) return@launch
+
+                if (finalFile.exists()) finalFile.delete()
+                if (!partFile.renameTo(finalFile)) {
+                  partFile.copyTo(finalFile, overwrite = true)
+                  partFile.delete()
+                }
+
+                val mirrorSuffix = if (isMirror) " via mirror $index" else ""
+                updateSlot(type) {
+                  it.copy(
+                    status = DownloadStatus.COMPLETED,
+                    downloadedBytes = finalFile.length(),
+                    totalBytes = finalFile.length(),
+                    speedBytesPerSec = 0L,
+                    localFilePath = finalFile.absolutePath,
+                    statusMessage =
+                      "Download complete$mirrorSuffix (${Formatters.formatBytes(finalFile.length())}). Verify SHA-256 below.",
+                  )
+                }
+
+                addHistory(
+                  DownloadHistoryItem(
+                    id = "${release.releaseId}-${System.currentTimeMillis()}",
+                    packageType = type,
+                    releaseId = release.releaseId,
+                    routeLabel = "${release.fromIncremental} -> ${release.toIncremental}",
+                    fileName = finalFile.name,
+                    sizeBytes = finalFile.length(),
+                    status = DownloadStatus.COMPLETED,
+                    computedSha256 = null,
+                    expectedSha256 = release.sha256,
+                    timestampLabel = nowTimeLabel(),
+                  )
+                )
+
+                OtaNotificationHelper.showDownloadStatusNotification(
+                  context = context,
+                  title = "${release.packageType.badgeLabel} Downloaded",
+                  body = "${finalFile.name} (${Formatters.formatBytes(finalFile.length())}) ready to verify.",
+                )
+                succeeded = true
+              }
+              if (succeeded) break
+            } catch (ce: CancellationException) {
+              throw ce
+            } catch (err: Exception) {
+              lastError = err
+            }
+          }
+
+          if (!succeeded && isActive) {
+            throw lastError ?: IllegalStateException("Download failed across all mirrors")
           }
         } catch (_: CancellationException) {
           // Pause or cancel already updated state
@@ -342,6 +436,12 @@ class IndependentDownloadManager(
               expectedSha256 = release.sha256,
               timestampLabel = nowTimeLabel(),
             )
+          )
+          OtaNotificationHelper.showDownloadStatusNotification(
+            context = context,
+            title = "${release.packageType.badgeLabel} Failed",
+            body = e.message ?: "Download failed",
+            isError = true,
           )
         }
       }
@@ -427,6 +527,47 @@ class IndependentDownloadManager(
     }
   }
 
+  suspend fun exportPackageToPublicDownloads(type: PackageType): Result<String> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val slot =
+          if (type == PackageType.INCREMENTAL) _state.value.incrementalSlot else _state.value.fullSlot
+        val path = slot.localFilePath ?: throw IllegalStateException("No downloaded package found.")
+        val sourceFile = File(path)
+        if (!sourceFile.exists()) throw IllegalStateException("Package file missing on disk.")
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          val values =
+            ContentValues().apply {
+              put(MediaStore.Downloads.DISPLAY_NAME, sourceFile.name)
+              put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+              put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/OTAForge")
+              put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+          val resolver = context.contentResolver
+          val uri =
+            resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+              ?: throw IllegalStateException("Unable to create Downloads entry")
+          resolver.openOutputStream(uri)?.use { out ->
+            FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+          } ?: throw IllegalStateException("Unable to write to Downloads")
+          values.clear()
+          values.put(MediaStore.Downloads.IS_PENDING, 0)
+          resolver.update(uri, values, null, null)
+          "Download/OTAForge/${sourceFile.name}"
+        } else {
+          val destDir =
+            File(
+              Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+              "OTAForge",
+            ).apply { mkdirs() }
+          val destFile = File(destDir, sourceFile.name)
+          sourceFile.copyTo(destFile, overwrite = true)
+          destFile.absolutePath
+        }
+      }
+    }
+
   private fun applyVerificationResult(
     type: PackageType,
     release: OtaRelease,
@@ -478,6 +619,57 @@ class IndependentDownloadManager(
         timestampLabel = nowTimeLabel(),
       )
     )
+    OtaNotificationHelper.showDownloadStatusNotification(
+      context = context,
+      title = if (matches) "SHA-256 Verified OK" else "Checksum Verification",
+      body = "$fileName • $msg",
+      isError = newStatus == DownloadStatus.VERIFIED_MISMATCH,
+    )
+  }
+
+  suspend fun computeRemoteDigest(url: String): Result<Pair<Long, String>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(Formatters.isValidHttpUrl(url)) {
+          "Artifact URL must begin with https:// or http://"
+        }
+        val request =
+          Request.Builder()
+            .url(url.trim())
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .build()
+        okHttpClient.newCall(request).execute().use { response ->
+          if (!response.isSuccessful) {
+            throw IllegalStateException("HTTP ${response.code}: ${response.message}")
+          }
+          val stream = response.body?.byteStream() ?: throw IllegalStateException("Empty body")
+          stream.use { computeSizeAndSha256(it) }
+        }
+      }
+    }
+
+  suspend fun computeLocalUriDigest(uri: Uri): Result<Pair<Long, String>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val stream =
+          context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Unable to open selected test file")
+        stream.use { computeSizeAndSha256(it) }
+      }
+    }
+
+  private fun computeSizeAndSha256(input: InputStream): Pair<Long, String> {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(16 * 1024)
+    var totalBytes = 0L
+    while (true) {
+      val read = input.read(buffer)
+      if (read == -1) break
+      digest.update(buffer, 0, read)
+      totalBytes += read
+    }
+    val hex = digest.digest().joinToString("") { "%02x".format(Locale.US, it) }
+    return totalBytes to hex
   }
 
   private suspend fun computeSha256(input: InputStream): String =

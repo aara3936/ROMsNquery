@@ -1,5 +1,6 @@
 package com.example.ui.user_portal
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +19,15 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,12 +45,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
+import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.KeyValueChip
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.TraceStepRow
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
@@ -69,8 +78,8 @@ internal fun SystemUpdateHeroCard(
       is UpdateResolution.UpdateAvailable ->
         Triple(
           "${res.primaryRelease.romVersion.ifBlank { "System Update" }} • ${res.primaryRelease.toIncremental}",
-          "UPDATE AVAILABLE",
-          StatusEmerald,
+          if (res.primaryRelease.mandatoryUpdate) "MANDATORY SECURITY UPDATE" else "UPDATE AVAILABLE",
+          if (res.primaryRelease.mandatoryUpdate) StatusCoral else StatusEmerald,
         )
       is UpdateResolution.ScheduledComingSoon ->
         Triple("Scheduled Update Coming Soon", "SCHEDULED", StatusAmber)
@@ -81,98 +90,100 @@ internal fun SystemUpdateHeroCard(
       is UpdateResolution.UpToDate ->
         Triple("Your System Is Up to Date", "UP TO DATE", StatusEmerald)
       is UpdateResolution.NoUpdateAvailable ->
-        Triple("No Update Found", "NO UPDATE", StatusSlate)
+        Triple("No Update Found", "NO MATCH", StatusSlate)
       null -> Triple("Ready to Check for Updates", "SYSTEM UPDATE", MaterialTheme.colorScheme.primary)
     }
 
-  val shape = RoundedCornerShape(24.dp)
-  Surface(
-    shape = shape,
-    color = Color.Transparent,
-    border = BorderStroke(1.2.dp, heroAccent.copy(alpha = 0.55f)),
-    tonalElevation = 4.dp,
+  LiquidGlassSurface(
+    shape = RoundedCornerShape(24.dp),
+    cornerRadius = 24.dp,
+    glowColor = heroAccent,
+    accentHighlighted = true,
+    contentPadding = 20.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(
-      modifier =
-        Modifier
-          .background(
-            Brush.verticalGradient(
-              colors =
-                listOf(
-                  heroAccent.copy(alpha = 0.16f),
-                  MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                )
-            )
-          )
-          .padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         StatusBadge(text = heroBadge, color = heroAccent)
-        TextButton(
-          onClick = onToggleSettings,
-          modifier = Modifier.testTag("toggle_user_settings_button"),
-        ) {
-          Text(if (isSettingsOpen) "Hide Settings" else "Device & Feed")
-          Icon(
-            imageVector = if (isSettingsOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-            contentDescription = null,
-          )
-        }
+        StatusBadge(
+          text = if (uiState.gitHubConfig.isValidRepoConfig()) "OTA Cloud" else "Feed Ready",
+          color = heroAccent,
+        )
       }
 
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = heroAccent.copy(alpha = 0.18f),
-          modifier = Modifier.size(54.dp),
+        GlowingRippleOrb(
+          glowColor = heroAccent,
+          isActivePulse =
+            updater.isChecking ||
+              updater.resolution is UpdateResolution.UpdateAvailable ||
+              updater.resolution == null,
         ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Filled.SystemUpdate,
-              contentDescription = null,
-              tint = heroAccent,
-              modifier = Modifier.size(30.dp),
-            )
-          }
+          Icon(
+            imageVector = Icons.Filled.SystemUpdate,
+            contentDescription = null,
+            tint = heroAccent,
+            modifier = Modifier.size(28.dp),
+          )
         }
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
           Text(
             text = heroTitle,
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
           )
+          Spacer(modifier = Modifier.height(2.dp))
           Text(
             text =
-              "${deviceInfo?.displayName ?: updater.device} (${updater.device}) • ${updater.region.uppercase()} • Build ${updater.currentIncremental}",
+              "${deviceInfo?.displayName ?: updater.device.ifBlank { "Device" }} • ${updater.region.uppercase()} • Build ${updater.currentIncremental}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
       }
 
-      Button(
-        onClick = onCheckUpdates,
-        enabled = !updater.isChecking,
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("updater_check_button"),
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        if (updater.isChecking) {
-          CircularProgressIndicator(
+        Button(
+          onClick = onCheckUpdates,
+          enabled = !updater.isChecking,
+          modifier = Modifier.weight(1f).height(50.dp).testTag("updater_check_button"),
+        ) {
+          if (updater.isChecking) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(18.dp),
+              strokeWidth = 2.dp,
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Checking...")
+          } else {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Check for Update")
+          }
+        }
+
+        OutlinedButton(
+          onClick = onToggleSettings,
+          modifier = Modifier.height(50.dp).testTag("toggle_user_settings_button"),
+        ) {
+          Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(if (isSettingsOpen) "Done" else "Device")
+          Icon(
+            imageVector = if (isSettingsOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = null,
             modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.onPrimary,
           )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Checking for OTA...")
-        } else {
-          Text("Check for Update")
         }
       }
     }
@@ -185,22 +196,33 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
     is UpdateResolution.UpdateAvailable -> {
       val rel = resolution.primaryRelease
       SectionCard(
-        title = "Release Notes & Build Info",
+        title =
+          if (rel.mandatoryUpdate) "Critical Security Update & Notes"
+          else "Release Notes & Compatibility",
         subtitle = resolution.matchReason,
-        accentColor = StatusEmerald,
-        trailing = { ChannelBadge(rel.channel) },
+        accentColor = if (rel.mandatoryUpdate) StatusCoral else StatusEmerald,
+        trailing = {
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (rel.mandatoryUpdate) StatusBadge("MANDATORY", StatusCoral)
+            ChannelBadge(rel.channel)
+          }
+        },
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           KeyValueChip("Android", rel.androidVersion.ifBlank { "15" }, Modifier.weight(1f))
-          KeyValueChip("Security Patch", rel.securityPatch.ifBlank { "Latest" }, Modifier.weight(1f))
-          KeyValueChip("Target Build", rel.toIncremental, Modifier.weight(1f))
+          KeyValueChip("Min Battery", "${rel.batteryMinPercent}%", Modifier.weight(1f))
+          KeyValueChip("Network", rel.networkPolicy.label, Modifier.weight(1.1f))
+        }
+        if (resolution.oemDiagnostics.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(10.dp))
+          OemChecksBox(checks = resolution.oemDiagnostics)
         }
         val categories = rel.changelogSections.nonEmptyCategories(rel.region)
         if (categories.isNotEmpty()) {
-          Spacer(modifier = Modifier.height(10.dp))
+          Spacer(modifier = Modifier.height(12.dp))
           categories.forEach { (cat, body) ->
             Text(
               text = cat,
@@ -218,6 +240,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           Spacer(modifier = Modifier.height(10.dp))
           Text(text = rel.changelog, style = MaterialTheme.typography.bodySmall)
         }
+        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.ScheduledComingSoon -> {
@@ -244,6 +267,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily),
           color = StatusAmber,
         )
+        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.StagedNotInSlab -> {
@@ -259,6 +283,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.BuildHalted -> {
@@ -269,10 +294,11 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         trailing = { Icon(Icons.Filled.Block, contentDescription = null, tint = StatusCoral) },
       ) {
         Text(
-          text = "Installations for this build have been paused or rolled back by the ROM maintainer.",
+          text = "Downloads and installations for this build have been disabled by release engineering.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.UpToDate -> {
@@ -281,14 +307,68 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         subtitle = "Build ${resolution.currentIncremental} is the latest eligible release for your region.",
         accentColor = StatusEmerald,
         trailing = { Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusEmerald) },
-      ) {}
+      ) {
+        ExpandableEvaluationTrace(trace = resolution.trace)
+      }
     }
     is UpdateResolution.NoUpdateAvailable -> {
       SectionCard(
         title = "No Eligible Package",
         subtitle = resolution.reason,
         accentColor = StatusSlate,
-      ) {}
+      ) {
+        ExpandableEvaluationTrace(trace = resolution.trace)
+      }
+    }
+  }
+}
+
+@Composable
+private fun OemChecksBox(checks: List<String>) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+      Text(
+        text = "OEM Compatibility Diagnostics",
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.primary,
+      )
+      checks.forEach { check ->
+        val color =
+          if (check.startsWith("Pass", ignoreCase = true)) StatusEmerald
+          else StatusCoral
+        Text(
+          text = "• $check",
+          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+          color = color,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ExpandableEvaluationTrace(trace: List<TraceStep>) {
+  if (trace.isEmpty()) return
+  var expanded by remember { mutableStateOf(false) }
+  Spacer(modifier = Modifier.height(6.dp))
+  TextButton(
+    onClick = { expanded = !expanded },
+    modifier = Modifier.testTag("toggle_user_diagnostics_trace"),
+  ) {
+    Text(if (expanded) "Hide Diagnostics" else "Show Pass / Blocked Diagnostics (${trace.size})")
+    Icon(
+      imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+      contentDescription = null,
+    )
+  }
+  AnimatedVisibility(visible = expanded) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      trace.forEach { step -> TraceStepRow(step) }
     }
   }
 }

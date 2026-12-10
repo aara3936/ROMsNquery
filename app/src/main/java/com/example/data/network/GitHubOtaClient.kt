@@ -2,8 +2,10 @@ package com.example.data.network
 
 import android.util.Base64
 import com.example.data.json.OtaJsonCodec
+import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
 import com.example.data.model.OtaRelease
+import com.example.data.model.RegionRegistryEntry
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -14,6 +16,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class ContentsFetchResult(
@@ -40,6 +43,15 @@ data class RepoConnectionStatus(
   val defaultBranch: String = "",
   val canPush: Boolean = false,
   val message: String = "",
+)
+
+data class GitHubCommitEntry(
+  val sha: String,
+  val shortSha: String,
+  val message: String,
+  val authorName: String,
+  val dateIso: String,
+  val htmlUrl: String = "",
 )
 
 class GitHubOtaClient(
@@ -81,13 +93,40 @@ class GitHubOtaClient(
           if (!response.isSuccessful) {
             if (response.code == 404) {
               throw IOException(
-                "Manifest not found (HTTP 404) at $baseUrl. Verify owner/repo/branch/folder and device/region."
+                "No OTA update manifest published yet (HTTP 404) for $device (${region.uppercase()})."
               )
             }
-            throw IOException("HTTP ${response.code} fetching manifest: ${response.message}")
+            throw IOException("HTTP ${response.code} checking update feed: ${response.message}")
           }
           val parsed = OtaJsonCodec.parseReleases(body).getOrThrow()
           body to parsed
+        }
+      }
+    }
+
+  suspend fun fetchPublicRegistry(
+    config: GitHubConfig,
+    cacheBust: Boolean = true,
+  ): Result<Pair<List<DeviceRegistryEntry>, List<RegionRegistryEntry>>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
+        val baseUrl = config.rawRegistryUrl()
+        val url = if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}" else baseUrl
+        val requestBuilder =
+          Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+        if (cacheBust) {
+          requestBuilder.cacheControl(CacheControl.FORCE_NETWORK)
+        }
+        okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+          val body = response.body?.string().orEmpty()
+          if (!response.isSuccessful) {
+            throw IOException("HTTP ${response.code} fetching public registry")
+          }
+          OtaJsonCodec.parseRegistry(body).getOrThrow()
         }
       }
     }
@@ -322,6 +361,119 @@ class GitHubOtaClient(
         }
       } catch (e: Exception) {
         GitHubCommitResult.Failure(0, e.message ?: "Network error", "Check internet connectivity.")
+      }
+    }
+
+  suspend fun fetchRecentCommits(
+    config: GitHubConfig,
+    pathFilter: String?,
+    token: String,
+  ): Result<List<GitHubCommitEntry>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) {
+          "GitHub Owner, Repository, and Branch are required."
+        }
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val branch = URLEncoder.encode(config.branch.trim(), "UTF-8")
+        val pathQuery =
+          pathFilter?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            "&path=${URLEncoder.encode(it, "UTF-8")}"
+          } ?: ""
+        val url =
+          "https://api.github.com/repos/$owner/$repo/commits?sha=$branch&per_page=15$pathQuery"
+
+        val req =
+          Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .apply {
+              if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")
+            }
+            .build()
+
+        okHttpClient.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            val apiMsg =
+              runCatching { JSONObject(body).optString("message") }.getOrNull() ?: resp.message
+            throw IOException("GitHub Commits GET failed (HTTP ${resp.code}): $apiMsg")
+          }
+          val arr = JSONArray(body)
+          buildList {
+            for (i in 0 until arr.length()) {
+              val obj = arr.optJSONObject(i) ?: continue
+              val sha = obj.optString("sha")
+              val commitObj = obj.optJSONObject("commit")
+              val authorObj = commitObj?.optJSONObject("author")
+              add(
+                GitHubCommitEntry(
+                  sha = sha,
+                  shortSha = sha.take(7),
+                  message = commitObj?.optString("message").orEmpty(),
+                  authorName = authorObj?.optString("name").orEmpty().ifBlank { "Maintainer" },
+                  dateIso = authorObj?.optString("date").orEmpty(),
+                  htmlUrl = obj.optString("html_url").orEmpty(),
+                )
+              )
+            }
+          }
+        }
+      }
+    }
+
+  suspend fun fetchManifestAtCommit(
+    config: GitHubConfig,
+    path: String,
+    commitSha: String,
+    token: String,
+  ): Result<ContentsFetchResult> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) {
+          "GitHub Owner, Repository, and Branch are required."
+        }
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
+        val ref = URLEncoder.encode(commitSha.trim(), "UTF-8")
+        val url = "https://api.github.com/repos/$owner/$repo/contents/$encodedPath?ref=$ref"
+
+        val req =
+          Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .apply {
+              if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")
+            }
+            .build()
+
+        okHttpClient.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            val apiMsg =
+              runCatching { JSONObject(body).optString("message") }.getOrNull() ?: resp.message
+            throw IOException("Snapshot fetch failed (HTTP ${resp.code}): $apiMsg")
+          }
+          val json = JSONObject(body)
+          val contentBase64 = json.optString("content").replace("\n", "").replace("\r", "")
+          val decoded =
+            if (contentBase64.isEmpty()) "[]"
+            else String(Base64.decode(contentBase64, Base64.DEFAULT), Charsets.UTF_8)
+          val releases = OtaJsonCodec.parseReleases(decoded).getOrThrow()
+          ContentsFetchResult(
+            path = path,
+            sha = json.optString("sha").ifBlank { null },
+            rawJson = decoded,
+            releases = releases,
+            existedOnGitHub = true,
+          )
+        }
       }
     }
 

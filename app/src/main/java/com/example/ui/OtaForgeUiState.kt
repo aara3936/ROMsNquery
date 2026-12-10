@@ -1,11 +1,15 @@
 package com.example.ui
 
 import com.example.data.download.DownloadManagerState
+import com.example.data.json.SchemaValidationResult
+import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
 import com.example.data.model.DefaultRegistrySeeds
+import com.example.data.model.DeviceQueryContext
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
+import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.RegionRegistryEntry
@@ -13,7 +17,9 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.network.GitHubCommitEntry
 import com.example.data.network.RepoConnectionStatus
+import com.example.data.security.DeveloperAccessConfig
 import com.example.domain.UpdateResolution
 
 enum class PortalRoute(val routeSlug: String, val label: String) {
@@ -22,28 +28,50 @@ enum class PortalRoute(val routeSlug: String, val label: String) {
   DEVELOPER("/developer", "Developer Portal"),
 }
 
-enum class DeveloperSection(val label: String) {
-  OVERVIEW("Overview & Matrix"),
-  BUILDS_CHAINS("Builds & Chains"),
-  DEVICES_REGIONS("Devices & Regions"),
-  CYCLES_CONTROLS("Slabs & Controls"),
-  INSPECTOR_SYNC("Inspector & Sync"),
+enum class DeveloperSection(val label: String, val navLabel: String) {
+  SETUP("Setup & Connection", "Setup"),
+  DEVICES("Devices & Regions", "Devices"),
+  AUTHORING("Build & Release Authoring", "Author"),
+  ROLLOUT("Rollout & Publishing", "Rollout"),
 }
 
 data class UpdaterUiState(
-  val device: String = "poco_c71",
+  val device: String = "",
   val region: String = "in",
   val currentIncremental: String = "100",
   val channelFilter: ReleaseChannel? = null,
   val clientBucket: Int = 12,
   val cacheBust: Boolean = true,
+  // Consumer Device Context for OEM Compatibility Gates
+  val hardwareLabel: String = "",
+  val manualTelemetryOverride: Boolean = false,
+  val backgroundAlertsEnabled: Boolean = false,
+  val currentOsVersion: String = "15",
+  val carrierSku: String = "",
+  val hardwareRevision: String = "",
+  val nvId: String = "",
+  val isBootloaderLocked: Boolean = true,
+  val batteryPercent: Int = 85,
+  val isWifiConnected: Boolean = true,
+  // Network & Evaluation State
   val isChecking: Boolean = false,
   val lastCheckedUrl: String = "",
   val errorMessage: String? = null,
   val fetchedReleases: List<OtaRelease> = emptyList(),
   val resolution: UpdateResolution? = null,
   val rawManifestPreview: String = "",
-)
+) {
+  fun toDeviceQueryContext(): DeviceQueryContext =
+    DeviceQueryContext(
+      currentOsVersion = currentOsVersion,
+      carrierSku = carrierSku,
+      hardwareRevision = hardwareRevision,
+      nvId = nvId,
+      isBootloaderLocked = isBootloaderLocked,
+      batteryPercent = batteryPercent.coerceIn(0, 100),
+      isWifiConnected = isWifiConnected,
+    )
+}
 
 data class RegionBatchOverride(
   val regionCode: String,
@@ -56,7 +84,7 @@ data class RegionBatchOverride(
 data class ReleaseBuilderState(
   val releaseId: String = "",
   val buildId: String = "AP3A.261205.001",
-  val device: String = "poco_c71",
+  val device: String = "",
   val selectedRegions: Set<String> = setOf("in"),
   val customRegionInput: String = "",
   val channel: ReleaseChannel = ReleaseChannel.STABLE,
@@ -75,12 +103,31 @@ data class ReleaseBuilderState(
   val status: ReleaseStatus = ReleaseStatus.ACTIVE,
   val minRequiredIncremental: String = "",
   val forceFullRom: Boolean = false,
+  // Enterprise OEM Targeting & Policies
+  val targetAndroidVersionsInput: String = "",
+  val minOsVersion: String = "",
+  val maxOsVersion: String = "",
+  val carrierSku: String = "",
+  val regionLock: String = "",
+  val hardwareRevision: String = "",
+  val nvId: String = "",
+  val bootloaderStatus: BootloaderRequirement = BootloaderRequirement.ANY,
+  val batteryMinPercentInput: String = "30",
+  val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
+  val mandatoryUpdate: Boolean = false,
+  // Kill-Switch
+  val halted: Boolean = false,
+  val haltReason: String = "",
+  // Artifact Metadata & Auto-Digest
   val url: String = "",
   val sizeBytesInput: String = "",
   val sha256: String = "",
   val md5: String = "",
   val gpgSignature: String = "",
   val mirrorsInput: String = "",
+  val isProbingDigest: Boolean = false,
+  val digestStatusMessage: String? = null,
+  // Changelogs & Batch Overrides
   val changelog: String = "",
   val secSecurity: String = "",
   val secSystem: String = "",
@@ -107,7 +154,8 @@ data class ReleaseBuilderState(
       override?.sizeBytesInput?.trim()?.toLongOrNull()
         ?: sizeBytesInput.trim().toLongOrNull()
         ?: 0L
-    val effectiveSha = override?.sha256?.trim()?.lowercase()?.ifEmpty { null } ?: sha256.trim().lowercase()
+    val effectiveSha =
+      override?.sha256?.trim()?.lowercase()?.ifEmpty { null } ?: sha256.trim().lowercase()
     val regionalNotesMap =
       regionOverrides.mapNotNull { (k, v) ->
         v.regionalNote.trim().takeIf { it.isNotEmpty() }?.let { k to it }
@@ -118,6 +166,14 @@ data class ReleaseBuilderState(
         .split(",", "\n")
         .map { it.trim() }
         .filter { it.isNotEmpty() }
+
+    val targetOsList =
+      targetAndroidVersionsInput
+        .split(",", ";")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    val minBat = batteryMinPercentInput.trim().toIntOrNull()?.coerceIn(0, 100) ?: 30
 
     return OtaRelease(
       releaseId = effectiveId,
@@ -136,9 +192,22 @@ data class ReleaseBuilderState(
       scheduleMode = scheduleMode,
       publishAt = if (scheduleMode == ScheduleMode.SCHEDULED) publishAt.trim() else "",
       expiresAt = expiresAt.trim(),
-      status = status,
+      status = if (halted) ReleaseStatus.HALTED else status,
       minRequiredIncremental = minRequiredIncremental.trim(),
       forceFullRom = forceFullRom,
+      targetAndroidVersions = targetOsList,
+      minOsVersion = minOsVersion.trim(),
+      maxOsVersion = maxOsVersion.trim(),
+      carrierSku = carrierSku.trim(),
+      regionLock = regionLock.trim(),
+      hardwareRevision = hardwareRevision.trim(),
+      nvId = nvId.trim(),
+      bootloaderStatus = bootloaderStatus,
+      batteryMinPercent = minBat,
+      networkPolicy = networkPolicy,
+      mandatoryUpdate = mandatoryUpdate,
+      halted = halted || status == ReleaseStatus.HALTED,
+      haltReason = haltReason.trim(),
       url = effectiveUrl,
       sizeBytes = effectiveSize.coerceAtLeast(0L),
       sha256 = effectiveSha,
@@ -171,6 +240,7 @@ data class StagedManifest(
   val releases: List<OtaRelease>,
   val editableJson: String,
   val jsonParseError: String? = null,
+  val schemaValidation: SchemaValidationResult? = null,
   val commitMessage: String,
   val lastSyncStatus: String? = null,
   val hasShaConflict: Boolean = false,
@@ -190,14 +260,33 @@ data class DeltaChainValidation(
 )
 
 data class InspectorSimulatorState(
-  val device: String = "poco_c71",
+  val device: String = "",
   val region: String = "in",
   val currentIncremental: String = "100",
   val bucket: Int = 12,
   val simulatedTimeIso: String = "",
   val channelFilter: ReleaseChannel? = null,
+  // OEM Query Simulation Parameters
+  val currentOsVersion: String = "15",
+  val carrierSku: String = "",
+  val hardwareRevision: String = "",
+  val nvId: String = "",
+  val isBootloaderLocked: Boolean = true,
+  val batteryPercent: Int = 85,
+  val isWifiConnected: Boolean = true,
   val result: UpdateResolution? = null,
-)
+) {
+  fun toDeviceQueryContext(): DeviceQueryContext =
+    DeviceQueryContext(
+      currentOsVersion = currentOsVersion,
+      carrierSku = carrierSku,
+      hardwareRevision = hardwareRevision,
+      nvId = nvId,
+      isBootloaderLocked = isBootloaderLocked,
+      batteryPercent = batteryPercent.coerceIn(0, 100),
+      isWifiConnected = isWifiConnected,
+    )
+}
 
 data class ReleaseFilterState(
   val deviceFilter: String = "ALL",
@@ -208,15 +297,29 @@ data class ReleaseFilterState(
 )
 
 data class AdminUiState(
-  val section: DeveloperSection = DeveloperSection.OVERVIEW,
+  val section: DeveloperSection = DeveloperSection.SETUP,
+  // Zero-Leak Security Access Gate
+  val isDeveloperUnlocked: Boolean = false,
+  val pinInput: String = "",
+  val showPin: Boolean = false,
+  val pinErrorMessage: String? = null,
+  val failedPinAttempts: Int = 0,
+  val lockoutUntilMillis: Long = 0L,
+  val hasCustomPin: Boolean = false,
+  val hideDeveloperEntry: Boolean = false,
+  val autoLockMinutes: Int = DeveloperAccessConfig.DEFAULT_AUTO_LOCK_MINUTES,
+  val lastActivityMillis: Long = System.currentTimeMillis(),
+  // GitHub PAT & Connection (never logged or exposed)
   val tokenInput: String = "",
   val hasSavedToken: Boolean = false,
   val showToken: Boolean = false,
   val isTestingConnection: Boolean = false,
   val connectionStatus: RepoConnectionStatus? = null,
+  // Registries
   val devices: List<DeviceRegistryEntry> = DefaultRegistrySeeds.devices,
   val regions: List<RegionRegistryEntry> = DefaultRegistrySeeds.regions,
   val registryRemoteSha: String? = null,
+  // Release Builder & Staged Manifests
   val builder: ReleaseBuilderState = ReleaseBuilderState(),
   val stagedManifests: Map<String, StagedManifest> = emptyMap(),
   val activeManifestPath: String? = null,
@@ -224,12 +327,21 @@ data class AdminUiState(
   val syncBannerMessage: String? = null,
   val syncErrorMessage: String? = null,
   val syncErrorHint: String? = null,
+  // Audit & Commit History
+  val commitHistory: List<GitHubCommitEntry> = emptyList(),
+  val isFetchingCommits: Boolean = false,
+  val commitHistoryError: String? = null,
+  val inspectedCommitSha: String? = null,
+  val inspectedCommitPath: String? = null,
+  val inspectedCommitJson: String? = null,
+  // Simulator & Filters
   val inspector: InspectorSimulatorState = InspectorSimulatorState(),
   val filters: ReleaseFilterState = ReleaseFilterState(),
 )
 
 data class OtaForgeUiState(
   val portalRoute: PortalRoute = PortalRoute.ENTRY,
+  val isDarkTheme: Boolean = true,
   val gitHubConfig: GitHubConfig = GitHubConfig(),
   val updater: UpdaterUiState = UpdaterUiState(),
   val admin: AdminUiState = AdminUiState(),

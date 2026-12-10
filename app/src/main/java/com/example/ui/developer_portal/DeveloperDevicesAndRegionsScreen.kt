@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -55,6 +56,8 @@ import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeUiState
 import com.example.ui.RegionBatchOverride
 import com.example.ui.ReleaseBuilderState
+import com.example.ui.components.CollapsibleSection
+import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.MonoFontFamily
@@ -99,19 +102,62 @@ fun DeveloperDevicesAndRegionsScreen(
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
+    // 1. GitHub registry.json Sync
     item {
-      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "Smart Bulk Clone & Multi-Region Publisher",
-          subtitle = "Clone the active build across selected or all regions with optional per-region URL/SHA overrides",
+          title = "GitHub registry.json Sync",
+          subtitle = "Sync device profiles & regional variants with ${uiState.gitHubConfig.registryPath()}",
+          trailing = {
+            StatusBadge(
+              text = if (admin.registryRemoteSha != null) "Synced" else "Local",
+              color = if (admin.registryRemoteSha != null) StatusEmerald else MaterialTheme.colorScheme.primary,
+            )
+          },
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            OutlinedButton(
+              onClick = onPullRegistry,
+              enabled = !admin.isSyncingGitHub,
+              modifier = Modifier.weight(1f).height(48.dp).testTag("pull_registry_button"),
+            ) {
+              Icon(Icons.Filled.CloudDownload, contentDescription = null)
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Pull registry.json")
+            }
+            Button(
+              onClick = onPushRegistry,
+              enabled = !admin.isSyncingGitHub,
+              modifier = Modifier.weight(1f).height(48.dp).testTag("push_registry_button"),
+            ) {
+              Icon(Icons.Filled.CloudUpload, contentDescription = null)
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Push registry.json")
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Multi-Region Cloning & Batch Overrides
+    item {
+      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        SectionCard(
+          title = "Multi-Region Cloning",
+          subtitle = "Select target device & regions to clone and stage the active build in one step",
           trailing = {
             StatusBadge("${b.selectedRegions.size} Selected", MaterialTheme.colorScheme.primary)
           },
         ) {
+          Text("Target Device", style = MaterialTheme.typography.labelLarge)
+          Spacer(modifier = Modifier.height(6.dp))
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -124,13 +170,17 @@ fun DeveloperDevicesAndRegionsScreen(
               )
             }
           }
-          Spacer(modifier = Modifier.height(6.dp))
+
+          Spacer(modifier = Modifier.height(8.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Text("Target Regions (${admin.regions.size} configured)", style = MaterialTheme.typography.labelLarge)
+            Text(
+              "Target Regions (${admin.regions.size} configured)",
+              style = MaterialTheme.typography.labelLarge,
+            )
             Row {
               TextButton(onClick = onSelectAllActiveRegions) { Text("Select All Active") }
               TextButton(onClick = onClearRegions) { Text("Clear") }
@@ -154,13 +204,16 @@ fun DeveloperDevicesAndRegionsScreen(
             }
           }
 
-          Spacer(modifier = Modifier.height(8.dp))
+          Spacer(modifier = Modifier.height(10.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Text("Enable per-region URL / Size / SHA-256 overrides", style = MaterialTheme.typography.bodySmall)
+            Text(
+              "Per-region URL / Size / SHA-256 overrides",
+              style = MaterialTheme.typography.bodySmall,
+            )
             Switch(
               checked = b.usePerRegionOverrides,
               onCheckedChange = { enabled ->
@@ -177,11 +230,14 @@ fun DeveloperDevicesAndRegionsScreen(
                 val ov = b.regionOverrides[regionCode] ?: RegionBatchOverride(regionCode)
                 Surface(
                   shape = RoundedCornerShape(12.dp),
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                   modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
                     Text(
                       text = "Override for ${regionCode.uppercase()}",
                       style = MaterialTheme.typography.labelLarge,
@@ -230,9 +286,9 @@ fun DeveloperDevicesAndRegionsScreen(
             }
           }
 
-          Spacer(modifier = Modifier.height(10.dp))
+          Spacer(modifier = Modifier.height(12.dp))
           Button(
-            onClick = { onBulkCloneStage(DeveloperSection.INSPECTOR_SYNC) },
+            onClick = { onBulkCloneStage(DeveloperSection.ROLLOUT) },
             enabled = !admin.isSyncingGitHub && b.selectedRegions.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("bulk_clone_stage_button"),
           ) {
@@ -244,136 +300,121 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
+    // 3. Device Profiles (Collapsible Form + Clean List)
     item {
-      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
-        SectionCard(
-          title = "GitHub registry.json Sync",
-          subtitle = "Persist device profiles & 13–40+ regional variants in ${uiState.gitHubConfig.registryPath()}",
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            OutlinedButton(
-              onClick = onPullRegistry,
-              enabled = !admin.isSyncingGitHub,
-              modifier = Modifier.weight(1f).height(48.dp).testTag("pull_registry_button"),
-            ) {
-              Icon(Icons.Filled.CloudDownload, contentDescription = null)
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Pull registry.json")
-            }
-            Button(
-              onClick = onPushRegistry,
-              enabled = !admin.isSyncingGitHub,
-              modifier = Modifier.weight(1f).height(48.dp).testTag("push_registry_button"),
-            ) {
-              Icon(Icons.Filled.CloudUpload, contentDescription = null)
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Push registry.json")
-            }
-          }
-        }
-      }
-    }
-
-    item {
-      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "Device Profiles (${admin.devices.size})",
-          subtitle = "Codename, marketing name, SoC, partition type, dynamic partitions & build props",
+          subtitle = "Hardware codenames, SoC metadata, and partition specs",
         ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-              value = devCodename,
-              onValueChange = { devCodename = it },
-              label = { Text("Codename") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("registry_device_codename"),
-            )
-            OutlinedTextField(
-              value = devName,
-              onValueChange = { devName = it },
-              label = { Text("Marketing Name") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("registry_device_name"),
-            )
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-              value = devSoc,
-              onValueChange = { devSoc = it },
-              label = { Text("SoC") },
-              singleLine = true,
-              modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-              value = devPartition,
-              onValueChange = { devPartition = it },
-              label = { Text("Partition (A/B Virtual / A-only)") },
-              singleLine = true,
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-              value = devBuildTags,
-              onValueChange = { devBuildTags = it },
-              label = { Text("Build Tags") },
-              singleLine = true,
-              modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-              value = devProps,
-              onValueChange = { devProps = it },
-              label = { Text("Default ROM Props") },
-              singleLine = true,
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+          CollapsibleSection(
+            title = if (devCodename.isNotBlank()) "Editing: $devCodename" else "Add or Edit Device Profile",
+            subtitle = "Codename, marketing name, SoC, partition flags",
+            initiallyExpanded = admin.devices.isEmpty(),
+            testTag = "toggle_device_form",
           ) {
-            Text("Dynamic Partitions", style = MaterialTheme.typography.bodySmall)
-            Switch(checked = devDynamic, onCheckedChange = { devDynamic = it })
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text("Default Full ROM (*) Fallback", style = MaterialTheme.typography.bodySmall)
-            Switch(checked = devFallbackFull, onCheckedChange = { devFallbackFull = it })
-          }
-          Spacer(modifier = Modifier.height(6.dp))
-          Button(
-            onClick = {
-              if (devCodename.isNotBlank()) {
-                onUpsertDevice(
-                  DeviceRegistryEntry(
-                    codename = devCodename.trim().lowercase(),
-                    displayName = devName.ifBlank { devCodename.trim() },
-                    soc = devSoc.trim(),
-                    partitionNotes = devPartition.trim(),
-                    dynamicPartitions = devDynamic,
-                    buildTags = devBuildTags.trim(),
-                    defaultRomProps = devProps.trim(),
-                    defaultFallbackToFull = devFallbackFull,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedTextField(
+                value = devCodename,
+                onValueChange = { devCodename = it },
+                label = { Text("Codename") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("registry_device_codename"),
+              )
+              OutlinedTextField(
+                value = devName,
+                onValueChange = { devName = it },
+                label = { Text("Marketing Name") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("registry_device_name"),
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedTextField(
+                value = devSoc,
+                onValueChange = { devSoc = it },
+                label = { Text("SoC") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+              )
+              OutlinedTextField(
+                value = devPartition,
+                onValueChange = { devPartition = it },
+                label = { Text("Partition (A/B Virtual / A-only)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedTextField(
+                value = devBuildTags,
+                onValueChange = { devBuildTags = it },
+                label = { Text("Build Tags") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+              )
+              OutlinedTextField(
+                value = devProps,
+                onValueChange = { devProps = it },
+                label = { Text("Default ROM Props") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text("Dynamic Partitions", style = MaterialTheme.typography.bodySmall)
+              Switch(checked = devDynamic, onCheckedChange = { devDynamic = it })
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text("Default Full ROM (*) Fallback", style = MaterialTheme.typography.bodySmall)
+              Switch(checked = devFallbackFull, onCheckedChange = { devFallbackFull = it })
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = {
+                if (devCodename.isNotBlank()) {
+                  onUpsertDevice(
+                    DeviceRegistryEntry(
+                      codename = devCodename.trim().lowercase(),
+                      displayName = devName.ifBlank { devCodename.trim() },
+                      soc = devSoc.trim(),
+                      partitionNotes = devPartition.trim(),
+                      dynamicPartitions = devDynamic,
+                      buildTags = devBuildTags.trim(),
+                      defaultRomProps = devProps.trim(),
+                      defaultFallbackToFull = devFallbackFull,
+                    )
                   )
-                )
-                devCodename = ""
-                devName = ""
-              }
-            },
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_device_button"),
-          ) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Save Device Profile")
+                  devCodename = ""
+                  devName = ""
+                }
+              },
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_device_button"),
+            ) {
+              Icon(Icons.Filled.Add, contentDescription = null)
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Save Device Profile")
+            }
+          }
+
+          if (admin.devices.isEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            EmptyStatePanel(
+              icon = Icons.Filled.Devices,
+              title = "No Device Profiles",
+              message = "Add a device profile above or pull registry.json from GitHub.",
+            )
           }
         }
       }
@@ -381,10 +422,10 @@ fun DeveloperDevicesAndRegionsScreen(
 
     items(admin.devices, key = { "dev-${it.codename}" }) { device ->
       Surface(
-        modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
       ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {
@@ -420,67 +461,75 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
+    // 4. Region & SKU Registry
     item {
-      Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "Region & SKU Registry (${admin.regions.size})",
-          subtitle = "Add or toggle regional builds, SKU/carrier tags, and build.prop overrides",
+          subtitle = "Regional build variants, SKU/carrier tags, and active toggles",
         ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-              value = regCode,
-              onValueChange = { regCode = it },
-              label = { Text("Region Code (e.g. eea)") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("registry_region_code"),
-            )
-            OutlinedTextField(
-              value = regCarrier,
-              onValueChange = { regCarrier = it },
-              label = { Text("Carrier / SKU Tag") },
-              singleLine = true,
-              modifier = Modifier.weight(1f),
-            )
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-          OutlinedTextField(
-            value = regPropOverrides,
-            onValueChange = { regPropOverrides = it },
-            label = { Text("Regional build.prop Overrides") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          Spacer(modifier = Modifier.height(8.dp))
-          OutlinedTextField(
-            value = regNotes,
-            onValueChange = { regNotes = it },
-            label = { Text("Regional Notes") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          Spacer(modifier = Modifier.height(8.dp))
-          Button(
-            onClick = {
-              if (regCode.isNotBlank()) {
-                onUpsertRegion(
-                  RegionRegistryEntry(
-                    code = regCode.trim().lowercase(),
-                    carrierTag = regCarrier.ifBlank { regCode.trim().uppercase() },
-                    notes = regNotes.trim(),
-                    buildPropOverrides = regPropOverrides.trim(),
-                    isActive = true,
-                  )
-                )
-                regCode = ""
-                regNotes = ""
-                regPropOverrides = ""
-              }
-            },
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_region_button"),
+          CollapsibleSection(
+            title = "Add Region Variant",
+            subtitle = "Register regional codes such as PK, IN, EU, GLOBAL",
+            initiallyExpanded = admin.regions.isEmpty(),
+            testTag = "toggle_region_form",
           ) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Save Region Variant")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedTextField(
+                value = regCode,
+                onValueChange = { regCode = it },
+                label = { Text("Region Code (e.g. eea)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("registry_region_code"),
+              )
+              OutlinedTextField(
+                value = regCarrier,
+                onValueChange = { regCarrier = it },
+                label = { Text("Carrier / SKU Tag") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+              value = regPropOverrides,
+              onValueChange = { regPropOverrides = it },
+              label = { Text("Regional build.prop Overrides") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+              value = regNotes,
+              onValueChange = { regNotes = it },
+              label = { Text("Regional Notes") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = {
+                if (regCode.isNotBlank()) {
+                  onUpsertRegion(
+                    RegionRegistryEntry(
+                      code = regCode.trim().lowercase(),
+                      carrierTag = regCarrier.ifBlank { regCode.trim().uppercase() },
+                      notes = regNotes.trim(),
+                      buildPropOverrides = regPropOverrides.trim(),
+                      isActive = true,
+                    )
+                  )
+                  regCode = ""
+                  regNotes = ""
+                  regPropOverrides = ""
+                }
+              },
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_region_button"),
+            ) {
+              Icon(Icons.Filled.Add, contentDescription = null)
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Save Region Variant")
+            }
           }
         }
       }
@@ -488,10 +537,10 @@ fun DeveloperDevicesAndRegionsScreen(
 
     items(admin.regions, key = { "reg-${it.code}" }) { region ->
       Surface(
-        modifier = Modifier.widthIn(max = 860.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
       ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f)) {

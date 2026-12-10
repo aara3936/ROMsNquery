@@ -1,0 +1,118 @@
+package com.example.data.background
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.model.OtaRelease
+import com.example.util.Formatters
+
+object OtaNotificationHelper {
+
+  private const val CHANNEL_UPDATES = "ota_updates_channel"
+  private const val CHANNEL_DOWNLOADS = "ota_downloads_channel"
+  private const val NOTIF_ID_UPDATE = 4101
+  private const val NOTIF_ID_DOWNLOAD = 4102
+
+  fun hasNotificationPermission(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+    } else {
+      true
+    }
+  }
+
+  private fun ensureChannels(context: Context) {
+    val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    val updateChannel =
+      NotificationChannel(
+        CHANNEL_UPDATES,
+        "OTA System Updates",
+        NotificationManager.IMPORTANCE_DEFAULT,
+      ).apply {
+        description = "Notifies when an eligible OTA release is published for your device"
+      }
+    val downloadChannel =
+      NotificationChannel(
+        CHANNEL_DOWNLOADS,
+        "OTA Package Downloads",
+        NotificationManager.IMPORTANCE_LOW,
+      ).apply {
+        description = "Shows ROM download completion and SHA-256 verification status"
+      }
+    manager.createNotificationChannel(updateChannel)
+    manager.createNotificationChannel(downloadChannel)
+  }
+
+  private fun launchIntent(context: Context): PendingIntent {
+    val intent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    return PendingIntent.getActivity(
+      context,
+      0,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+  }
+
+  fun showUpdateAvailableNotification(context: Context, release: OtaRelease) {
+    if (!hasNotificationPermission(context)) return
+    ensureChannels(context)
+    val prefix = if (release.mandatoryUpdate) "Mandatory Update" else "System Update Available"
+    val title = "$prefix: ${release.romVersion.ifBlank { release.toIncremental }}"
+    val body =
+      "${release.device.uppercase()} (${release.region.uppercase()}) • ${release.fromIncremental} -> ${release.toIncremental} • ${Formatters.formatBytes(release.sizeBytes)}"
+
+    val notif =
+      NotificationCompat.Builder(context, CHANNEL_UPDATES)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(
+          if (release.mandatoryUpdate) NotificationCompat.PRIORITY_HIGH
+          else NotificationCompat.PRIORITY_DEFAULT
+        )
+        .setAutoCancel(true)
+        .setContentIntent(launchIntent(context))
+        .build()
+
+    runCatching { NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATE, notif) }
+  }
+
+  fun showDownloadStatusNotification(
+    context: Context,
+    title: String,
+    body: String,
+    isError: Boolean = false,
+  ) {
+    if (!hasNotificationPermission(context)) return
+    ensureChannels(context)
+    val notif =
+      NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
+        .setSmallIcon(R.mipmap.ic_launcher)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(
+          if (isError) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW
+        )
+        .setAutoCancel(true)
+        .setContentIntent(launchIntent(context))
+        .build()
+
+    runCatching { NotificationManagerCompat.from(context).notify(NOTIF_ID_DOWNLOAD, notif) }
+  }
+}

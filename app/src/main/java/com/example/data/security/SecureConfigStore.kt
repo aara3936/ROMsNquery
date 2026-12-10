@@ -6,11 +6,17 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.download.DownloadHistoryItem
+import com.example.data.download.DownloadStatus
+import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
+import com.example.data.model.PackageType
+import com.example.data.model.RegionRegistryEntry
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -38,13 +44,19 @@ class SecureConfigStore(private val context: Context) {
     val LAST_DEVICE = stringPreferencesKey("last_device")
     val LAST_REGION = stringPreferencesKey("last_region")
     val LAST_INCREMENTAL = stringPreferencesKey("last_incremental")
+    val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
+    val BACKGROUND_ALERTS_ENABLED = booleanPreferencesKey("background_alerts_enabled")
+    val MANUAL_TELEMETRY_OVERRIDE = booleanPreferencesKey("manual_telemetry_override")
+    val HIDE_DEVELOPER_ENTRY = booleanPreferencesKey("hide_developer_entry")
+    val ENCRYPTED_CUSTOM_PIN_HASH = stringPreferencesKey("encrypted_custom_pin_hash")
+    val DOWNLOAD_HISTORY_JSON = stringPreferencesKey("download_history_json")
   }
 
   val configFlow: Flow<GitHubConfig> =
     context.otaDataStore.data.map { prefs ->
       GitHubConfig(
-        owner = prefs[Keys.OWNER] ?: "",
-        repo = prefs[Keys.REPO] ?: "",
+        owner = prefs[Keys.OWNER] ?: "aara3936",
+        repo = prefs[Keys.REPO] ?: "ROMsNquery",
         branch = prefs[Keys.BRANCH] ?: "main",
         dataRoot = prefs[Keys.DATA_ROOT] ?: "releases",
       )
@@ -56,7 +68,7 @@ class SecureConfigStore(private val context: Context) {
   val lastUpdaterDeviceFlow: Flow<Triple<String, String, String>> =
     context.otaDataStore.data.map { prefs ->
       Triple(
-        prefs[Keys.LAST_DEVICE] ?: "poco_c71",
+        prefs[Keys.LAST_DEVICE] ?: "",
         prefs[Keys.LAST_REGION] ?: "in",
         prefs[Keys.LAST_INCREMENTAL] ?: "100",
       )
@@ -83,6 +95,65 @@ class SecureConfigStore(private val context: Context) {
     context.otaDataStore.edit { prefs ->
       prefs[Keys.CLIENT_BUCKET] = bucket.coerceIn(0, 99)
     }
+  }
+
+  suspend fun saveIsDarkTheme(isDark: Boolean) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.IS_DARK_THEME] = isDark }
+  }
+
+  suspend fun loadIsDarkTheme(): Boolean =
+    context.otaDataStore.data.first()[Keys.IS_DARK_THEME] ?: true
+
+  suspend fun saveBackgroundAlertsEnabled(enabled: Boolean) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.BACKGROUND_ALERTS_ENABLED] = enabled }
+  }
+
+  suspend fun loadBackgroundAlertsEnabled(): Boolean =
+    context.otaDataStore.data.first()[Keys.BACKGROUND_ALERTS_ENABLED] ?: false
+
+  suspend fun saveManualTelemetryOverride(manual: Boolean) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.MANUAL_TELEMETRY_OVERRIDE] = manual }
+  }
+
+  suspend fun loadManualTelemetryOverride(): Boolean =
+    context.otaDataStore.data.first()[Keys.MANUAL_TELEMETRY_OVERRIDE] ?: false
+
+  suspend fun saveHideDeveloperEntry(hidden: Boolean) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.HIDE_DEVELOPER_ENTRY] = hidden }
+  }
+
+  suspend fun loadHideDeveloperEntry(): Boolean =
+    context.otaDataStore.data.first()[Keys.HIDE_DEVELOPER_ENTRY] ?: false
+
+  suspend fun saveCustomPinHash(sha256Hex: String?) {
+    val clean = sha256Hex?.trim()?.lowercase().orEmpty()
+    context.otaDataStore.edit { prefs ->
+      if (clean.length == 64) {
+        prefs[Keys.ENCRYPTED_CUSTOM_PIN_HASH] = encryptToken(clean)
+      } else {
+        prefs.remove(Keys.ENCRYPTED_CUSTOM_PIN_HASH)
+      }
+    }
+  }
+
+  suspend fun loadCustomPinHash(): String? {
+    val stored = context.otaDataStore.data.first()[Keys.ENCRYPTED_CUSTOM_PIN_HASH] ?: return null
+    val decrypted = decryptToken(stored).trim().lowercase()
+    return decrypted.takeIf { it.length == 64 }
+  }
+
+  suspend fun saveDownloadHistory(
+    incremental: List<DownloadHistoryItem>,
+    full: List<DownloadHistoryItem>,
+  ) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.DOWNLOAD_HISTORY_JSON] = encodeDownloadHistory(incremental, full)
+    }
+  }
+
+  suspend fun loadDownloadHistory(): Pair<List<DownloadHistoryItem>, List<DownloadHistoryItem>> {
+    val raw = context.otaDataStore.data.first()[Keys.DOWNLOAD_HISTORY_JSON] ?: return emptyList<DownloadHistoryItem>() to emptyList()
+    return runCatching { decodeDownloadHistory(raw) }.getOrElse { emptyList<DownloadHistoryItem>() to emptyList() }
   }
 
   suspend fun saveToken(token: String) {
@@ -150,7 +221,6 @@ class SecureConfigStore(private val context: Context) {
       payload.put("ct", Base64.encodeToString(encrypted, Base64.NO_WRAP))
       payload.toString()
     } catch (_: Exception) {
-      // Fallback for Robolectric/emulators without KeyStore hardware backing
       Base64.encodeToString(plainText.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     }
   }
@@ -177,7 +247,7 @@ class SecureConfigStore(private val context: Context) {
     private const val KEY_ALIAS = "ota_forge_pat_aes_key"
     private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
 
-    fun encodeDevices(devices: List<com.example.data.model.DeviceRegistryEntry>): String {
+    fun encodeDevices(devices: List<DeviceRegistryEntry>): String {
       val arr = JSONArray()
       devices.forEach { d ->
         arr.put(
@@ -196,13 +266,13 @@ class SecureConfigStore(private val context: Context) {
       return arr.toString()
     }
 
-    fun decodeDevices(json: String): List<com.example.data.model.DeviceRegistryEntry> {
+    fun decodeDevices(json: String): List<DeviceRegistryEntry> {
       val arr = JSONArray(json)
       return buildList {
         for (i in 0 until arr.length()) {
           val o = arr.optJSONObject(i) ?: continue
           add(
-            com.example.data.model.DeviceRegistryEntry(
+            DeviceRegistryEntry(
               codename = o.optString("codename"),
               displayName = o.optString("displayName"),
               soc = o.optString("soc", "Snapdragon"),
@@ -217,7 +287,7 @@ class SecureConfigStore(private val context: Context) {
       }
     }
 
-    fun encodeRegions(regions: List<com.example.data.model.RegionRegistryEntry>): String {
+    fun encodeRegions(regions: List<RegionRegistryEntry>): String {
       val arr = JSONArray()
       regions.forEach { r ->
         arr.put(
@@ -233,13 +303,13 @@ class SecureConfigStore(private val context: Context) {
       return arr.toString()
     }
 
-    fun decodeRegions(json: String): List<com.example.data.model.RegionRegistryEntry> {
+    fun decodeRegions(json: String): List<RegionRegistryEntry> {
       val arr = JSONArray(json)
       return buildList {
         for (i in 0 until arr.length()) {
           val o = arr.optJSONObject(i) ?: continue
           add(
-            com.example.data.model.RegionRegistryEntry(
+            RegionRegistryEntry(
               code = o.optString("code"),
               carrierTag = o.optString("carrierTag"),
               notes = o.optString("notes"),
@@ -249,6 +319,70 @@ class SecureConfigStore(private val context: Context) {
           )
         }
       }
+    }
+
+    fun encodeDownloadHistory(
+      incremental: List<DownloadHistoryItem>,
+      full: List<DownloadHistoryItem>,
+    ): String {
+      fun toArr(items: List<DownloadHistoryItem>): JSONArray {
+        val arr = JSONArray()
+        items.take(15).forEach { item ->
+          arr.put(
+            JSONObject().apply {
+              put("id", item.id)
+              put("packageType", item.packageType.wireValue)
+              put("releaseId", item.releaseId)
+              put("routeLabel", item.routeLabel)
+              put("fileName", item.fileName)
+              put("sizeBytes", item.sizeBytes)
+              put("status", item.status.name)
+              put("computedSha256", item.computedSha256 ?: "")
+              put("expectedSha256", item.expectedSha256)
+              put("timestampLabel", item.timestampLabel)
+            }
+          )
+        }
+        return arr
+      }
+      return JSONObject()
+        .apply {
+          put("incremental", toArr(incremental))
+          put("full", toArr(full))
+        }
+        .toString()
+    }
+
+    fun decodeDownloadHistory(
+      json: String,
+    ): Pair<List<DownloadHistoryItem>, List<DownloadHistoryItem>> {
+      val obj = JSONObject(json)
+      fun fromArr(arr: JSONArray?): List<DownloadHistoryItem> {
+        if (arr == null) return emptyList()
+        return buildList {
+          for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val status =
+              runCatching { DownloadStatus.valueOf(o.optString("status")) }
+                .getOrDefault(DownloadStatus.COMPLETED)
+            add(
+              DownloadHistoryItem(
+                id = o.optString("id"),
+                packageType = PackageType.fromWire(o.optString("packageType")),
+                releaseId = o.optString("releaseId"),
+                routeLabel = o.optString("routeLabel"),
+                fileName = o.optString("fileName"),
+                sizeBytes = o.optLong("sizeBytes", 0L),
+                status = status,
+                computedSha256 = o.optString("computedSha256").ifBlank { null },
+                expectedSha256 = o.optString("expectedSha256"),
+                timestampLabel = o.optString("timestampLabel"),
+              )
+            )
+          }
+        }
+      }
+      return fromArr(obj.optJSONArray("incremental")) to fromArr(obj.optJSONArray("full"))
     }
   }
 }

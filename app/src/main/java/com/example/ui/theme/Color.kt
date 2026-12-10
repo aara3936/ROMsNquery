@@ -2,31 +2,31 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Engineering Console Palette
-val ForgeBgDark = Color(0xFF0A101D)
-val ForgeSurfaceDark = Color(0xFF111A2E)
-val ForgeSurfaceVariantDark = Color(0xFF19253F)
-val ForgeOutlineDark = Color(0xFF2B3B5E)
+// Dark Liquid Glass Palette
+val ForgeBgDark = Color(0xFF060B16)
+val ForgeSurfaceDark = Color(0xFF101A31)
+val ForgeSurfaceVariantDark = Color(0xFF182644)
+val ForgeOutlineDark = Color(0xFF2B3E63)
 
-val CyanPrimaryDark = Color(0xFF22D3EE)
-val OnCyanDark = Color(0xFF002B33)
-val CyanContainerDark = Color(0xFF093947)
-val OnCyanContainerDark = Color(0xFFA5F3FC)
+val CyanPrimaryDark = Color(0xFF38BDF8)
+val OnCyanDark = Color(0xFF032333)
+val CyanContainerDark = Color(0xFF0C3854)
+val OnCyanContainerDark = Color(0xFFBAE6FD)
 
 val IndigoSecondaryDark = Color(0xFF818CF8)
-val OnIndigoDark = Color(0xFF161B4D)
-val IndigoContainerDark = Color(0xFF252D6B)
+val OnIndigoDark = Color(0xFF161A4D)
+val IndigoContainerDark = Color(0xFF232D68)
 val OnIndigoContainerDark = Color(0xFFE0E7FF)
 
-// Light Palette
-val ForgeBgLight = Color(0xFFF4F7FB)
-val ForgeSurfaceLight = Color(0xFFFFFFFF)
-val ForgeSurfaceVariantLight = Color(0xFFE8EEF7)
-val ForgeOutlineLight = Color(0xFFCBD5E1)
+// Light Frosted Ice Glass Palette
+val ForgeBgLight = Color(0xFFECF3FF)
+val ForgeSurfaceLight = Color(0xFFF9FCFF)
+val ForgeSurfaceVariantLight = Color(0xFFE4EEFC)
+val ForgeOutlineLight = Color(0xFFC8D7EE)
 
 val CyanPrimaryLight = Color(0xFF0284C7)
 val OnCyanLight = Color(0xFFFFFFFF)
-val CyanContainerLight = Color(0xFFE0F2FE)
+val CyanContainerLight = Color(0xFFDDF2FE)
 val OnCyanContainerLight = Color(0xFF0C4A6E)
 
 val IndigoSecondaryLight = Color(0xFF4F46E5)
@@ -34,7 +34,7 @@ val OnIndigoLight = Color(0xFFFFFFFF)
 val IndigoContainerLight = Color(0xFFE0E7FF)
 val OnIndigoContainerLight = Color(0xFF1E1B4B)
 
-// Semantic Engineering Status Colors
+// Semantic Status Colors
 val StatusEmerald = Color(0xFF10B981)
 val StatusAmber = Color(0xFFF59E0B)
 val StatusCoral = Color(0xFFEF4444)

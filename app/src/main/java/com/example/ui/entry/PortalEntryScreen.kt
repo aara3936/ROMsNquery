@@ -1,8 +1,9 @@
 package com.example.ui.entry
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,15 +45,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GitHubConfig
 import com.example.ui.PortalRoute
+import com.example.ui.components.GlowingRippleOrb
+import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusEmerald
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PortalEntryScreen(
   config: GitHubConfig,
   deviceCount: Int,
   regionCount: Int,
+  hideDeveloperEntry: Boolean,
   isDarkTheme: Boolean,
   onToggleTheme: () -> Unit,
   onSelectPortal: (PortalRoute) -> Unit,
@@ -59,20 +67,42 @@ fun PortalEntryScreen(
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp),
-    verticalArrangement = Arrangement.spacedBy(18.dp),
+    verticalArrangement = Arrangement.spacedBy(20.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     item {
-      Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+      Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          StatusBadge(
-            text = "SINGLE REPO • DUAL PORTAL",
-            color = MaterialTheme.colorScheme.primary,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier =
+              Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .combinedClickable(
+                  onClick = {},
+                  onLongClick = { onSelectPortal(PortalRoute.DEVELOPER) },
+                )
+                .testTag("entry_brand_header"),
+          ) {
+            OtaForgeBrandMark(size = 46.dp)
+            Column {
+              Text(
+                text = "OTA Forge",
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+              Text(
+                text = "Enterprise ROM & Firmware Suite",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
           IconButton(
             onClick = onToggleTheme,
             modifier = Modifier.size(48.dp).testTag("entry_toggle_theme"),
@@ -84,53 +114,46 @@ fun PortalEntryScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = "OTA Forge",
-          style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-          color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text =
-            "Select a standalone portal below. Both portals share one GitHub backend while keeping consumer updates and release engineering strictly isolated.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-        Surface(
-          shape = RoundedCornerShape(14.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        Spacer(modifier = Modifier.height(16.dp))
+        val serverReady = config.isValidRepoConfig()
+        val statusColor = if (serverReady) StatusEmerald else MaterialTheme.colorScheme.primary
+        LiquidGlassSurface(
+          shape = RoundedCornerShape(18.dp),
+          cornerRadius = 18.dp,
+          glowColor = statusColor,
+          accentHighlighted = serverReady,
+          contentPadding = 14.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Icon(
-              imageVector = Icons.Filled.CloudSync,
+              imageVector = Icons.Filled.CloudDone,
               contentDescription = null,
-              tint = if (config.isValidRepoConfig()) StatusEmerald else MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(20.dp),
+              tint = statusColor,
+              modifier = Modifier.size(22.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text =
-                  if (config.isValidRepoConfig())
-                    "${config.owner}/${config.repo} @ ${config.branch} (${config.dataRoot})"
-                  else "GitHub repository not configured yet",
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+                  if (serverReady) "OTA Cloud Update Service Ready"
+                  else "Update Service Setup Required",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "$deviceCount registered devices • $regionCount regional ROM variants",
+                text = "$deviceCount device profiles • $regionCount regional channels",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+            StatusBadge(
+              text = if (serverReady) "Online" else "Setup",
+              color = statusColor,
+            )
           }
         }
       }
@@ -138,42 +161,54 @@ fun PortalEntryScreen(
 
     item {
       Column(
-        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(),
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
         PortalChoiceCard(
           routeLabel = "/user",
-          badgeText = "CONSUMER OTA",
+          badgeText = "Public • Read-Only",
+          badgeIcon = Icons.Filled.Public,
           title = "User Portal",
-          subtitle = "Flagship Android System Update & Dual ROM Downloader",
+          subtitle = "Check for system updates, view compatibility diagnostics, and download OTA or Full ROM ZIPs.",
           highlights =
             listOf(
-              "Clean System Update check with live countdown & rollout slab status",
-              "Independent Incremental OTA & Full ROM download cards",
-              "One-click SHA-256 copy & client-side local ZIP verification",
+              "Live system update checker via cloud OTA feeds",
+              "Independent Incremental OTA & Full ROM downloaders",
+              "SHA-256 checksum & local ZIP file verification",
             ),
           icon = Icons.Filled.SystemUpdate,
           accent = MaterialTheme.colorScheme.primary,
+          actionLabel = "Open User Portal",
           onClick = { onSelectPortal(PortalRoute.USER) },
           testTag = "enter_user_portal_card",
         )
 
-        PortalChoiceCard(
-          routeLabel = "/developer",
-          badgeText = "RELEASE ENGINEERING",
-          title = "Developer Portal",
-          subtitle = "Multi-Device Release Suite, Delta Chains & GitHub Sync",
-          highlights =
-            listOf(
-              "Telemetry dashboard & live device-by-region release matrix",
-              "Bulk clone & batch publisher across 13–40+ regional ROM builds",
-              "Slab promotion, emergency halt/rollback, query simulator & JSON diff commit",
-            ),
-          icon = Icons.Filled.AdminPanelSettings,
-          accent = MaterialTheme.colorScheme.secondary,
-          onClick = { onSelectPortal(PortalRoute.DEVELOPER) },
-          testTag = "enter_developer_portal_card",
-        )
+        if (!hideDeveloperEntry) {
+          PortalChoiceCard(
+            routeLabel = "/developer",
+            badgeText = "PIN Protected",
+            badgeIcon = Icons.Filled.Lock,
+            title = "Developer Portal",
+            subtitle = "Manage remote sync credentials, devices, regions, build authoring, rollout slabs, and emergency controls.",
+            highlights =
+              listOf(
+                "SHA-256 PIN gate with auto-lock & authenticated remote commits",
+                "Multi-region cloning, auto-digest, & delta path matrix",
+                "Rollout slabs, OEM query simulator, kill-switch & audit log",
+              ),
+            icon = Icons.Filled.AdminPanelSettings,
+            accent = MaterialTheme.colorScheme.secondary,
+            actionLabel = "Unlock Developer Console",
+            onClick = { onSelectPortal(PortalRoute.DEVELOPER) },
+            testTag = "enter_developer_portal_card",
+          )
+        } else {
+          Text(
+            text = "Consumer Mode active • Hold the OTA Forge badge above to open Developer Console",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     }
   }
@@ -183,29 +218,18 @@ fun PortalEntryScreen(
 private fun PortalChoiceCard(
   routeLabel: String,
   badgeText: String,
+  badgeIcon: ImageVector,
   title: String,
   subtitle: String,
   highlights: List<String>,
   icon: ImageVector,
   accent: Color,
+  actionLabel: String,
   onClick: () -> Unit,
   testTag: String,
 ) {
-  val shape = RoundedCornerShape(22.dp)
-  val borderBrush =
-    Brush.linearGradient(
-      colors = listOf(accent.copy(alpha = 0.65f), MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-    )
-  val bgBrush =
-    Brush.verticalGradient(
-      colors =
-        listOf(
-          MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-          accent.copy(alpha = 0.08f),
-        )
-    )
-
-  Surface(
+  val shape = RoundedCornerShape(24.dp)
+  LiquidGlassSurface(
     modifier =
       Modifier
         .fillMaxWidth()
@@ -213,13 +237,13 @@ private fun PortalChoiceCard(
         .clickable(onClick = onClick)
         .testTag(testTag),
     shape = shape,
-    color = Color.Transparent,
-    border = BorderStroke(1.2.dp, borderBrush),
-    tonalElevation = 4.dp,
+    cornerRadius = 24.dp,
+    glowColor = accent,
+    accentHighlighted = true,
+    contentPadding = 20.dp,
   ) {
     Column(
-      modifier = Modifier.background(bgBrush).padding(20.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -228,47 +252,52 @@ private fun PortalChoiceCard(
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f),
         ) {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = accent.copy(alpha = 0.16f),
-            modifier = Modifier.size(48.dp),
+          GlowingRippleOrb(
+            glowColor = accent,
+            isActivePulse = true,
+            size = 56.dp,
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(26.dp),
-              )
-            }
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              tint = accent,
+              modifier = Modifier.size(24.dp),
+            )
           }
           Column {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              StatusBadge(text = badgeText, color = accent)
-              Text(
-                text = routeLabel,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
             Text(
               text = title,
               style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
               color = MaterialTheme.colorScheme.onSurface,
             )
+            Text(
+              text = routeLabel,
+              style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
-        Icon(
-          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-          contentDescription = "Open $title",
-          tint = accent,
-        )
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = accent.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(badgeIcon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
+            Text(
+              text = badgeText.uppercase(),
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = accent,
+            )
+          }
+        }
       }
 
       Text(
@@ -277,12 +306,41 @@ private fun PortalChoiceCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         highlights.forEach { line ->
           Text(
             text = "• $line",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+      }
+
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.14f),
+        border =
+          BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(colors = listOf(Color.White.copy(alpha = 0.35f), accent.copy(alpha = 0.35f))),
+          ),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = actionLabel,
+            style = MaterialTheme.typography.labelLarge,
+            color = accent,
+          )
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = actionLabel,
+            tint = accent,
+            modifier = Modifier.size(18.dp),
           )
         }
       }

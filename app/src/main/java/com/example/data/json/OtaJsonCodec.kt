@@ -1,8 +1,10 @@
 package com.example.data.json
 
+import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
 import com.example.data.model.DeviceRegistryEntry
+import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.RegionRegistryEntry
@@ -10,8 +12,137 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.util.Formatters
 import org.json.JSONArray
 import org.json.JSONObject
+
+data class SchemaValidationResult(
+  val isValid: Boolean,
+  val errors: List<String> = emptyList(),
+  val warnings: List<String> = emptyList(),
+)
+
+object OtaJsonSchemaValidator {
+
+  fun validateManifest(jsonString: String): SchemaValidationResult {
+    val trimmed = jsonString.trim()
+    if (trimmed.isEmpty()) {
+      return SchemaValidationResult(
+        isValid = false,
+        errors = listOf("Manifest JSON is empty."),
+      )
+    }
+
+    val array: JSONArray =
+      try {
+        when {
+          trimmed.startsWith("[") -> JSONArray(trimmed)
+          trimmed.startsWith("{") -> {
+            val wrapper = JSONObject(trimmed)
+            when {
+              wrapper.has("releases") -> wrapper.getJSONArray("releases")
+              wrapper.has("response") -> wrapper.getJSONArray("response")
+              else -> JSONArray().put(wrapper)
+            }
+          }
+          else -> {
+            return SchemaValidationResult(
+              isValid = false,
+              errors = listOf("Manifest must start with a JSON array '[' or wrapper object '{'."),
+            )
+          }
+        }
+      } catch (e: Exception) {
+        return SchemaValidationResult(
+          isValid = false,
+          errors = listOf("Malformed JSON: ${e.message ?: "Syntax error"}"),
+        )
+      }
+
+    val errors = mutableListOf<String>()
+    val decodedReleases = mutableListOf<OtaRelease>()
+
+    for (i in 0 until array.length()) {
+      val obj = array.optJSONObject(i)
+      if (obj == null) {
+        errors += "Entry #$i is not a JSON object."
+        continue
+      }
+      val release = runCatching { OtaJsonCodec.parseSingleRelease(obj) }.getOrNull()
+      if (release == null) {
+        errors += "Entry #$i could not be decoded as an OTA release."
+        continue
+      }
+      decodedReleases += release
+    }
+
+    val listResult = validateReleaseList(decodedReleases)
+    val allErrors = errors + listResult.errors
+    return SchemaValidationResult(
+      isValid = allErrors.isEmpty(),
+      errors = allErrors,
+      warnings = listResult.warnings,
+    )
+  }
+
+  fun validateReleaseList(releases: List<OtaRelease>): SchemaValidationResult {
+    val errors = mutableListOf<String>()
+    val warnings = mutableListOf<String>()
+    val seenReleaseIds = mutableSetOf<String>()
+
+    releases.forEachIndexed { i, release ->
+      val label = release.releaseId.ifBlank { "Entry #$i" }
+      if (release.releaseId.isBlank()) {
+        errors += "Entry #$i is missing 'release_id'."
+      } else if (!seenReleaseIds.add(release.releaseId)) {
+        errors += "Duplicate release_id '${release.releaseId}' detected."
+      }
+
+      if (release.device.isBlank()) {
+        errors += "$label: missing required 'device' codename."
+      }
+      if (release.region.isBlank()) {
+        errors += "$label: missing required 'region' code."
+      }
+      if (release.toIncremental.isBlank()) {
+        errors += "$label: missing required 'to_incremental' build ID."
+      }
+      if (release.packageType == PackageType.INCREMENTAL && release.fromIncremental.isBlank()) {
+        errors += "$label: incremental OTA must specify 'from_incremental'."
+      }
+      if (!Formatters.isValidHttpUrl(release.url)) {
+        errors += "$label: invalid artifact 'url' (must begin with https:// or http://)."
+      }
+      if (release.sizeBytes <= 0L) {
+        errors += "$label: artifact 'size' must be greater than 0 bytes."
+      }
+      if (!Formatters.isValidSha256(release.sha256)) {
+        errors += "$label: 'sha256' must be a valid 64-character hexadecimal digest (found ${release.sha256.trim().length} chars)."
+      }
+      val s = release.rolloutSlab.startPercent
+      val e = release.rolloutSlab.endPercent
+      if (s < 0 || e > 100 || e <= s) {
+        errors += "$label: invalid rollout_slab (${s}–${e}%). Must satisfy 0 <= start < end <= 100."
+      }
+      if (release.batteryMinPercent !in 0..100) {
+        errors += "$label: 'battery_min_percent' must be between 0 and 100."
+      }
+      if (release.halted && release.haltReason.isBlank()) {
+        warnings += "$label: global kill-switch is active without a descriptive 'halt_reason'."
+      }
+    }
+
+    if (releases.isEmpty()) {
+      warnings += "Manifest contains 0 releases ([]). Devices checking this target will receive No Update Available."
+    }
+
+    return SchemaValidationResult(
+      isValid = errors.isEmpty(),
+      errors = errors,
+      warnings = warnings,
+    )
+  }
+}
 
 object OtaJsonCodec {
 
@@ -41,7 +172,7 @@ object OtaJsonCodec {
     }
   }
 
-  private fun parseSingleRelease(obj: JSONObject): OtaRelease {
+  internal fun parseSingleRelease(obj: JSONObject): OtaRelease {
     val downloadObj = obj.optJSONObject("download")
     val slabObj = obj.optJSONObject("rollout_slab")
     val sectionsObj = obj.optJSONObject("changelog_sections")
@@ -97,6 +228,21 @@ object OtaJsonCodec {
       }
     }
 
+    val targetAndroidVersions = buildList {
+      val arr = obj.optJSONArray("target_android_versions")
+      if (arr != null) {
+        for (i in 0 until arr.length()) {
+          val v = arr.optString(i).trim()
+          if (v.isNotEmpty()) add(v)
+        }
+      } else {
+        val csv = obj.optString("target_android_versions").trim()
+        if (csv.isNotEmpty()) {
+          csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+        }
+      }
+    }
+
     val regionalNotes = buildMap {
       val regObj = sectionsObj?.optJSONObject("regional_notes")
       if (regObj != null) {
@@ -126,6 +272,8 @@ object OtaJsonCodec {
 
     val startPercent = slabObj?.optInt("start_percent", 0) ?: obj.optInt("start_percent", 0)
     val endPercent = slabObj?.optInt("end_percent", 100) ?: obj.optInt("end_percent", 100)
+    val status = ReleaseStatus.fromWire(obj.optString("status"))
+    val haltedFlag = obj.optBoolean("halted", status == ReleaseStatus.HALTED)
 
     return OtaRelease(
       releaseId = releaseId,
@@ -144,9 +292,22 @@ object OtaJsonCodec {
       scheduleMode = ScheduleMode.fromWire(obj.optString("schedule_mode")),
       publishAt = obj.optString("publish_at"),
       expiresAt = obj.optString("expires_at"),
-      status = ReleaseStatus.fromWire(obj.optString("status")),
+      status = status,
       minRequiredIncremental = obj.optString("min_required_incremental"),
       forceFullRom = obj.optBoolean("force_full_rom", false),
+      targetAndroidVersions = targetAndroidVersions,
+      minOsVersion = obj.optString("min_os_version"),
+      maxOsVersion = obj.optString("max_os_version"),
+      carrierSku = obj.optString("carrier_sku"),
+      regionLock = obj.optString("region_lock"),
+      hardwareRevision = obj.optString("hardware_revision"),
+      nvId = obj.optString("nv_id"),
+      bootloaderStatus = BootloaderRequirement.fromWire(obj.optString("bootloader_status")),
+      batteryMinPercent = obj.optInt("battery_min_percent", 30).coerceIn(0, 100),
+      networkPolicy = NetworkPolicy.fromWire(obj.optString("network_policy")),
+      mandatoryUpdate = obj.optBoolean("mandatory_update", false),
+      halted = haltedFlag,
+      haltReason = obj.optString("halt_reason"),
       url = url,
       sizeBytes = sizeBytes.coerceAtLeast(0L),
       sha256 = sha256,
@@ -189,6 +350,29 @@ object OtaJsonCodec {
         obj.put("min_required_incremental", release.minRequiredIncremental)
       }
       if (release.forceFullRom) obj.put("force_full_rom", true)
+
+      // Enterprise OEM targeting rules
+      if (release.targetAndroidVersions.isNotEmpty()) {
+        val arr = JSONArray()
+        release.targetAndroidVersions.forEach { arr.put(it) }
+        obj.put("target_android_versions", arr)
+      }
+      if (release.minOsVersion.isNotBlank()) obj.put("min_os_version", release.minOsVersion)
+      if (release.maxOsVersion.isNotBlank()) obj.put("max_os_version", release.maxOsVersion)
+      if (release.carrierSku.isNotBlank()) obj.put("carrier_sku", release.carrierSku)
+      if (release.regionLock.isNotBlank()) obj.put("region_lock", release.regionLock)
+      if (release.hardwareRevision.isNotBlank()) obj.put("hardware_revision", release.hardwareRevision)
+      if (release.nvId.isNotBlank()) obj.put("nv_id", release.nvId)
+      if (release.bootloaderStatus != BootloaderRequirement.ANY) {
+        obj.put("bootloader_status", release.bootloaderStatus.wireValue)
+      }
+      obj.put("battery_min_percent", release.batteryMinPercent)
+      obj.put("network_policy", release.networkPolicy.wireValue)
+      if (release.mandatoryUpdate) obj.put("mandatory_update", true)
+
+      // Kill-switch flags
+      if (release.halted) obj.put("halted", true)
+      if (release.haltReason.isNotBlank()) obj.put("halt_reason", release.haltReason)
 
       obj.put("url", release.url)
       obj.put("size", release.sizeBytes)

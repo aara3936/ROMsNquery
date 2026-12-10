@@ -3,6 +3,7 @@ package com.example.ui.user_portal
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -12,13 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -26,11 +31,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.download.DownloadHistoryItem
@@ -38,7 +45,9 @@ import com.example.data.download.DownloadSlotState
 import com.example.data.download.DownloadStatus
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
+import com.example.data.model.ReleaseStatus
 import com.example.ui.components.CopyableShaRow
+import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.KeyValueChip
 import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.SectionCard
@@ -59,21 +68,31 @@ internal fun IndependentRomDownloadCard(
   onPause: () -> Unit,
   onCancel: () -> Unit,
   onVerifyDownloaded: () -> Unit,
+  onExportToDownloads: () -> Unit,
   onPickLocalVerify: (OtaRelease) -> Unit,
   onOpenExternal: (String) -> Unit,
   onCopied: (String) -> Unit,
 ) {
   val release = slot.release
+  val isDownloadHalted =
+    release != null &&
+      (release.halted ||
+        release.status == ReleaseStatus.HALTED ||
+        release.status == ReleaseStatus.PAUSED ||
+        release.status == ReleaseStatus.ROLLED_BACK)
+
   val accent =
-    if (slot.packageType == PackageType.INCREMENTAL) MaterialTheme.colorScheme.primary
+    if (isDownloadHalted) StatusCoral
+    else if (slot.packageType == PackageType.INCREMENTAL) MaterialTheme.colorScheme.primary
     else MaterialTheme.colorScheme.secondary
 
   val slotColor =
-    when (slot.status) {
-      DownloadStatus.VERIFIED_OK, DownloadStatus.COMPLETED -> StatusEmerald
-      DownloadStatus.VERIFIED_MISMATCH, DownloadStatus.FAILED -> StatusCoral
-      DownloadStatus.DOWNLOADING, DownloadStatus.VERIFYING -> accent
-      DownloadStatus.PAUSED -> StatusAmber
+    when {
+      isDownloadHalted -> StatusCoral
+      slot.status == DownloadStatus.VERIFIED_OK || slot.status == DownloadStatus.COMPLETED -> StatusEmerald
+      slot.status == DownloadStatus.VERIFIED_MISMATCH || slot.status == DownloadStatus.FAILED -> StatusCoral
+      slot.status == DownloadStatus.DOWNLOADING || slot.status == DownloadStatus.VERIFYING -> accent
+      slot.status == DownloadStatus.PAUSED -> StatusAmber
       else -> StatusSlate
     }
 
@@ -84,34 +103,68 @@ internal fun IndependentRomDownloadCard(
     subtitle =
       if (release != null)
         "${release.device.uppercase()} • ${release.region.uppercase()} • ${release.fromIncremental} -> ${release.toIncremental}"
-      else "No ${slot.packageType.wireValue} package matched yet",
-    accentColor = accent,
+      else "Isolated ${slot.packageType.wireValue} downloader slot",
+    accentColor = if (isDownloadHalted) StatusCoral else MaterialTheme.colorScheme.outline,
     trailing = {
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (release?.mandatoryUpdate == true) {
+          StatusBadge("MANDATORY", StatusCoral)
+        }
         PackageTypeBadge(slot.packageType)
-        StatusBadge(text = slot.status.name.replace('_', ' '), color = slotColor)
+        if (release != null) {
+          StatusBadge(
+            text = if (isDownloadHalted) "HALTED" else slot.status.name.replace('_', ' '),
+            color = slotColor,
+          )
+        }
       }
     },
   ) {
     if (release == null) {
-      Text(
-        text =
-          "Check for updates above. Eligible ${slot.packageType.badgeLabel} packages appear in this isolated downloader.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      EmptyStatePanel(
+        icon = Icons.Filled.SystemUpdateAlt,
+        title = "No ${slot.packageType.badgeLabel} Matched",
+        message =
+          "Tap 'Check for Update' above. Any eligible ${slot.packageType.wireValue} ROM package will appear here ready for download & SHA-256 verification.",
       )
     } else {
+      if (isDownloadHalted) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = StatusCoral.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(Icons.Filled.Block, contentDescription = null, tint = StatusCoral)
+            Text(
+              text =
+                release.haltReason.ifBlank {
+                  "Emergency Kill-Switch active: download blocked by release engineering."
+                },
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+              color = StatusCoral,
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         KeyValueChip("Route", "${release.fromIncremental} -> ${release.toIncremental}", Modifier.weight(1f))
         KeyValueChip("Size", Formatters.formatBytes(release.sizeBytes), Modifier.weight(0.9f))
-        KeyValueChip("Slab", release.rolloutSlab.formattedWindow(), Modifier.weight(0.75f))
+        KeyValueChip("Req Bat", ">=${release.batteryMinPercent}%", Modifier.weight(0.75f))
       }
 
       if (release.changelog.isNotBlank()) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
           text = release.changelog,
           style = MaterialTheme.typography.bodySmall,
@@ -119,7 +172,7 @@ internal fun IndependentRomDownloadCard(
         )
       }
 
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(10.dp))
       CopyableShaRow(
         label = "Package SHA-256",
         sha256 = release.sha256,
@@ -130,7 +183,7 @@ internal fun IndependentRomDownloadCard(
       if (slot.status == DownloadStatus.DOWNLOADING ||
           slot.status == DownloadStatus.PAUSED ||
           slot.downloadedBytes > 0L) {
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         LinearProgressIndicator(
           progress = { slot.progressFraction },
           modifier = Modifier.fillMaxWidth().height(8.dp),
@@ -169,7 +222,7 @@ internal fun IndependentRomDownloadCard(
         )
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(12.dp))
       Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,6 +239,7 @@ internal fun IndependentRomDownloadCard(
         } else {
           Button(
             onClick = { onStartOrResume(release) },
+            enabled = !isDownloadHalted,
             modifier = Modifier.height(48.dp).testTag("start_${slot.packageType.wireValue}"),
           ) {
             Icon(
@@ -196,9 +250,10 @@ internal fun IndependentRomDownloadCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              when (slot.status) {
-                DownloadStatus.PAUSED -> "Resume"
-                DownloadStatus.COMPLETED, DownloadStatus.VERIFIED_OK -> "Re-Download"
+              when {
+                isDownloadHalted -> "Halted"
+                slot.status == DownloadStatus.PAUSED -> "Resume"
+                slot.status == DownloadStatus.COMPLETED || slot.status == DownloadStatus.VERIFIED_OK -> "Re-Download"
                 else -> "Download"
               }
             )
@@ -230,6 +285,14 @@ internal fun IndependentRomDownloadCard(
             Spacer(modifier = Modifier.width(6.dp))
             Text("Verify SHA-256")
           }
+          OutlinedButton(
+            onClick = onExportToDownloads,
+            modifier = Modifier.height(48.dp).testTag("export_dl_${slot.packageType.wireValue}"),
+          ) {
+            Icon(Icons.Filled.DownloadDone, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Export ZIP")
+          }
         }
 
         OutlinedButton(
@@ -243,6 +306,7 @@ internal fun IndependentRomDownloadCard(
 
         OutlinedButton(
           onClick = { onOpenExternal(release.url) },
+          enabled = !isDownloadHalted,
           modifier = Modifier.height(48.dp).testTag("browser_${slot.packageType.wireValue}"),
         ) {
           Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
