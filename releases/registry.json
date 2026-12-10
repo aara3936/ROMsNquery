@@ -1,0 +1,98 @@
+{
+  "devices": [
+    {
+      "codename": "lava",
+      "display_name": "X9",
+      "soc": "x9i",
+      "partition_type": "A\/B Virtual",
+      "dynamic_partitions": true,
+      "build_tags": "release-keys",
+      "default_rom_props": "b09",
+      "default_fallback_to_full": true
+    }
+  ],
+  "regions": [
+    {
+      "code": "in",
+      "carrier_tag": "IN-OPEN",
+      "active": true
+    },
+    {
+      "code": "eu",
+      "carrier_tag": "EEA-GDPR",
+      "active": true
+    },
+    {
+      "code": "id",
+      "carrier_tag": "ID-TKDN",
+      "active": true
+    },
+    {
+      "code": "tr",
+      "carrier_tag": "TR-BTK",
+      "active": true
+    },
+    {
+      "code": "ru",
+      "carrier_tag": "RU-EAC",
+      "active": true
+    },
+    {
+      "code": "global",
+      "carrier_tag": "ROW-GLOBAL",
+      "active": true
+    },
+    {
+      "code": "mea",
+      "carrier_tag": "MEA-DUAL",
+      "active": true
+    },
+    {
+      "code": "tw",
+      "carrier_tag": "TW-NCC",
+      "active": true
+    },
+    {
+      "code": "kr",
+      "carrier_tag": "KR-KCC",
+      "active": true
+    },
+    {
+      "code": "jp",
+      "carrier_tag": "JP-FELICA",
+      "active": true
+    },
+    {
+      "code": "br",
+      "carrier_tag": "BR-ANATEL",
+      "active": true
+    },
+    {
+      "code": "mx",
+      "carrier_tag": "MX-IFT",
+      "active": true
+    },
+    {
+      "code": "ph",
+      "carrier_tag": "PH-NTC",
+      "active": true
+    },
+    {
+      "code": "th",
+      "carrier_tag": "TH-NBTC",
+      "active": true
+    },
+    {
+      "code": "vn",
+      "carrier_tag": "VN-MIC",
+      "active": true
+    },
+    {
+      "code": "pk",
+      "carrier_tag": "Open Market",
+      "notes": "OP\/PK",
+      "build_prop_overrides": "pk.01",
+      "active": true
+    }
+  ]
+}
