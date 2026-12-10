@@ -4,7 +4,7 @@
     "build_id": "AP3A.261205.001",
     "device": "poco_c71",
     "region": "in",
-    "channel": "staged",
+    "channel": "stable",
     "type": "incremental",
     "package_type": "incremental",
     "from_incremental": "100",
@@ -19,28 +19,13 @@
     },
     "schedule_mode": "immediate",
     "status": "active",
-    "force_full_rom": true,
-    "url": "https:0172727.01772.com",
-    "size": 8000000,
-    "sha256": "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",
-    "md5": "j",
-    "gpg_signature": "n",
+    "url": "",
+    "size": 0,
+    "sha256": "",
     "download": {
-      "url": "https:0172727.01772.com",
-      "size": 8000000,
-      "sha256": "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",
-      "md5": "j",
-      "gpg_signature": "n",
-      "mirrors": [
-        "027"
-      ],
-      "changelog": "n"
-    },
-    "changelog_sections": {
-      "ui": "n",
-      "camera": "n",
-      "performance": "n",
-      "bug_fixes": "n"
+      "url": "",
+      "size": 0,
+      "sha256": ""
     }
   }
 ]
