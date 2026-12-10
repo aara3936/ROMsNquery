@@ -1,0 +1,31 @@
+[
+  {
+    "release_id": "poco_c71-jp-incremental-100-to-105",
+    "build_id": "AP3A.261205.001",
+    "device": "poco_c71",
+    "region": "jp",
+    "channel": "stable",
+    "type": "incremental",
+    "package_type": "incremental",
+    "from_incremental": "100",
+    "to_incremental": "105",
+    "android_version": "15",
+    "security_patch": "2026-12-05",
+    "rom_version": "ForgeOS 3.2",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "url": "",
+    "size": 0,
+    "sha256": "",
+    "download": {
+      "url": "",
+      "size": 0,
+      "sha256": ""
+    }
+  }
+]
