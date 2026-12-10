@@ -19,6 +19,7 @@
     },
     "schedule_mode": "immediate",
     "status": "active",
+    "force_full_rom": true,
     "url": "",
     "size": 0,
     "sha256": "",
