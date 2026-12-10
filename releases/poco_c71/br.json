@@ -1,8 +1,8 @@
 [
   {
-    "release_id": "CloudX9-br-incremental-100-to-105",
+    "release_id": "poco_c71-br-incremental-100-to-105",
     "build_id": "AP3A.261205.001",
-    "device": "X9",
+    "device": "poco_c71",
     "region": "br",
     "channel": "stable",
     "type": "incremental",
@@ -19,6 +19,7 @@
     },
     "schedule_mode": "immediate",
     "status": "active",
+    "force_full_rom": true,
     "url": "",
     "size": 0,
     "sha256": "",
