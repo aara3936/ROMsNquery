@@ -1,16 +1,5 @@
 {
-  "devices": [
-    {
-      "codename": "lava",
-      "display_name": "X9",
-      "soc": "x9i",
-      "partition_type": "A\/B Virtual",
-      "dynamic_partitions": true,
-      "build_tags": "release-keys",
-      "default_rom_props": "b09",
-      "default_fallback_to_full": true
-    }
-  ],
+  "devices": [],
   "regions": [
     {
       "code": "in",
