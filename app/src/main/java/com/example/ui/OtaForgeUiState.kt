@@ -1,7 +1,9 @@
 package com.example.ui
 
+import com.example.data.ai.AiAssistantUiState
 import com.example.data.download.DownloadManagerState
 import com.example.data.json.SchemaValidationResult
+import com.example.data.model.AppSelfUpdateInfo
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
@@ -9,13 +11,18 @@ import com.example.data.model.DefaultRegistrySeeds
 import com.example.data.model.DeviceQueryContext
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
+import com.example.data.model.GitHubReleaseSummary
+import com.example.data.model.LocalPackageFileInfo
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
+import com.example.data.model.RepoTreeScanResult
 import com.example.data.model.RolloutSlab
+import com.example.data.model.RolloutTelemetrySettings
+import com.example.data.model.RolloutTelemetryStats
 import com.example.data.model.ScheduleMode
 import com.example.data.network.GitHubCommitEntry
 import com.example.data.network.RepoConnectionStatus
@@ -25,14 +32,15 @@ import com.example.domain.UpdateResolution
 enum class PortalRoute(val routeSlug: String, val label: String) {
   ENTRY("/", "Portal Switcher"),
   USER("/user", "User Portal"),
-  DEVELOPER("/developer", "Developer Portal"),
+  DEVELOPER("/developer", "Developer Mode"),
 }
 
 enum class DeveloperSection(val label: String, val navLabel: String) {
-  SETUP("Setup & Connection", "Setup"),
+  SETUP("Setup & Security", "Setup"),
   DEVICES("Devices & Regions", "Devices"),
-  AUTHORING("Build & Release Authoring", "Author"),
-  ROLLOUT("Rollout & Publishing", "Rollout"),
+  AUTHORING("Author Releases", "Author"),
+  ROLLOUT("Rollout & Publish", "Rollout"),
+  ASSISTANT("AI Assistant", "AI"),
 }
 
 data class UpdaterUiState(
@@ -60,6 +68,8 @@ data class UpdaterUiState(
   val fetchedReleases: List<OtaRelease> = emptyList(),
   val resolution: UpdateResolution? = null,
   val rawManifestPreview: String = "",
+  val localPackages: List<LocalPackageFileInfo> = emptyList(),
+  val pendingMismatchExportType: PackageType? = null,
 ) {
   fun toDeviceQueryContext(): DeviceQueryContext =
     DeviceQueryContext(
@@ -126,6 +136,8 @@ data class ReleaseBuilderState(
   val gpgSignature: String = "",
   val mirrorsInput: String = "",
   val isProbingDigest: Boolean = false,
+  val digestDownloadedBytes: Long = 0L,
+  val digestTotalBytes: Long? = null,
   val digestStatusMessage: String? = null,
   // Changelogs & Batch Overrides
   val changelog: String = "",
@@ -245,6 +257,8 @@ data class StagedManifest(
   val lastSyncStatus: String? = null,
   val hasShaConflict: Boolean = false,
   val lastCommitUrl: String? = null,
+  val deletedReleaseIds: Set<String> = emptySet(),
+  val isExplicitSnapshotRevert: Boolean = false,
 ) {
   val hasUnsavedChanges: Boolean
     get() = editableJson.trim() != originalJson.trim()
@@ -313,20 +327,39 @@ data class AdminUiState(
   val tokenInput: String = "",
   val hasSavedToken: Boolean = false,
   val showToken: Boolean = false,
+  val readOnlyTokenInput: String = "",
+  val hasSavedReadOnlyToken: Boolean = false,
   val isTestingConnection: Boolean = false,
   val connectionStatus: RepoConnectionStatus? = null,
-  // Registries
+  // Registries & Repo Tree Drift Detection
   val devices: List<DeviceRegistryEntry> = DefaultRegistrySeeds.devices,
   val regions: List<RegionRegistryEntry> = DefaultRegistrySeeds.regions,
   val registryRemoteSha: String? = null,
+  val removedDeviceCodenames: Set<String> = emptySet(),
+  val removedRegionCodes: Set<String> = emptySet(),
+  val hasLocalRegistryEdits: Boolean = false,
+  val treeScanResult: RepoTreeScanResult? = null,
+  val isScanningTree: Boolean = false,
   // Release Builder & Staged Manifests
   val builder: ReleaseBuilderState = ReleaseBuilderState(),
   val stagedManifests: Map<String, StagedManifest> = emptyMap(),
   val activeManifestPath: String? = null,
+  val restoredDraftsCount: Int = 0,
   val isSyncingGitHub: Boolean = false,
   val syncBannerMessage: String? = null,
   val syncErrorMessage: String? = null,
   val syncErrorHint: String? = null,
+  // GitHub Releases Asset Manager
+  val gitHubReleases: List<GitHubReleaseSummary> = emptyList(),
+  val selectedReleaseTag: String = "",
+  val isLoadingReleases: Boolean = false,
+  val isUploadingAsset: Boolean = false,
+  val assetUploadStatus: String? = null,
+  // Self-Update Check (latest-apk) & Opt-In Telemetry
+  val selfUpdateInfo: AppSelfUpdateInfo? = null,
+  val isCheckingSelfUpdate: Boolean = false,
+  val telemetrySettings: RolloutTelemetrySettings = RolloutTelemetrySettings(),
+  val telemetryStats: RolloutTelemetryStats = RolloutTelemetryStats(),
   // Audit & Commit History
   val commitHistory: List<GitHubCommitEntry> = emptyList(),
   val isFetchingCommits: Boolean = false,
@@ -337,6 +370,8 @@ data class AdminUiState(
   // Simulator & Filters
   val inspector: InspectorSimulatorState = InspectorSimulatorState(),
   val filters: ReleaseFilterState = ReleaseFilterState(),
+  // Developer AI Assistant
+  val aiAssistant: AiAssistantUiState = AiAssistantUiState(),
 )
 
 data class OtaForgeUiState(

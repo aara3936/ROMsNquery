@@ -1,0 +1,188 @@
+name: Validate OTA Manifests
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    paths:
+      - 'releases/**'
+  pull_request:
+    branches: [ "main", "master" ]
+    paths:
+      - 'releases/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-ota-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-manifests:
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      (github.event_name != 'push' ||
+        (!contains(github.event.head_commit.message, '[skip ci]') &&
+         !contains(github.event.head_commit.message, '[ci skip]')))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate OTA registry & regional manifests
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from datetime import datetime
+
+          errors = []
+          warnings = []
+          hex64 = re.compile(r'^[0-9a-fA-F]{64}$')
+
+          def check_iso(val):
+              if not val:
+                  return True
+              candidate = val.strip()
+              if candidate.endswith('Z'):
+                  candidate = candidate[:-1] + '+00:00'
+              try:
+                  datetime.fromisoformat(candidate)
+                  return True
+              except ValueError:
+                  return False
+
+          registry_path = os.path.join('releases', 'registry.json')
+          if not os.path.exists(registry_path):
+              errors.append(f"Missing {registry_path}")
+          else:
+              try:
+                  with open(registry_path, 'r', encoding='utf-8-sig') as f:
+                      reg = json.load(f)
+                  if not isinstance(reg, dict):
+                      errors.append(f"{registry_path}: root must be a JSON object")
+                  else:
+                      devices = reg.get('devices', [])
+                      regions = reg.get('regions', [])
+                      if not isinstance(devices, list) or not isinstance(regions, list):
+                          errors.append(f"{registry_path}: 'devices' and 'regions' must be arrays")
+                      else:
+                          for idx, d in enumerate(devices):
+                              code = str(d.get('codename', '')).strip()
+                              if not code:
+                                  errors.append(f"{registry_path}: devices[{idx}] missing codename")
+                              elif code != code.lower():
+                                  errors.append(f"{registry_path}: device codename '{code}' must be lowercase")
+                          for idx, r in enumerate(regions):
+                              code = str(r.get('code', '')).strip()
+                              if not code:
+                                  errors.append(f"{registry_path}: regions[{idx}] missing code")
+                              elif code != code.lower():
+                                  errors.append(f"{registry_path}: region code '{code}' must be lowercase")
+              except Exception as exc:
+                  errors.append(f"{registry_path}: invalid JSON ({exc})")
+
+          manifest_count = 0
+          for root, _, files in os.walk('releases'):
+              for fname in sorted(files):
+                  full_path = os.path.join(root, fname).replace('\\', '/')
+                  if full_path == 'releases/registry.json' or not fname.endswith('.json'):
+                      continue
+                  parts = full_path.split('/')
+                  if len(parts) != 3:
+                      warnings.append(f"{full_path}: unexpected nesting depth under releases/")
+                      continue
+                  _, folder_device, file_name = parts
+                  file_region = file_name[:-5]
+                  manifest_count += 1
+
+                  try:
+                      with open(full_path, 'r', encoding='utf-8-sig') as f:
+                          raw = f.read().strip()
+                      if not raw:
+                          errors.append(f"{full_path}: file is empty (use [] for empty manifest)")
+                          continue
+                      parsed = json.loads(raw)
+                  except Exception as exc:
+                      errors.append(f"{full_path}: invalid JSON ({exc})")
+                      continue
+
+                  if isinstance(parsed, dict):
+                      entries = parsed.get('releases') or parsed.get('response') or [parsed]
+                  elif isinstance(parsed, list):
+                      entries = parsed
+                  else:
+                      errors.append(f"{full_path}: manifest must be a JSON array or wrapper object")
+                      continue
+
+                  seen_ids = set()
+                  for idx, item in enumerate(entries):
+                      if not isinstance(item, dict):
+                          errors.append(f"{full_path}[{idx}]: entry must be a JSON object")
+                          continue
+                      rid = str(item.get('release_id', '')).strip()
+                      if not rid:
+                          errors.append(f"{full_path}[{idx}]: missing required 'release_id'")
+                      elif rid in seen_ids:
+                          errors.append(f"{full_path}[{idx}]: duplicate release_id '{rid}'")
+                      else:
+                          seen_ids.add(rid)
+
+                      dev = str(item.get('device', '')).strip().lower()
+                      reg = str(item.get('region', '')).strip().lower()
+                      if not dev:
+                          errors.append(f"{full_path}[{idx}]: missing 'device'")
+                      elif dev != folder_device.lower():
+                          errors.append(f"{full_path}[{idx}]: device '{dev}' does not match folder '{folder_device}'")
+                      if not reg:
+                          errors.append(f"{full_path}[{idx}]: missing 'region'")
+                      elif reg != file_region.lower():
+                          errors.append(f"{full_path}[{idx}]: region '{reg}' does not match filename '{file_region}'")
+
+                      to_inc = str(item.get('to_incremental', '')).strip()
+                      if not to_inc:
+                          errors.append(f"{full_path}[{idx}]: missing required 'to_incremental'")
+
+                      slab = item.get('rollout_slab') or {}
+                      start = slab.get('start_percent', item.get('start_percent', 0))
+                      end = slab.get('end_percent', item.get('end_percent', 100))
+                      try:
+                          s_int, e_int = int(start), int(end)
+                          if s_int < 0 or e_int > 100 or e_int <= s_int:
+                              errors.append(f"{full_path}[{idx}]: invalid rollout_slab {s_int}..{e_int}")
+                      except (TypeError, ValueError):
+                          errors.append(f"{full_path}[{idx}]: rollout_slab bounds must be integers")
+
+                      dl = item.get('download') if isinstance(item.get('download'), dict) else {}
+                      url = str(dl.get('url') or item.get('url') or '').strip()
+                      sha = str(dl.get('sha256') or item.get('sha256') or '').strip()
+                      if url and not (url.startswith('https://') or url.startswith('http://')):
+                          errors.append(f"{full_path}[{idx}]: url must start with https:// or http://")
+                      if sha and not hex64.match(sha):
+                          errors.append(f"{full_path}[{idx}]: sha256 must be 64 hexadecimal chars (got {len(sha)})")
+
+                      pub = str(item.get('publish_at', '')).strip()
+                      exp = str(item.get('expires_at', '')).strip()
+                      if not check_iso(pub):
+                          errors.append(f"{full_path}[{idx}]: invalid ISO-8601 publish_at '{pub}'")
+                      if not check_iso(exp):
+                          errors.append(f"{full_path}[{idx}]: invalid ISO-8601 expires_at '{exp}'")
+
+                      status = str(item.get('status', 'active')).strip().lower()
+                      halted = bool(item.get('halted', False))
+                      if status == 'active' and not halted and (not url or not sha):
+                          warnings.append(f"{full_path}[{idx}] ({rid}): active release lacks url or sha256 and will be filtered by client OtaResolver")
+
+          for w in warnings:
+              print(f"::warning::{w}")
+          if errors:
+              for e in errors:
+                  print(f"::error::{e}")
+              sys.exit(1)
+
+          print(f"Validated {manifest_count} regional manifest(s) and registry cleanly.")
+          PY

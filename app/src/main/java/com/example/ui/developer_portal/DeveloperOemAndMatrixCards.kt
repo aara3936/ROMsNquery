@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +50,7 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
+import com.example.ui.theme.TABULAR_NUMBERS
 
 @Composable
 fun CloneReleasePickerCard(
@@ -66,7 +70,9 @@ fun CloneReleasePickerCard(
       stagedReleases.forEach { rel ->
         OutlinedButton(
           onClick = { onCloneRelease(rel) },
-          modifier = Modifier.height(44.dp).testTag("clone_build_${rel.releaseId}"),
+          shape = RoundedCornerShape(10.dp),
+          contentPadding = PaddingValues(horizontal = 12.dp),
+          modifier = Modifier.height(48.dp).testTag("clone_build_${rel.releaseId}"),
         ) {
           Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(6.dp))
@@ -77,13 +83,14 @@ fun CloneReleasePickerCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OemTargetingRulesCollapsible(
   builder: ReleaseBuilderState,
   onUpdateBuilder: ((ReleaseBuilderState) -> ReleaseBuilderState) -> Unit,
 ) {
   CollapsibleSection(
-    title = "Advanced OEM Query & Compatibility Gates",
+    title = "Optional Device & Compatibility Rules",
     subtitle =
       if (builder.mandatoryUpdate) "Mandatory Update • Min Bat ${builder.batteryMinPercentInput}% • ${builder.networkPolicy.label}"
       else "Min Bat ${builder.batteryMinPercentInput}% • Bootloader: ${builder.bootloaderStatus.label} • ${builder.networkPolicy.label}",
@@ -95,7 +102,7 @@ fun OemTargetingRulesCollapsible(
     OutlinedTextField(
       value = builder.targetAndroidVersionsInput,
       onValueChange = { v -> onUpdateBuilder { it.copy(targetAndroidVersionsInput = v) } },
-      label = { Text("target_android_versions (e.g. 14, 15)") },
+      label = { Text("Allowed Android Versions (e.g. 14, 15)") },
       singleLine = true,
       modifier = Modifier.fillMaxWidth().testTag("builder_target_os_input"),
     )
@@ -108,14 +115,14 @@ fun OemTargetingRulesCollapsible(
       OutlinedTextField(
         value = builder.minOsVersion,
         onValueChange = { v -> onUpdateBuilder { it.copy(minOsVersion = v) } },
-        label = { Text("min_os_version") },
+        label = { Text("Min Android OS") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_min_os_input"),
       )
       OutlinedTextField(
         value = builder.maxOsVersion,
         onValueChange = { v -> onUpdateBuilder { it.copy(maxOsVersion = v) } },
-        label = { Text("max_os_version") },
+        label = { Text("Max Android OS") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_max_os_input"),
       )
@@ -129,14 +136,14 @@ fun OemTargetingRulesCollapsible(
       OutlinedTextField(
         value = builder.carrierSku,
         onValueChange = { v -> onUpdateBuilder { it.copy(carrierSku = v) } },
-        label = { Text("carrier_sku (e.g. OPEN, JIO)") },
+        label = { Text("Carrier / SKU Tag (e.g. OPEN, JIO)") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_carrier_sku_input"),
       )
       OutlinedTextField(
         value = builder.regionLock,
         onValueChange = { v -> onUpdateBuilder { it.copy(regionLock = v) } },
-        label = { Text("region_lock (PK, IN, EU)") },
+        label = { Text("Restrict to Region (e.g. PK, IN)") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_region_lock_input"),
       )
@@ -150,14 +157,14 @@ fun OemTargetingRulesCollapsible(
       OutlinedTextField(
         value = builder.hardwareRevision,
         onValueChange = { v -> onUpdateBuilder { it.copy(hardwareRevision = v) } },
-        label = { Text("hardware_revision (e.g. EVT2)") },
+        label = { Text("Hardware Revision (e.g. EVT2)") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_hw_rev_input"),
       )
       OutlinedTextField(
         value = builder.nvId,
         onValueChange = { v -> onUpdateBuilder { it.copy(nvId = v) } },
-        label = { Text("nv_id (optional)") },
+        label = { Text("Modem / Board NV ID (Optional)") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_nv_id_input"),
       )
@@ -167,18 +174,23 @@ fun OemTargetingRulesCollapsible(
     OutlinedTextField(
       value = builder.batteryMinPercentInput,
       onValueChange = { v -> onUpdateBuilder { it.copy(batteryMinPercentInput = v) } },
-      label = { Text("battery_min_percent (e.g. 30)") },
+      label = { Text("Minimum Battery % Required (e.g. 30)") },
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
       singleLine = true,
+      textStyle =
+        MaterialTheme.typography.bodyMedium.copy(
+          fontFamily = MonoFontFamily,
+          fontFeatureSettings = TABULAR_NUMBERS,
+        ),
       modifier = Modifier.fillMaxWidth().testTag("builder_battery_min_input"),
     )
 
     Spacer(modifier = Modifier.height(10.dp))
-    Text("bootloader_status Gate", style = MaterialTheme.typography.labelLarge)
+    Text("Bootloader Requirement", style = MaterialTheme.typography.labelLarge)
     Spacer(modifier = Modifier.height(6.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       BootloaderRequirement.entries.forEach { req ->
         FilterChip(
@@ -190,11 +202,11 @@ fun OemTargetingRulesCollapsible(
     }
 
     Spacer(modifier = Modifier.height(8.dp))
-    Text("network_policy", style = MaterialTheme.typography.labelLarge)
+    Text("Download Network Policy", style = MaterialTheme.typography.labelLarge)
     Spacer(modifier = Modifier.height(6.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       NetworkPolicy.entries.forEach { np ->
         FilterChip(
@@ -211,13 +223,13 @@ fun OemTargetingRulesCollapsible(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
         Text(
-          text = "mandatory_update (Critical Security Update)",
+          text = "Mandatory Critical Update",
           style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
         )
         Text(
-          text = "Highlights release as critical priority in Consumer User Portal",
+          text = "Marks this release as a critical security update in the User Portal",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -231,6 +243,7 @@ fun OemTargetingRulesCollapsible(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
   SectionCard(
@@ -264,14 +277,15 @@ fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
               modifier = Modifier.padding(12.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Row(
+              FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Text(
                   text = "${matrix.device.uppercase()} • ${matrix.region.uppercase()}",
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 StatusBadge(
                   text = if (matrix.hasBrokenChains) "BROKEN CHAIN" else "GRAPH HEALTHY",

@@ -3,15 +3,38 @@ name: Build OTA Forge APK
 on:
   push:
     branches: [ "main", "master" ]
+    paths-ignore:
+      - 'releases/**'
+      - 'ota-data/**'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'README.md'
+      - '*.md'
   pull_request:
     branches: [ "main", "master" ]
+    paths-ignore:
+      - 'releases/**'
+      - 'ota-data/**'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'README.md'
+      - '*.md'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: ota-forge-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      (github.event_name != 'push' ||
+        (!contains(github.event.head_commit.message, '[skip ci]') &&
+         !contains(github.event.head_commit.message, '[ci skip]')))
     runs-on: ubuntu-latest
 
     steps:

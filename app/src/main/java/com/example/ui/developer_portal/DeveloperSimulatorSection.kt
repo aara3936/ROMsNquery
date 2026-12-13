@@ -4,13 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
@@ -39,8 +41,10 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
+import com.example.ui.theme.TABULAR_NUMBERS
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperSimulatorContent(
   sim: InspectorSimulatorState,
@@ -128,9 +132,9 @@ fun DeveloperSimulatorContent(
       )
     }
 
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       FilterChip(
         selected = sim.isBootloaderLocked,
@@ -144,7 +148,10 @@ fun DeveloperSimulatorContent(
       )
     }
 
-    Text(text = "Simulated Rollout Bucket: ${sim.bucket}", style = MaterialTheme.typography.titleSmall)
+    Text(
+      text = "Simulated Rollout Bucket: ${sim.bucket}",
+      style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
+    )
     Slider(
       value = sim.bucket.toFloat(),
       onValueChange = { v -> onUpdateInspector { it.copy(bucket = v.roundToInt()) } },
@@ -161,23 +168,27 @@ fun DeveloperSimulatorContent(
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedButton(
+        shape = RoundedCornerShape(10.dp),
         onClick = { onUpdateInspector { it.copy(simulatedTimeIso = currentUtcIso(0L)) } },
       ) { Text("Now") }
       OutlinedButton(
+        shape = RoundedCornerShape(10.dp),
         onClick = { onUpdateInspector { it.copy(simulatedTimeIso = currentUtcIso(24L)) } },
       ) { Text("+24h") }
       OutlinedButton(
+        shape = RoundedCornerShape(10.dp),
         onClick = { onUpdateInspector { it.copy(simulatedTimeIso = currentUtcIso(168L)) } },
       ) { Text("+7d") }
     }
 
     Button(
       onClick = onRunSimulator,
+      shape = RoundedCornerShape(10.dp),
       modifier = Modifier.fillMaxWidth().height(48.dp).testTag("run_simulator_button"),
     ) {
       Icon(Icons.Filled.PlayArrow, contentDescription = null)
       Spacer(modifier = Modifier.width(6.dp))
-      Text("Run OEM Query Simulation ($stagedCount Staged)")
+      Text("Run OEM Query Simulation ($stagedCount Staged)", maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
     if (sim.result != null) {

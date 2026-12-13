@@ -214,6 +214,11 @@ data class DeviceRegistryEntry(
   val buildTags: String = "release-keys",
   val defaultRomProps: String = "",
   val defaultFallbackToFull: Boolean = true,
+  val aliases: List<String> = emptyList(),
+  val defaultCarrierSku: String = "",
+  val defaultHardwareRevision: String = "",
+  val defaultNvId: String = "",
+  val defaultBootloaderStatus: BootloaderRequirement = BootloaderRequirement.ANY,
 )
 
 data class RegionRegistryEntry(
@@ -294,3 +299,105 @@ object DefaultRegistrySeeds {
       RegionRegistryEntry(code = code, carrierTag = carrier, isActive = true)
     }
 }
+
+data class RepoTreeScanResult(
+  val scannedBranch: String,
+  val totalManifestFiles: Int,
+  val discoveredDevices: List<String>,
+  val deviceRegionsMap: Map<String, List<String>>,
+  val unlistedDevices: List<String>,
+  val orphanManifests: List<String>,
+  val registryDevicesCount: Int,
+)
+
+data class GitHubReleaseAssetInfo(
+  val id: Long,
+  val name: String,
+  val sizeBytes: Long,
+  val downloadUrl: String,
+  val contentType: String = "",
+  val updatedAt: String = "",
+  val downloadCount: Long = 0L,
+)
+
+data class GitHubReleaseSummary(
+  val id: Long,
+  val tagName: String,
+  val name: String,
+  val body: String = "",
+  val htmlUrl: String = "",
+  val uploadUrl: String = "",
+  val draft: Boolean = false,
+  val prerelease: Boolean = false,
+  val createdAt: String = "",
+  val publishedAt: String = "",
+  val assets: List<GitHubReleaseAssetInfo> = emptyList(),
+)
+
+data class AppSelfUpdateInfo(
+  val currentVersionName: String,
+  val currentVersionCode: Long,
+  val remoteTagName: String,
+  val remoteTitle: String,
+  val releaseNotes: String,
+  val releaseHtmlUrl: String,
+  val apkDownloadUrl: String,
+  val apkFileName: String,
+  val apkSizeBytes: Long,
+  val publishedAt: String,
+  val hasNewerBuild: Boolean,
+  val statusSummary: String,
+)
+
+data class LocalPackageFileInfo(
+  val fileName: String,
+  val absolutePath: String,
+  val sizeBytes: Long,
+  val lastModifiedMillis: Long,
+  val isPartial: Boolean,
+  val hasMetaSidecar: Boolean,
+  val isZip: Boolean,
+)
+
+data class ShareableOtaConfig(
+  val owner: String,
+  val repo: String,
+  val branch: String,
+  val dataRoot: String,
+  val device: String,
+  val region: String,
+  val channel: String? = null,
+)
+
+data class RolloutTelemetrySettings(
+  val optInEnabled: Boolean = false,
+  val webhookUrl: String = "",
+)
+
+data class RolloutTelemetryStats(
+  val downloadsSucceeded: Int = 0,
+  val downloadsFailed: Int = 0,
+  val shaMismatches: Int = 0,
+  val webhookEventsSent: Int = 0,
+  val lastEventSummary: String = "",
+)
+
+data class AtomicFileWrite(
+  val path: String,
+  val utf8Content: String,
+)
+
+data class GitHubCommitBatchResult(
+  val commitSha: String,
+  val commitUrl: String,
+  val filesCommitted: Int,
+  val usedAtomicTreeApi: Boolean,
+  val message: String,
+)
+
+data class RemoteDigestProbeResult(
+  val sizeBytes: Long,
+  val sha256: String,
+  val usedSidecar: Boolean,
+)
+

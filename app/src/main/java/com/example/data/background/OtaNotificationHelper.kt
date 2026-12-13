@@ -18,10 +18,11 @@ import com.example.util.Formatters
 
 object OtaNotificationHelper {
 
-  private const val CHANNEL_UPDATES = "ota_updates_channel"
-  private const val CHANNEL_DOWNLOADS = "ota_downloads_channel"
-  private const val NOTIF_ID_UPDATE = 4101
-  private const val NOTIF_ID_DOWNLOAD = 4102
+  const val CHANNEL_UPDATES = "ota_updates_channel"
+  const val CHANNEL_DOWNLOADS = "ota_downloads_channel"
+  const val NOTIF_ID_UPDATE = 4101
+  const val NOTIF_ID_DOWNLOAD = 4102
+  const val NOTIF_ID_FOREGROUND = 4103
 
   fun hasNotificationPermission(context: Context): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -32,7 +33,7 @@ object OtaNotificationHelper {
     }
   }
 
-  private fun ensureChannels(context: Context) {
+  fun ensureChannels(context: Context) {
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     val updateChannel =
       NotificationChannel(
@@ -114,5 +115,38 @@ object OtaNotificationHelper {
         .build()
 
     runCatching { NotificationManagerCompat.from(context).notify(NOTIF_ID_DOWNLOAD, notif) }
+  }
+
+  fun buildForegroundDownloadNotification(
+    context: Context,
+    title: String,
+    body: String,
+    downloadedBytes: Long,
+    totalBytes: Long,
+    pauseIntent: PendingIntent?,
+    cancelIntent: PendingIntent?,
+  ): android.app.Notification {
+    ensureChannels(context)
+    val indeterminate = totalBytes <= 0L
+    val progressPct =
+      if (totalBytes > 0L) ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
+    return NotificationCompat.Builder(context, CHANNEL_DOWNLOADS)
+      .setSmallIcon(R.mipmap.ic_launcher)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setOnlyAlertOnce(true)
+      .setOngoing(true)
+      .setPriority(NotificationCompat.PRIORITY_LOW)
+      .setProgress(100, progressPct, indeterminate)
+      .setContentIntent(launchIntent(context))
+      .apply {
+        if (pauseIntent != null) {
+          addAction(0, "Pause", pauseIntent)
+        }
+        if (cancelIntent != null) {
+          addAction(0, "Cancel", cancelIntent)
+        }
+      }
+      .build()
   }
 }

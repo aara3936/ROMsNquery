@@ -7,8 +7,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,17 +27,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +49,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,16 +59,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.data.download.DownloadStatus
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
 import com.example.ui.OtaForgeUiState
+import com.example.ui.components.ChannelBadge
 import com.example.ui.components.CollapsibleSection
+import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
+import com.example.ui.theme.LocalPrefersReducedMotion
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusCoral
+import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.forgeSnappySpring
+import com.example.ui.theme.forgeSpatialSpring
+import com.example.util.Formatters
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -83,14 +100,50 @@ fun UserPortalScreen(
   onVerifyDownloaded: (PackageType) -> Unit,
   onVerifyLocalFile: (PackageType, Uri, OtaRelease) -> Unit,
   onExportPackage: (PackageType) -> Unit,
+  onDismissMismatchExport: () -> Unit = {},
+  onConfirmMismatchExport: () -> Unit = {},
+  onRefreshLocalPackages: () -> Unit = {},
+  onDeleteLocalPackage: (String) -> Unit = {},
+  onClearLocalPackages: (Boolean) -> Unit = {},
+  onImportShareConfig: (String) -> Boolean = { false },
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val updater = uiState.updater
   val config = uiState.gitHubConfig
+  val reducedMotion = LocalPrefersReducedMotion.current
   var showFeedConfig by remember { mutableStateOf(!config.isValidRepoConfig() || updater.device.isBlank()) }
   var pendingVerifyRelease by remember { mutableStateOf<OtaRelease?>(null) }
+
+  updater.pendingMismatchExportType?.let { mismatchType ->
+    AlertDialog(
+      onDismissRequest = onDismissMismatchExport,
+      title = { Text("SHA-256 Verification Mismatch") },
+      text = {
+        Text(
+          "The downloaded ${mismatchType.badgeLabel} ZIP failed its SHA-256 checksum check. Flashing a corrupted package can fail or brick a partition. Do you still want to export it?",
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = onConfirmMismatchExport,
+          colors = ButtonDefaults.buttonColors(containerColor = StatusCoral),
+          modifier = Modifier.testTag("confirm_mismatch_export_button"),
+        ) {
+          Text("Export Anyway")
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = onDismissMismatchExport,
+          modifier = Modifier.testTag("cancel_mismatch_export_button"),
+        ) {
+          Text("Cancel")
+        }
+      },
+    )
+  }
 
   val openDocumentLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -130,7 +183,7 @@ fun UserPortalScreen(
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -146,9 +199,17 @@ fun UserPortalScreen(
       }
     }
 
-    // 2. Clean Device & Feed Selector (with collapsible GitHub Source & Advanced OEM Telemetry)
+    // 2. Clean Device & Feed Selector (with collapsible Compatibility & Feed Source)
     item {
-      AnimatedVisibility(visible = showFeedConfig) {
+      AnimatedVisibility(
+        visible = showFeedConfig,
+        enter =
+          fadeIn(forgeSnappySpring(reducedMotion)) +
+            expandVertically(forgeSpatialSpring(reducedMotion)),
+        exit =
+          fadeOut(forgeSnappySpring(reducedMotion)) +
+            shrinkVertically(forgeSpatialSpring(reducedMotion)),
+      ) {
         Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
           UserFeedAndDeviceSettingsCard(
             uiState = uiState,
@@ -159,6 +220,7 @@ fun UserPortalScreen(
             onToggleBackgroundAlerts = handleToggleAlerts,
             onTestNotification = onTestNotification,
             onRandomizeBucket = onRandomizeBucket,
+            onImportShareConfig = onImportShareConfig,
           )
         }
       }
@@ -168,7 +230,7 @@ fun UserPortalScreen(
       item {
         Surface(
           modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(14.dp),
           color = StatusCoral.copy(alpha = 0.12f),
           border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.45f)),
         ) {
@@ -236,6 +298,79 @@ fun UserPortalScreen(
           onOpenExternal = { url -> openExternalUrl(context, url, onShowMessage) },
           onCopied = onShowMessage,
         )
+
+        val readyRelease =
+          listOf(uiState.downloads.incrementalSlot, uiState.downloads.fullSlot)
+            .firstOrNull {
+              it.release != null &&
+                (it.status == DownloadStatus.COMPLETED || it.status == DownloadStatus.VERIFIED_OK)
+            }
+            ?.release
+        if (readyRelease != null) {
+          val devEntry =
+            uiState.admin.devices.firstOrNull {
+              it.codename.equals(readyRelease.device.trim(), ignoreCase = true) ||
+                it.aliases.any { a -> a.equals(readyRelease.device.trim(), ignoreCase = true) }
+            }
+          DeviceFlashingGuideCard(
+            deviceEntry = devEntry,
+            readyRelease = readyRelease,
+          )
+        }
+
+        if (updater.fetchedReleases.isNotEmpty()) {
+          CollapsibleSection(
+            title = "Regional Release Archive (${updater.fetchedReleases.size})",
+            subtitle = "All builds listed in ${updater.device.ifBlank { "device" }}/${updater.region}.json",
+            initiallyExpanded = false,
+            testTag = "user_release_archive_toggle",
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              updater.fetchedReleases.forEach { rel ->
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    FlowRow(
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      ChannelBadge(rel.channel)
+                      ReleaseStatusBadge(rel.status)
+                    }
+                    Text(
+                      text = "${rel.fromIncremental} -> ${rel.toIncremental} (${Formatters.formatBytes(rel.sizeBytes)})",
+                      style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = MonoFontFamily,
+                        fontFeatureSettings = TABULAR_NUMBERS,
+                      ),
+                    )
+                    if (rel.changelog.isNotBlank()) {
+                      Text(
+                        text = rel.changelog,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        DownloadedPackagesStorageCard(
+          packages = updater.localPackages,
+          onRefresh = onRefreshLocalPackages,
+          onDeleteFile = onDeleteLocalPackage,
+          onClearPackages = onClearLocalPackages,
+        )
       }
     }
   }
@@ -252,12 +387,13 @@ private fun UserFeedAndDeviceSettingsCard(
   onToggleBackgroundAlerts: (Boolean) -> Unit,
   onTestNotification: () -> Unit,
   onRandomizeBucket: () -> Unit,
+  onImportShareConfig: (String) -> Boolean,
 ) {
   val updater = uiState.updater
 
   SectionCard(
-    title = "Device, Region & Feed",
-    subtitle = "Select your device, region, and build to check for official OTA updates",
+    title = "Device, Region & Update Channel",
+    subtitle = "Select your phone model, region, and current build to check for updates",
     trailing = { Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
   ) {
     Row(
@@ -265,7 +401,7 @@ private fun UserFeedAndDeviceSettingsCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
         Text("Device Profile", style = MaterialTheme.typography.labelLarge)
         if (updater.hardwareLabel.isNotBlank()) {
           Text(
@@ -277,21 +413,26 @@ private fun UserFeedAndDeviceSettingsCard(
       }
       OutlinedButton(
         onClick = onSyncLiveTelemetry,
-        modifier = Modifier.height(40.dp).testTag("sync_live_hardware_button"),
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        modifier = Modifier.height(48.dp).testTag("sync_live_hardware_button"),
       ) {
         Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Auto-Detect", style = MaterialTheme.typography.labelMedium)
+        Text("Auto-Detect", style = MaterialTheme.typography.labelMedium, maxLines = 1)
       }
     }
-    Spacer(modifier = Modifier.height(6.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    Spacer(modifier = Modifier.height(8.dp))
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       uiState.admin.devices.forEach { dev ->
+        val isMatch =
+          updater.device.equals(dev.codename, ignoreCase = true) ||
+            dev.aliases.any { it.equals(updater.device.trim(), ignoreCase = true) }
         FilterChip(
-          selected = updater.device.equals(dev.codename, ignoreCase = true),
+          selected = isMatch,
           onClick = {
             onUpdateContext(
               dev.codename,
@@ -326,6 +467,7 @@ private fun UserFeedAndDeviceSettingsCard(
         },
         label = { Text("Device") },
         singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.weight(1f).testTag("updater_device_input"),
       )
       OutlinedTextField(
@@ -342,6 +484,7 @@ private fun UserFeedAndDeviceSettingsCard(
         },
         label = { Text("Region") },
         singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.weight(0.75f).testTag("updater_region_input"),
       )
       OutlinedTextField(
@@ -358,6 +501,11 @@ private fun UserFeedAndDeviceSettingsCard(
         },
         label = { Text("Build ID") },
         singleLine = true,
+        textStyle =
+          MaterialTheme.typography.bodyMedium.copy(
+            fontFamily = MonoFontFamily,
+            fontFeatureSettings = TABULAR_NUMBERS,
+          ),
         modifier = Modifier.weight(0.85f).testTag("updater_incremental_input"),
       )
     }
@@ -388,9 +536,9 @@ private fun UserFeedAndDeviceSettingsCard(
     Spacer(modifier = Modifier.height(10.dp))
     Text("Preferred Channel", style = MaterialTheme.typography.labelLarge)
     Spacer(modifier = Modifier.height(6.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    FlowRow(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       FilterChip(
         selected = updater.channelFilter == null,
@@ -430,7 +578,7 @@ private fun UserFeedAndDeviceSettingsCard(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
+      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
         Text("Background OTA Update Alerts", style = MaterialTheme.typography.bodyMedium)
         Text(
           text = "Check for system updates on Wi-Fi every 6h & notify",
@@ -445,21 +593,22 @@ private fun UserFeedAndDeviceSettingsCard(
       )
     }
     if (updater.backgroundAlertsEnabled) {
-      Spacer(modifier = Modifier.height(6.dp))
+      Spacer(modifier = Modifier.height(8.dp))
       OutlinedButton(
         onClick = onTestNotification,
-        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("test_ota_notification_button"),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_ota_notification_button"),
       ) {
-        Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Preview Update Notification")
+        Text("Preview Update Notification", maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
 
     Spacer(modifier = Modifier.height(12.dp))
     CollapsibleSection(
-      title = "Advanced Telemetry & Rollout Bucket",
-      subtitle = "Android OS ${updater.currentOsVersion} • Battery ${updater.batteryPercent}% • Bucket ${updater.clientBucket}",
+      title = "Advanced Telemetry & Rollout Group",
+      subtitle = "Android ${updater.currentOsVersion} • Battery ${updater.batteryPercent}% • Group ${updater.clientBucket}",
       initiallyExpanded = false,
       testTag = "user_advanced_telemetry_toggle",
     ) {
@@ -468,12 +617,12 @@ private fun UserFeedAndDeviceSettingsCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("Manual Test Override", style = MaterialTheme.typography.bodySmall)
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+          Text("Test Custom Device Values", style = MaterialTheme.typography.bodySmall)
           Text(
             text =
-              if (updater.manualTelemetryOverride) "Simulating custom OS, battery & network"
-              else "Using live device hardware & battery telemetry",
+              if (updater.manualTelemetryOverride) "Using custom OS, battery & network settings below"
+              else "Reading live device hardware & battery telemetry",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -540,6 +689,11 @@ private fun UserFeedAndDeviceSettingsCard(
           label = { Text("Battery %") },
           keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
           singleLine = true,
+          textStyle =
+            MaterialTheme.typography.bodyMedium.copy(
+              fontFamily = MonoFontFamily,
+              fontFeatureSettings = TABULAR_NUMBERS,
+            ),
           modifier = Modifier.weight(0.8f).testTag("updater_battery_input"),
         )
       }
@@ -586,9 +740,9 @@ private fun UserFeedAndDeviceSettingsCard(
       }
 
       Spacer(modifier = Modifier.height(8.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         FilterChip(
           selected = updater.isBootloaderLocked,
@@ -630,10 +784,17 @@ private fun UserFeedAndDeviceSettingsCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text(
-          text = "Rollout Bucket: ${updater.clientBucket} (0–99)",
-          style = MaterialTheme.typography.titleSmall,
-        )
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+          Text(
+            text = "Rollout Group: Bucket ${updater.clientBucket} (0–99)",
+            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
+          )
+          Text(
+            text = "Determines which percentage wave receives staged rollouts first",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
         IconButton(
           onClick = onRandomizeBucket,
           modifier = Modifier.size(48.dp).testTag("randomize_bucket_button"),
@@ -661,7 +822,11 @@ private fun UserFeedAndDeviceSettingsCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        Text("Force fresh check (cache-bust)", style = MaterialTheme.typography.bodySmall)
+        Text(
+          text = "Always fetch latest live feed (bypass cache)",
+          style = MaterialTheme.typography.bodySmall,
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
         Switch(
           checked = updater.cacheBust,
           onCheckedChange = {
@@ -676,6 +841,40 @@ private fun UserFeedAndDeviceSettingsCard(
           },
           modifier = Modifier.testTag("cache_bust_switch"),
         )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    var shareConfigDraft by remember { mutableStateOf("") }
+    CollapsibleSection(
+      title = "Import Shared Feed Link or JSON",
+      subtitle = "Paste an otaforge://config?... deep link or shared JSON snippet",
+      initiallyExpanded = false,
+      testTag = "user_import_share_toggle",
+    ) {
+      OutlinedTextField(
+        value = shareConfigDraft,
+        onValueChange = { shareConfigDraft = it },
+        label = { Text("Shared Feed JSON or otaforge:// Link") },
+        minLines = 2,
+        maxLines = 4,
+        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+        modifier = Modifier.fillMaxWidth().testTag("user_import_share_input"),
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+      Button(
+        onClick = {
+          if (onImportShareConfig(shareConfigDraft)) {
+            shareConfigDraft = ""
+          }
+        },
+        enabled = shareConfigDraft.isNotBlank(),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("user_import_share_button"),
+      ) {
+        Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Apply Shared Feed Config")
       }
     }
   }

@@ -8,6 +8,7 @@ import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.ScheduleMode
+import com.example.util.Formatters
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -99,21 +100,42 @@ object OtaResolver {
     clientBucket: Int = 0,
     evaluationTimeMillis: Long = System.currentTimeMillis(),
     deviceContext: DeviceQueryContext = DeviceQueryContext(),
+    deviceAliases: Set<String> = emptySet(),
   ): UpdateResolution {
     val cleanDevice = device.trim()
     val cleanRegion = region.trim()
     val cleanCurrent = currentIncremental.trim()
     val trace = mutableListOf<TraceStep>()
 
+    if (releases.isEmpty()) {
+      return UpdateResolution.NoUpdateAvailable(
+        reason = "Manifest for '$cleanDevice' (${cleanRegion.uppercase(Locale.US)}) contains 0 published releases.",
+        trace = trace,
+      )
+    }
+
+    val normalizedTargets =
+      (deviceAliases + cleanDevice)
+        .map { normalizeIdentifier(it) }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
     val scoped =
-      releases.filter {
-        it.device.equals(cleanDevice, ignoreCase = true) &&
-          it.region.equals(cleanRegion, ignoreCase = true)
+      releases.filter { rel ->
+        val relDevNorm = normalizeIdentifier(rel.device)
+        val deviceMatches =
+          rel.device.trim().equals(cleanDevice, ignoreCase = true) ||
+            relDevNorm in normalizedTargets
+        val regionMatches = rel.region.trim().equals(cleanRegion, ignoreCase = true)
+        deviceMatches && regionMatches
       }
 
     if (scoped.isEmpty()) {
+      val availableScopes =
+        releases.map { "${it.device}/${it.region}" }.distinct().joinToString()
       return UpdateResolution.NoUpdateAvailable(
-        reason = "No manifest entries match device '$cleanDevice' and region '$cleanRegion'.",
+        reason =
+          "No manifest entries match device '$cleanDevice' and region '$cleanRegion' (manifest contains: $availableScopes).",
         trace = trace,
       )
     }
@@ -141,16 +163,29 @@ object OtaResolver {
         continue
       }
 
-      val isMatchesTargetPath =
-        (release.packageType == PackageType.INCREMENTAL &&
-          release.fromIncremental == cleanCurrent &&
-          release.toIncremental != cleanCurrent) ||
-          (release.fromIncremental == "*" &&
-            release.packageType == PackageType.FULL &&
-            release.toIncremental != cleanCurrent)
+      val cleanFrom = release.fromIncremental.trim()
+      val cleanTo = release.toIncremental.trim()
+      val cleanBuildId = release.buildId.trim()
 
-      if (release.toIncremental == cleanCurrent &&
-          (release.fromIncremental == "*" || release.fromIncremental == cleanCurrent)) {
+      val alreadyAtTarget =
+        (cleanTo.isNotEmpty() && cleanTo.equals(cleanCurrent, ignoreCase = true)) ||
+          (cleanBuildId.isNotEmpty() && cleanBuildId.equals(cleanCurrent, ignoreCase = true))
+
+      val fromMatchesCurrent =
+        cleanFrom.isNotEmpty() && cleanFrom.equals(cleanCurrent, ignoreCase = true)
+
+      val isFullWildcard =
+        release.packageType == PackageType.FULL &&
+          (cleanFrom == "*" || cleanFrom.equals("full", ignoreCase = true) || cleanFrom.isEmpty())
+
+      val isMatchesTargetPath =
+        !alreadyAtTarget &&
+          ((release.packageType == PackageType.INCREMENTAL && fromMatchesCurrent) || isFullWildcard)
+
+      if (alreadyAtTarget &&
+          release.status != ReleaseStatus.DRAFT &&
+          release.status != ReleaseStatus.ROLLED_BACK &&
+          !release.halted) {
         sawAlreadyAtTarget = true
       }
 
@@ -222,6 +257,31 @@ object OtaResolver {
             )
           continue
         }
+      }
+
+      // 4b. Artifact completeness check (valid http/https url AND valid 64-char sha256 or size > 0)
+      val hasValidUrl = Formatters.isValidHttpUrl(release.url)
+      val trimmedSha = release.sha256.trim()
+      val hasValidSha = Formatters.isValidSha256(trimmedSha)
+      val hasValidSize = release.sizeBytes > 0L
+      val hasMalformedSha = trimmedSha.isNotEmpty() && !hasValidSha
+      if (!hasValidUrl || hasMalformedSha || (!hasValidSha && !hasValidSize)) {
+        val reason =
+          when {
+            !hasValidUrl -> "Skipped: incomplete manifest (missing/invalid http/https url)"
+            hasMalformedSha ->
+              "Skipped: incomplete manifest (malformed sha256 '${trimmedSha.take(12)}...', expected 64 hex chars)"
+            else -> "Skipped: incomplete manifest (missing 64-char sha256 and artifact size)"
+          }
+        trace +=
+          TraceStep(
+            releaseId = release.releaseId,
+            packageType = release.packageType,
+            routeLabel = routeLabel,
+            passed = false,
+            reason = reason,
+          )
+        continue
       }
 
       // 5. Minimum required incremental & Force Full ROM check for incremental deltas
@@ -299,7 +359,7 @@ object OtaResolver {
           )
       } else {
         val msg =
-          if (release.toIncremental == cleanCurrent) {
+          if (alreadyAtTarget) {
             "Current build '$cleanCurrent' already matches target '${release.toIncremental}'"
           } else {
             "Blocked: Requires from_incremental '${release.fromIncremental}', device is '$cleanCurrent'"
@@ -322,11 +382,13 @@ object OtaResolver {
       else
         eligible.firstOrNull {
           it.first.packageType == PackageType.INCREMENTAL &&
-            it.first.fromIncremental == cleanCurrent
+            it.first.fromIncremental.trim().equals(cleanCurrent, ignoreCase = true)
         }
     val fullPair =
       eligible.firstOrNull {
-        it.first.packageType == PackageType.FULL && it.first.fromIncremental == "*"
+        val cleanFrom = it.first.fromIncremental.trim()
+        it.first.packageType == PackageType.FULL &&
+          (cleanFrom == "*" || cleanFrom.equals("full", ignoreCase = true) || cleanFrom.isEmpty())
       }
 
     if (incrementalPair != null) {
@@ -706,19 +768,28 @@ object OtaResolver {
       }
   }
 
+  private fun normalizeIdentifier(raw: String): String =
+    raw.trim().lowercase(Locale.US).replace(Regex("[\\s-]+"), "_")
+
   private fun isVersionBelowMin(current: String, minRequired: String): Boolean {
-    val curNum = current.toLongOrNull()
-    val minNum = minRequired.toLongOrNull()
+    val curNum = current.trim().toLongOrNull()
+    val minNum = minRequired.trim().toLongOrNull()
     return if (curNum != null && minNum != null) {
       curNum < minNum
     } else {
-      current < minRequired
+      compareVersionTuples(current.trim(), minRequired.trim()) < 0
     }
   }
 
   private fun compareVersionTuples(left: String, right: String): Int {
-    val lParts = left.split(".", "-", "_").mapNotNull { it.toIntOrNull() }
-    val rParts = right.split(".", "-", "_").mapNotNull { it.toIntOrNull() }
+    val lParts =
+      left.split(".", "-", "_").mapNotNull { it.toIntOrNull() }.ifEmpty {
+        Regex("\\d+").findAll(left).map { it.value.toInt() }.toList()
+      }
+    val rParts =
+      right.split(".", "-", "_").mapNotNull { it.toIntOrNull() }.ifEmpty {
+        Regex("\\d+").findAll(right).map { it.value.toInt() }.toList()
+      }
     if (lParts.isEmpty() || rParts.isEmpty()) {
       return left.compareTo(right, ignoreCase = true)
     }

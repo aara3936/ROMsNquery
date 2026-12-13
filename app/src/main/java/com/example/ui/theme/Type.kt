@@ -12,6 +12,8 @@ val DisplayFontFamily = FontFamily(Font(R.font.space_grotesk, FontWeight.Normal)
 val BodyFontFamily = FontFamily(Font(R.font.inter, FontWeight.Normal))
 val MonoFontFamily = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal))
 
+const val TABULAR_NUMBERS = "tnum"
+
 val Typography =
   Typography(
     headlineMedium =
@@ -21,6 +23,7 @@ val Typography =
         fontSize = 24.sp,
         lineHeight = 30.sp,
         letterSpacing = (-0.3).sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
       ),
     titleLarge =
       TextStyle(
@@ -28,6 +31,7 @@ val Typography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
+        letterSpacing = (-0.15).sp,
       ),
     titleMedium =
       TextStyle(
@@ -54,15 +58,15 @@ val Typography =
       TextStyle(
         fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 19.sp,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
       ),
     bodySmall =
       TextStyle(
         fontFamily = BodyFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 12.5.sp,
+        lineHeight = 17.sp,
       ),
     labelLarge =
       TextStyle(
@@ -70,19 +74,22 @@ val Typography =
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
       ),
     labelMedium =
       TextStyle(
         fontFamily = MonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
       ),
     labelSmall =
       TextStyle(
         fontFamily = MonoFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
+        fontSize = 10.5.sp,
+        lineHeight = 15.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
       ),
   )

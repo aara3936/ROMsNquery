@@ -1,23 +1,31 @@
 package com.example
 
+import com.example.data.json.ConfigShareCodec
+import com.example.data.json.OtaJsonCodec
 import com.example.data.json.OtaJsonSchemaValidator
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DefaultRegistrySeeds
 import com.example.data.model.DeviceQueryContext
+import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
+import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.ShareableOtaConfig
+import com.example.data.network.GitHubOtaClient
 import com.example.data.security.DeveloperAccessConfig
+import com.example.domain.ManifestSyncMerger
 import com.example.domain.OtaResolver
 import com.example.domain.UpdateResolution
 import com.example.util.Formatters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -235,16 +243,16 @@ class OtaResolverTest {
   fun `verifies developer access code and rotated custom pin via constant-time sha256 digest`() {
     assertEquals(
       DeveloperAccessConfig.DEFAULT_DEV_CODE_HASH,
-      DeveloperAccessConfig.sha256Hex("009988"),
+      DeveloperAccessConfig.sha256Hex("246810"),
     )
-    assertTrue(DeveloperAccessConfig.verifyAccessCode("009988"))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("246810"))
+    assertTrue(DeveloperAccessConfig.verifyAccessCode("246810"))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("009988"))
     assertFalse(DeveloperAccessConfig.verifyAccessCode("000000"))
     assertFalse(DeveloperAccessConfig.verifyAccessCode(""))
 
     val customHash = DeveloperAccessConfig.sha256Hex("998877")
     assertTrue(DeveloperAccessConfig.verifyAccessCode("998877", customHash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("009988", customHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("246810", customHash))
     assertEquals(5, DeveloperAccessConfig.MAX_FAILED_ATTEMPTS)
   }
 
@@ -377,5 +385,259 @@ class OtaResolverTest {
 
     val emptyJson = OtaJsonSchemaValidator.validateManifest("not-json")
     assertFalse(emptyJson.isValid)
+  }
+
+  @Test
+  fun `resolves case-insensitive device aliases, incremental IDs, and build_id up-to-date state`() {
+    val inc =
+      sampleIncremental("Beta100", "Beta105").copy(
+        device = "lava",
+        buildId = "AP3A.261205.001",
+      )
+    val full =
+      sampleFull("Beta105").copy(
+        device = "lava",
+        buildId = "AP3A.261205.001",
+      )
+
+    val available =
+      OtaResolver.resolve(
+        releases = listOf(full, inc),
+        device = "X9",
+        region = "IN",
+        currentIncremental = "beta100",
+        clientBucket = 5,
+        deviceAliases = setOf("lava", "X9"),
+      )
+    assertTrue(available is UpdateResolution.UpdateAvailable)
+    assertEquals(PackageType.INCREMENTAL, (available as UpdateResolution.UpdateAvailable).primaryRelease.packageType)
+
+    val upToDateByBuildId =
+      OtaResolver.resolve(
+        releases = listOf(inc),
+        device = "LAVA",
+        region = "in",
+        currentIncremental = "ap3a.261205.001",
+        clientBucket = 5,
+      )
+    assertTrue(upToDateByBuildId is UpdateResolution.UpToDate)
+  }
+
+  @Test
+  fun `serializes clean json without escaped slashes and appends trailing newline and skip ci`() {
+    val rawEscaped =
+      """
+      {
+        "partition_type": "A\/B Virtual",
+        "notes": "OP\/PK",
+        "url": "https:\/\/cdn.example.org\/inc_100-105.zip"
+      }
+      """.trimIndent()
+    val cleanJson = OtaJsonCodec.normalizePrettyJson(rawEscaped)
+    assertFalse(cleanJson.contains("\\/"))
+    assertTrue(cleanJson.contains("A/B Virtual"))
+    assertTrue(cleanJson.contains("OP/PK"))
+    assertTrue(cleanJson.contains("https://cdn.example.org/inc_100-105.zip"))
+    assertTrue(cleanJson.endsWith("\n"))
+
+    assertEquals(
+      "[]\n",
+      GitHubOtaClient.normalizeUtf8JsonWithTrailingNewline("\uFEFF[]  \r\n"),
+    )
+    assertEquals(
+      "Update manifest [skip ci]",
+      GitHubOtaClient.ensureSkipCiCommitMessage("Update manifest", "releases/lava/in.json"),
+    )
+    assertEquals(
+      "Release lava in [skip ci]",
+      GitHubOtaClient.ensureSkipCiCommitMessage("Release lava in [skip ci]", "releases/lava/in.json"),
+    )
+  }
+
+  @Test
+  fun `merges registry non-destructively while respecting explicit removals`() {
+    val remoteDevices =
+      listOf(
+        DeviceRegistryEntry(codename = "lava", displayName = "Lava Blaze"),
+        DeviceRegistryEntry(codename = "remote_only", displayName = "Remote Only"),
+      )
+    val localDevices =
+      listOf(
+        DeviceRegistryEntry(codename = "lava", displayName = "Lava Blaze 5G"),
+        DeviceRegistryEntry(codename = "local_new", displayName = "Local New"),
+      )
+    val remoteRegions =
+      listOf(
+        RegionRegistryEntry(code = "in", carrierTag = "IN-OPEN"),
+        RegionRegistryEntry(code = "pk", carrierTag = "PK-PTA"),
+      )
+    val localRegions =
+      listOf(
+        RegionRegistryEntry(code = "in", carrierTag = "IN-OPEN"),
+        RegionRegistryEntry(code = "eu", carrierTag = "EEA-GDPR"),
+      )
+
+    val merged =
+      ManifestSyncMerger.mergeRegistry(
+        remoteDevices = remoteDevices,
+        localDevices = localDevices,
+        removedDeviceCodenames = emptySet(),
+        remoteRegions = remoteRegions,
+        localRegions = localRegions,
+        removedRegionCodes = setOf("pk"),
+      )
+
+    assertEquals(listOf("lava", "remote_only", "local_new"), merged.devices.map { it.codename })
+    assertEquals("Lava Blaze 5G", merged.devices.first().displayName)
+    assertEquals(listOf("in", "eu"), merged.regions.map { it.code })
+  }
+
+  @Test
+  fun `merges concurrent remote releases non-destructively and preserves deletions`() {
+    val remote100 = sampleIncremental("95", "100")
+    val remoteConcurrent = sampleFull("106")
+    val remoteToDelete = sampleIncremental("90", "95")
+    val updated100 = sampleIncremental("95", "100").copy(rolloutSlab = RolloutSlab(0, 50))
+    val newlyStaged = sampleIncremental("100", "106")
+
+    val merged =
+      ManifestSyncMerger.mergeReleasesNonDestructive(
+        remoteReleases = listOf(remote100, remoteToDelete, remoteConcurrent),
+        stagedReleases = listOf(updated100, newlyStaged),
+        originalStagedReleases = listOf(remote100, remoteToDelete),
+        explicitlyDeletedIds = setOf(remoteToDelete.releaseId),
+      )
+
+    assertEquals(listOf("rel-inc-95-100", "rel-full-106", "rel-inc-100-106"), merged.map { it.releaseId })
+    assertEquals(50, merged.first().rolloutSlab.endPercent)
+  }
+
+  @Test
+  fun `encodes raw github url path and branch segments cleanly`() {
+    val client = GitHubOtaClient()
+    val cfg = GitHubConfig(owner = "aara3936", repo = "ROMsNquery", branch = "release/v1 beta", dataRoot = "releases dir")
+    val url = client.buildRawFileUrl(cfg, "releases dir/lava/in.json")
+    assertEquals(
+      "https://raw.githubusercontent.com/aara3936/ROMsNquery/release/v1%20beta/releases%20dir/lava/in.json",
+      url,
+    )
+  }
+
+  @Test
+  fun `filters incomplete releases lacking valid http url or digest and logs trace`() {
+    val noUrl = sampleIncremental("100", "105").copy(url = "")
+    val noDigestAndZeroSize = sampleFull("106").copy(sha256 = "badsha", sizeBytes = 0L)
+    val result =
+      OtaResolver.resolve(
+        releases = listOf(noUrl, noDigestAndZeroSize),
+        device = "test_device",
+        region = "in",
+        currentIncremental = "100",
+        clientBucket = 10,
+      )
+    assertTrue(result is UpdateResolution.NoUpdateAvailable)
+    val noMatch = result as UpdateResolution.NoUpdateAvailable
+    assertEquals(2, noMatch.trace.size)
+    assertTrue(noMatch.trace.any { it.reason.contains("missing/invalid", ignoreCase = true) })
+    assertTrue(noMatch.trace.any { it.reason.contains("sha256", ignoreCase = true) || it.reason.contains("size", ignoreCase = true) })
+  }
+
+  @Test
+  fun `compares multi-segment os versions numerically so 1_0_9 is below 1_0_10`() {
+    val rel = sampleIncremental("100", "105").copy(minOsVersion = "1.0.10")
+    val belowRes =
+      OtaResolver.resolve(
+        releases = listOf(rel),
+        device = "test_device",
+        region = "in",
+        currentIncremental = "100",
+        clientBucket = 10,
+        deviceContext = DeviceQueryContext(currentOsVersion = "1.0.9"),
+      )
+    assertTrue(belowRes is UpdateResolution.NoUpdateAvailable)
+    assertTrue((belowRes as UpdateResolution.NoUpdateAvailable).reason.contains("below min_os_version 1.0.10"))
+
+    val okRes =
+      OtaResolver.resolve(
+        releases = listOf(rel),
+        device = "test_device",
+        region = "in",
+        currentIncremental = "100",
+        clientBucket = 10,
+        deviceContext = DeviceQueryContext(currentOsVersion = "1.0.10"),
+      )
+    assertTrue(okRes is UpdateResolution.UpdateAvailable)
+  }
+
+  @Test
+  fun `validates iso-8601 publish and expiry timestamps`() {
+    val badTimestamp =
+      sampleIncremental("100", "105").copy(
+        scheduleMode = ScheduleMode.SCHEDULED,
+        publishAt = "not-a-date",
+      )
+    val badRes = OtaJsonSchemaValidator.validateReleaseList(listOf(badTimestamp))
+    assertFalse(badRes.isValid)
+    assertTrue(badRes.errors.any { it.contains("publish_at") })
+
+    val invertedExpiry =
+      sampleIncremental("100", "105").copy(
+        scheduleMode = ScheduleMode.SCHEDULED,
+        publishAt = "2026-12-20T12:00:00Z",
+        expiresAt = "2026-12-19T12:00:00Z",
+      )
+    val invertedRes = OtaJsonSchemaValidator.validateReleaseList(listOf(invertedExpiry))
+    assertFalse(invertedRes.isValid)
+    assertTrue(invertedRes.errors.any { it.contains("expires_at") })
+  }
+
+  @Test
+  fun `round-trips ShareableOtaConfig deep link without sensitive fields`() {
+    val input =
+      ShareableOtaConfig(
+        owner = "aara3936",
+        repo = "ROMsNquery",
+        branch = "main",
+        dataRoot = "releases",
+        device = "poco_c71",
+        region = "global",
+        channel = "beta",
+      )
+    val link = ConfigShareCodec.encodeToDeepLink(input)
+    assertTrue(link.startsWith("otaforge://config?"))
+    assertFalse(link.contains("token", ignoreCase = true))
+    assertFalse(link.contains("pin", ignoreCase = true))
+    val fromLink = ConfigShareCodec.parse(link).getOrThrow()
+    assertEquals(input, fromLink)
+  }
+
+  @Test
+  fun `supports device registry aliases, OEM defaults, and repo rate-limit metadata`() {
+    val dev =
+      DeviceRegistryEntry(
+        codename = "marble",
+        displayName = "POCO F5",
+        aliases = listOf("23049PCD8G", "23049PCD8I"),
+        defaultCarrierSku = "OPEN",
+        defaultHardwareRevision = "EVT2",
+        defaultNvId = "NV_GLOBAL",
+        defaultBootloaderStatus = BootloaderRequirement.LOCKED,
+      )
+    assertEquals(listOf("23049PCD8G", "23049PCD8I"), dev.aliases)
+    assertEquals("OPEN", dev.defaultCarrierSku)
+    assertEquals(BootloaderRequirement.LOCKED, dev.defaultBootloaderStatus)
+
+    val status =
+      com.example.data.network.RepoConnectionStatus(
+        ok = true,
+        fullName = "aara3936/ROMsNquery",
+        defaultBranch = "main",
+        canPush = true,
+        rateLimitRemaining = 4998,
+        rateLimitLimit = 5000,
+        rateLimitResetEpochSec = 1797200000L,
+      )
+    assertEquals(4998, status.rateLimitRemaining)
+    assertEquals(5000, status.rateLimitLimit)
   }
 }

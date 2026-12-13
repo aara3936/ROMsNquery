@@ -37,6 +37,8 @@ class OtaCheckJobService : JobService() {
           if (!config.isValidRepoConfig()) return@launch
 
           val (savedDev, savedRegion, savedInc) = store.lastUpdaterDeviceFlow.first()
+          val ext = store.loadExtendedUpdaterContext()
+          val readOnlyToken = store.loadReadOnlyToken()
           val bucket = store.clientBucketFlow.first()
           val telemetry = DeviceTelemetryProvider.readLiveTelemetry(applicationContext)
 
@@ -45,13 +47,28 @@ class OtaCheckJobService : JobService() {
           val targetIncremental = savedInc.ifBlank { telemetry.incrementalBuild }
           if (targetDevice.isBlank()) return@launch
 
+          val cachedDevices =
+            store.loadDeviceRegistryJson()?.let {
+              runCatching { SecureConfigStore.decodeDevices(it) }.getOrNull()
+            }.orEmpty()
+          val deviceAliases =
+            cachedDevices
+              .filter {
+                it.codename.equals(targetDevice, ignoreCase = true) ||
+                  it.displayName.equals(targetDevice, ignoreCase = true)
+              }
+              .flatMap { listOf(it.codename, it.displayName) }
+              .filter { it.isNotBlank() }
+              .toSet()
+
           val manifestRes =
             GitHubOtaClient()
               .fetchRawManifest(
                 config = config,
                 device = targetDevice,
                 region = targetRegion,
-                cacheBust = true,
+                cacheBust = ext.cacheBust,
+                readOnlyToken = readOnlyToken,
               )
           val releases = manifestRes.getOrNull()?.second ?: return@launch
           val resolution =
@@ -60,19 +77,30 @@ class OtaCheckJobService : JobService() {
               device = targetDevice,
               region = targetRegion,
               currentIncremental = targetIncremental,
+              channelFilter = ext.channelFilter,
               clientBucket = bucket,
               deviceContext =
                 DeviceQueryContext(
                   currentOsVersion = telemetry.osVersion,
+                  carrierSku = ext.carrierSku,
+                  hardwareRevision = ext.hardwareRevision,
+                  nvId = ext.nvId,
+                  isBootloaderLocked = ext.isBootloaderLocked,
                   batteryPercent = telemetry.batteryPercent,
                   isWifiConnected = telemetry.isWifiConnected,
                 ),
+              deviceAliases = deviceAliases,
             )
           if (resolution is UpdateResolution.UpdateAvailable) {
-            OtaNotificationHelper.showUpdateAvailableNotification(
-              context = applicationContext,
-              release = resolution.primaryRelease,
-            )
+            val releaseId = resolution.primaryRelease.releaseId
+            val lastNotified = store.loadLastNotifiedReleaseId()
+            if (releaseId.isNotBlank() && releaseId != lastNotified) {
+              OtaNotificationHelper.showUpdateAvailableNotification(
+                context = applicationContext,
+                release = resolution.primaryRelease,
+              )
+              store.saveLastNotifiedReleaseId(releaseId)
+            }
           }
         } finally {
           jobFinished(params, false)

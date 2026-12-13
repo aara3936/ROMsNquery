@@ -2,20 +2,40 @@ package com.example.data.network
 
 import android.util.Base64
 import com.example.data.json.OtaJsonCodec
+import com.example.data.model.AppSelfUpdateInfo
+import com.example.data.model.AtomicFileWrite
 import com.example.data.model.DeviceRegistryEntry
+import com.example.data.model.GitHubCommitBatchResult
 import com.example.data.model.GitHubConfig
+import com.example.data.model.GitHubReleaseAssetInfo
+import com.example.data.model.GitHubReleaseSummary
 import com.example.data.model.OtaRelease
 import com.example.data.model.RegionRegistryEntry
+import com.example.data.model.RemoteDigestProbeResult
+import com.example.data.model.RepoTreeScanResult
+import com.example.util.Formatters
 import java.io.IOException
+import java.io.InputStream
 import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okio.BufferedSink
+import okio.source
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,6 +63,9 @@ data class RepoConnectionStatus(
   val defaultBranch: String = "",
   val canPush: Boolean = false,
   val message: String = "",
+  val rateLimitRemaining: Int? = null,
+  val rateLimitLimit: Int? = null,
+  val rateLimitResetEpochSec: Long? = null,
 )
 
 data class GitHubCommitEntry(
@@ -60,73 +83,104 @@ class GitHubOtaClient(
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(30, TimeUnit.SECONDS)
       .writeTimeout(30, TimeUnit.SECONDS)
-      .build()
+      .build(),
+  private val apiBaseUrl: String = DEFAULT_API_BASE_URL,
+  private val rawBaseUrl: String = DEFAULT_RAW_BASE_URL,
 ) {
+
+  private data class CachedHttpPayload(
+    val etag: String?,
+    val body: String,
+  )
+
+  private val rawEtagCache = ConcurrentHashMap<String, CachedHttpPayload>()
 
   suspend fun fetchRawManifest(
     config: GitHubConfig,
     device: String,
     region: String,
     cacheBust: Boolean,
+    readOnlyToken: String = "",
   ): Result<Pair<String, List<OtaRelease>>> =
     withContext(Dispatchers.IO) {
       runCatching {
         require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
-        require(device.isNotBlank() && region.isNotBlank()) {
+        val cleanDevice = device.trim().lowercase()
+        val cleanRegion = region.trim().lowercase()
+        require(cleanDevice.isNotBlank() && cleanRegion.isNotBlank()) {
           "Device codename and region code are required."
         }
-        val baseUrl = config.rawUrl(device, region)
-        val url =
-          if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}" else baseUrl
+        val manifestPath = config.manifestPath(cleanDevice, cleanRegion)
+        val notFoundMsg =
+          "No OTA update manifest found (HTTP 404) at '$manifestPath' for $cleanDevice (${cleanRegion.uppercase()})."
 
-        val requestBuilder =
-          Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", "OTA-Forge-Android/1.0")
-        if (cacheBust) {
-          requestBuilder.cacheControl(CacheControl.FORCE_NETWORK)
-        }
-
-        okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-          val body = response.body?.string().orEmpty()
-          if (!response.isSuccessful) {
-            if (response.code == 404) {
-              throw IOException(
-                "No OTA update manifest published yet (HTTP 404) for $device (${region.uppercase()})."
-              )
-            }
-            throw IOException("HTTP ${response.code} checking update feed: ${response.message}")
+        val body =
+          if (readOnlyToken.isNotBlank()) {
+            fetchContentsJsonWithToken(
+              config = config,
+              path = manifestPath,
+              token = readOnlyToken,
+              notFoundMessage = notFoundMsg,
+            )
+          } else {
+            val baseUrl = buildRawFileUrl(config, manifestPath)
+            val url =
+              if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
+              else baseUrl
+            fetchRawTextWithEtagCache(
+              cacheKey = baseUrl,
+              url = url,
+              cacheBust = cacheBust,
+              notFoundMessage = notFoundMsg,
+              errorPrefix = "Checking update feed ($manifestPath)",
+            )
           }
-          val parsed = OtaJsonCodec.parseReleases(body).getOrThrow()
-          body to parsed
-        }
+        val parsed =
+          OtaJsonCodec.parseReleases(body).getOrElse { parseErr ->
+            throw IOException(
+              "Invalid OTA manifest JSON at '$manifestPath': ${parseErr.message ?: "Syntax error"}"
+            )
+          }
+        body to parsed
       }
     }
 
   suspend fun fetchPublicRegistry(
     config: GitHubConfig,
     cacheBust: Boolean = true,
+    readOnlyToken: String = "",
   ): Result<Pair<List<DeviceRegistryEntry>, List<RegionRegistryEntry>>> =
     withContext(Dispatchers.IO) {
       runCatching {
         require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
-        val baseUrl = config.rawRegistryUrl()
-        val url = if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}" else baseUrl
-        val requestBuilder =
-          Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .header("User-Agent", "OTA-Forge-Android/1.0")
-        if (cacheBust) {
-          requestBuilder.cacheControl(CacheControl.FORCE_NETWORK)
-        }
-        okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
-          val body = response.body?.string().orEmpty()
-          if (!response.isSuccessful) {
-            throw IOException("HTTP ${response.code} fetching public registry")
+        val regPath = config.registryPath()
+        val notFoundMsg = "Registry file not found (HTTP 404) at '$regPath'."
+
+        val body =
+          if (readOnlyToken.isNotBlank()) {
+            fetchContentsJsonWithToken(
+              config = config,
+              path = regPath,
+              token = readOnlyToken,
+              notFoundMessage = notFoundMsg,
+            )
+          } else {
+            val baseUrl = buildRawFileUrl(config, regPath)
+            val url =
+              if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
+              else baseUrl
+            fetchRawTextWithEtagCache(
+              cacheKey = baseUrl,
+              url = url,
+              cacheBust = cacheBust,
+              notFoundMessage = notFoundMsg,
+              errorPrefix = "Fetching registry ($regPath)",
+            )
           }
-          OtaJsonCodec.parseRegistry(body).getOrThrow()
+        OtaJsonCodec.parseRegistry(body).getOrElse { parseErr ->
+          throw IOException(
+            "Invalid registry JSON at '$regPath': ${parseErr.message ?: "Syntax error"}"
+          )
         }
       }
     }
@@ -144,32 +198,32 @@ class GitHubOtaClient(
       }
       val owner = encodeSegment(config.owner.trim())
       val repo = encodeSegment(config.repo.trim())
-      val url = "https://api.github.com/repos/$owner/$repo"
+      val url = "$apiBaseUrl/repos/$owner/$repo"
       val req =
-        Request.Builder()
-          .url(url)
-          .header("Accept", "application/vnd.github+json")
-          .header("X-GitHub-Api-Version", "2022-11-28")
-          .header("User-Agent", "OTA-Forge-Android/1.0")
-          .apply {
-            if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")
-          }
-          .build()
+        apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
 
       try {
-        okHttpClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req) { resp ->
           val body = resp.body?.string().orEmpty()
+          val rateRemaining = resp.header("X-RateLimit-Remaining")?.trim()?.toIntOrNull()
+          val rateLimit = resp.header("X-RateLimit-Limit")?.trim()?.toIntOrNull()
+          val rateReset = resp.header("X-RateLimit-Reset")?.trim()?.toLongOrNull()
           if (!resp.isSuccessful) {
+            val apiMsg = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty()
             val hint =
               when (resp.code) {
                 401 -> "Token is invalid or expired."
                 403 -> "Token lacks repository access or rate limit exceeded."
                 404 -> "Repository not found (or private repo without token access)."
-                else -> resp.message
+                429 -> "GitHub API rate limit exceeded. Wait a moment and retry."
+                else -> apiMsg.ifBlank { resp.message }
               }
-            return@withContext RepoConnectionStatus(
+            return@executeWithRetry RepoConnectionStatus(
               ok = false,
-              message = "HTTP ${resp.code}: $hint",
+              message = "GET $url -> HTTP ${resp.code}: $hint",
+              rateLimitRemaining = rateRemaining,
+              rateLimitLimit = rateLimit,
+              rateLimitResetEpochSec = rateReset,
             )
           }
           val json = JSONObject(body)
@@ -190,10 +244,16 @@ class GitHubOtaClient(
             defaultBranch = defaultBranch,
             canPush = canPush,
             message = msg,
+            rateLimitRemaining = rateRemaining,
+            rateLimitLimit = rateLimit,
+            rateLimitResetEpochSec = rateReset,
           )
         }
       } catch (e: Exception) {
-        RepoConnectionStatus(ok = false, message = e.message ?: "Network error")
+        RepoConnectionStatus(
+          ok = false,
+          message = "GET $url -> ${e.message ?: "Network error"}",
+        )
       }
     }
 
@@ -219,47 +279,48 @@ class GitHubOtaClient(
     withContext(Dispatchers.IO) {
       runCatching {
         require(config.isValidRepoConfig()) { "GitHub Owner, Repository, and Branch are required." }
-        val owner = encodeSegment(config.owner.trim())
-        val repo = encodeSegment(config.repo.trim())
-        val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
-        val branch = URLEncoder.encode(config.branch.trim(), "UTF-8")
-        val url = "https://api.github.com/repos/$owner/$repo/contents/$encodedPath?ref=$branch"
+        val url = buildContentsUrl(config = config, path = path, ref = config.branch.trim())
+        val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
 
-        val req =
-          Request.Builder()
-            .url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "OTA-Forge-Android/1.0")
-            .apply {
-              if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")
-            }
-            .build()
-
-        okHttpClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req) { resp ->
           val body = resp.body?.string().orEmpty()
           if (resp.code == 404) {
-            return@runCatching ContentsFetchResult(
+            return@executeWithRetry ContentsFetchResult(
               path = path,
               sha = null,
-              rawJson = if (parseAsReleases) "[]" else "{}",
+              rawJson = if (parseAsReleases) "[]\n" else "{}\n",
               releases = emptyList(),
               existedOnGitHub = false,
             )
           }
           if (!resp.isSuccessful) {
             val apiMsg =
-              runCatching { JSONObject(body).optString("message") }.getOrNull() ?: resp.message
-            throw IOException("GitHub Contents GET failed (HTTP ${resp.code}): $apiMsg")
+              runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
+                ?: resp.message
+            throw HttpStatusException(
+              resp.code,
+              "GET $url -> HTTP ${resp.code}: $apiMsg",
+            )
           }
           val json = JSONObject(body)
           val sha = json.optString("sha").ifBlank { null }
-          val contentBase64 = json.optString("content").replace("\n", "").replace("\r", "")
           val decoded =
-            if (contentBase64.isEmpty()) (if (parseAsReleases) "[]" else "{}")
-            else String(Base64.decode(contentBase64, Base64.DEFAULT), Charsets.UTF_8)
+            decodeContentsPayload(
+              json = json,
+              path = path,
+              token = token,
+              fallbackEmpty = if (parseAsReleases) "[]\n" else "{}\n",
+            )
           val releases =
-            if (parseAsReleases) OtaJsonCodec.parseReleases(decoded).getOrThrow() else emptyList()
+            if (parseAsReleases) {
+              OtaJsonCodec.parseReleases(decoded).getOrElse { parseErr ->
+                throw IOException(
+                  "Malformed manifest JSON at '$path': ${parseErr.message ?: "Syntax error"}"
+                )
+              }
+            } else {
+              emptyList()
+            }
           ContentsFetchResult(
             path = path,
             sha = sha,
@@ -271,6 +332,28 @@ class GitHubOtaClient(
       }
     }
 
+  suspend fun fetchRemoteFileSha(
+    config: GitHubConfig,
+    path: String,
+    token: String,
+  ): String? =
+    withContext(Dispatchers.IO) {
+      val url = buildContentsUrl(config = config, path = path, ref = config.branch.trim())
+      val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
+      executeWithRetry(req) { resp ->
+        val body = resp.body?.string().orEmpty()
+        when {
+          resp.code == 404 -> null
+          !resp.isSuccessful -> {
+            val apiMsg =
+              runCatching { JSONObject(body).optString("message") }.getOrNull() ?: resp.message
+            throw HttpStatusException(resp.code, apiMsg)
+          }
+          else -> JSONObject(body).optString("sha").ifBlank { null }
+        }
+      }
+    }
+
   suspend fun commitContentsFile(
     config: GitHubConfig,
     path: String,
@@ -278,13 +361,14 @@ class GitHubOtaClient(
     sha: String?,
     commitMessage: String,
     token: String,
+    autoResolveSha: Boolean = true,
   ): GitHubCommitResult =
     withContext(Dispatchers.IO) {
       if (token.isBlank()) {
         return@withContext GitHubCommitResult.Failure(
           httpCode = 401,
           message = "Fine-Grained GitHub Personal Access Token is required to commit.",
-          hint = "Save a PAT with Repository Contents: Read and write permission in Connection settings.",
+          hint = "Save a PAT with Repository Contents: Read and write permission in Setup & Connection.",
         )
       }
       if (!config.isValidRepoConfig()) {
@@ -294,75 +378,156 @@ class GitHubOtaClient(
           hint = "Verify Owner, Repository, and Branch.",
         )
       }
-      val owner = encodeSegment(config.owner.trim())
-      val repo = encodeSegment(config.repo.trim())
-      val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
-      val url = "https://api.github.com/repos/$owner/$repo/contents/$encodedPath"
 
-      val encodedBase64 =
-        Base64.encodeToString(jsonContent.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-
-      val payload =
-        JSONObject().apply {
-          put("message", commitMessage)
-          put("content", encodedBase64)
-          put("branch", config.branch.trim())
-          if (!sha.isNullOrBlank()) {
-            put("sha", sha)
-          }
-        }
-
-      val req =
-        Request.Builder()
-          .url(url)
-          .put(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-          .header("Accept", "application/vnd.github+json")
-          .header("X-GitHub-Api-Version", "2022-11-28")
-          .header("Authorization", "Bearer ${token.trim()}")
-          .header("User-Agent", "OTA-Forge-Android/1.0")
-          .build()
-
-      try {
-        okHttpClient.newCall(req).execute().use { resp ->
-          val body = resp.body?.string().orEmpty()
-          val json = runCatching { JSONObject(body) }.getOrNull()
-          val apiMsg = json?.optString("message")?.ifBlank { null } ?: resp.message
-
-          when {
-            resp.isSuccessful -> {
-              val contentObj = json?.optJSONObject("content")
-              val commitObj = json?.optJSONObject("commit")
-              GitHubCommitResult.Success(
-                path = path,
-                newSha = contentObj?.optString("sha")?.ifBlank { null },
-                commitUrl = commitObj?.optString("html_url")?.ifBlank { null },
-              )
-            }
-            resp.code == 409 -> {
-              GitHubCommitResult.ShaConflict(
-                path = path,
-                message = "SHA conflict on $path ($apiMsg). Remote file changed since last fetch.",
-              )
-            }
-            resp.code == 401 || resp.code == 403 || resp.code == 404 -> {
-              val hint =
-                when (resp.code) {
-                  401 -> "Check that your GitHub PAT is valid and not expired."
-                  403 ->
-                    "Token lacks 'Contents: Read and write' permission on $owner/$repo, or branch is protected."
-                  404 ->
-                    "Repository/branch not found, or Fine-Grained PAT does not grant Contents access to this repo."
-                  else -> null
-                }
-              GitHubCommitResult.Failure(resp.code, apiMsg, hint)
-            }
-            else -> GitHubCommitResult.Failure(resp.code, apiMsg, null)
-          }
-        }
-      } catch (e: Exception) {
-        GitHubCommitResult.Failure(0, e.message ?: "Network error", "Check internet connectivity.")
+      val normalizedPath = path.trim().trimStart('/')
+      if (normalizedPath.isEmpty()) {
+        return@withContext GitHubCommitResult.Failure(
+          httpCode = 400,
+          message = "Target repository file path is empty.",
+          hint = "Ensure device codename and region code are populated.",
+        )
       }
+
+      val normalizedJson = normalizeUtf8JsonWithTrailingNewline(jsonContent)
+      val safeCommitMessage = ensureSkipCiCommitMessage(commitMessage, normalizedPath)
+
+      val initialSha =
+        if (autoResolveSha) {
+          try {
+            fetchRemoteFileSha(config, normalizedPath, token)
+          } catch (hse: HttpStatusException) {
+            return@withContext failureFromHttpCode(
+              code = hse.code,
+              path = normalizedPath,
+              apiMsg = hse.message ?: "HTTP ${hse.code}",
+              owner = config.owner.trim(),
+              repo = config.repo.trim(),
+            )
+          } catch (_: Exception) {
+            sha?.takeIf { it.isNotBlank() }
+          }
+        } else {
+          sha?.takeIf { it.isNotBlank() }
+        }
+
+      val firstAttempt =
+        executePutContents(
+          config = config,
+          path = normalizedPath,
+          jsonContent = normalizedJson,
+          sha = initialSha,
+          commitMessage = safeCommitMessage,
+          token = token,
+        )
+
+      val shouldRetryConflict =
+        firstAttempt is GitHubCommitResult.ShaConflict ||
+          (firstAttempt is GitHubCommitResult.Failure && firstAttempt.httpCode == 422)
+
+      if (shouldRetryConflict) {
+        val refreshedSha =
+          runCatching { fetchRemoteFileSha(config, normalizedPath, token) }.getOrNull()
+        if (refreshedSha != initialSha || (firstAttempt is GitHubCommitResult.Failure && refreshedSha != null)) {
+          return@withContext executePutContents(
+            config = config,
+            path = normalizedPath,
+            jsonContent = normalizedJson,
+            sha = refreshedSha,
+            commitMessage = safeCommitMessage,
+            token = token,
+          )
+        }
+      }
+
+      firstAttempt
     }
+
+  private suspend fun executePutContents(
+    config: GitHubConfig,
+    path: String,
+    jsonContent: String,
+    sha: String?,
+    commitMessage: String,
+    token: String,
+  ): GitHubCommitResult {
+    val owner = encodeSegment(config.owner.trim())
+    val repo = encodeSegment(config.repo.trim())
+    val encodedPath = path.split('/').filter { it.isNotEmpty() }.joinToString("/") { encodeSegment(it) }
+    val url = "$apiBaseUrl/repos/$owner/$repo/contents/$encodedPath"
+
+    val encodedBase64 =
+      Base64.encodeToString(jsonContent.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+
+    val payload =
+      JSONObject().apply {
+        put("message", commitMessage)
+        put("content", encodedBase64)
+        put("branch", config.branch.trim())
+        if (!sha.isNullOrBlank()) {
+          put("sha", sha)
+        }
+      }
+
+    val req =
+      apiRequestBuilder(url = url, token = token, forceNetwork = true)
+        .put(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+        .build()
+
+    return try {
+      executeWithRetry(req) { resp ->
+        val body = resp.body?.string().orEmpty()
+        val json = runCatching { JSONObject(body) }.getOrNull()
+        val apiMsg = json?.optString("message")?.ifBlank { null } ?: resp.message
+
+        when {
+          resp.isSuccessful -> {
+            val contentObj = json?.optJSONObject("content")
+            val commitObj = json?.optJSONObject("commit")
+            GitHubCommitResult.Success(
+              path = path,
+              newSha = contentObj?.optString("sha")?.ifBlank { null },
+              commitUrl = commitObj?.optString("html_url")?.ifBlank { null },
+            )
+          }
+          resp.code == 409 -> {
+            GitHubCommitResult.ShaConflict(
+              path = path,
+              message = "PUT $url -> HTTP 409 conflict on $path ($apiMsg). Remote file changed concurrently.",
+            )
+          }
+          else -> failureFromHttpCode(resp.code, path, "PUT $url -> $apiMsg", owner, repo)
+        }
+      }
+    } catch (e: Exception) {
+      GitHubCommitResult.Failure(
+        0,
+        "PUT $url -> ${e.message ?: "Network error"}",
+        "Check internet connectivity and retry.",
+      )
+    }
+  }
+
+  private fun failureFromHttpCode(
+    code: Int,
+    path: String,
+    apiMsg: String,
+    owner: String,
+    repo: String,
+  ): GitHubCommitResult.Failure {
+    val hint =
+      when (code) {
+        401 -> "Check that your GitHub PAT is valid and not expired."
+        403 ->
+          "Token lacks 'Contents: Read and write' permission on $owner/$repo, or branch is protected."
+        404 ->
+          "Repository/branch not found, or Fine-Grained PAT does not grant Contents access to this repo."
+        422 ->
+          "GitHub rejected update payload for $path ($apiMsg). Retry or Refresh SHA."
+        429 -> "GitHub API rate limit exceeded. Wait a moment and retry."
+        else -> null
+      }
+    return GitHubCommitResult.Failure(code, apiMsg, hint)
+  }
 
   suspend fun fetchRecentCommits(
     config: GitHubConfig,
@@ -382,25 +547,17 @@ class GitHubOtaClient(
             "&path=${URLEncoder.encode(it, "UTF-8")}"
           } ?: ""
         val url =
-          "https://api.github.com/repos/$owner/$repo/commits?sha=$branch&per_page=15$pathQuery"
+          "$apiBaseUrl/repos/$owner/$repo/commits?sha=$branch&per_page=15$pathQuery"
 
-        val req =
-          Request.Builder()
-            .url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "OTA-Forge-Android/1.0")
-            .apply {
-              if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")
-            }
-            .build()
+        val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
 
-        okHttpClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req) { resp ->
           val body = resp.body?.string().orEmpty()
           if (!resp.isSuccessful) {
             val apiMsg =
-              runCatching { JSONObject(body).optString("message") }.getOrNull() ?: resp.message
-            throw IOException("GitHub Commits GET failed (HTTP ${resp.code}): $apiMsg")
+              runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
+                ?: resp.message
+            throw IOException("GET $url -> HTTP ${resp.code}: $apiMsg")
           }
           val arr = JSONArray(body)
           buildList {
@@ -436,35 +593,25 @@ class GitHubOtaClient(
         require(config.isValidRepoConfig()) {
           "GitHub Owner, Repository, and Branch are required."
         }
-        val owner = encodeSegment(config.owner.trim())
-        val repo = encodeSegment(config.repo.trim())
-        val encodedPath = path.split('/').joinToString("/") { encodeSegment(it) }
-        val ref = URLEncoder.encode(commitSha.trim(), "UTF-8")
-        val url = "https://api.github.com/repos/$owner/$repo/contents/$encodedPath?ref=$ref"
+        val url = buildContentsUrl(config = config, path = path, ref = commitSha.trim())
+        val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
 
-        val req =
-          Request.Builder()
-            .url(url)
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "OTA-Forge-Android/1.0")
-            .apply {
-              if (token.isNotBlank()) header("Authorization", "Bearer ${token.trim()}")
-            }
-            .build()
-
-        okHttpClient.newCall(req).execute().use { resp ->
+        executeWithRetry(req) { resp ->
           val body = resp.body?.string().orEmpty()
           if (!resp.isSuccessful) {
             val apiMsg =
-              runCatching { JSONObject(body).optString("message") }.getOrNull() ?: resp.message
-            throw IOException("Snapshot fetch failed (HTTP ${resp.code}): $apiMsg")
+              runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
+                ?: resp.message
+            throw IOException("GET $url -> HTTP ${resp.code}: $apiMsg")
           }
           val json = JSONObject(body)
-          val contentBase64 = json.optString("content").replace("\n", "").replace("\r", "")
           val decoded =
-            if (contentBase64.isEmpty()) "[]"
-            else String(Base64.decode(contentBase64, Base64.DEFAULT), Charsets.UTF_8)
+            decodeContentsPayload(
+              json = json,
+              path = path,
+              token = token,
+              fallbackEmpty = "[]\n",
+            )
           val releases = OtaJsonCodec.parseReleases(decoded).getOrThrow()
           ContentsFetchResult(
             path = path,
@@ -477,6 +624,873 @@ class GitHubOtaClient(
       }
     }
 
-  private fun encodeSegment(segment: String): String =
-    URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+  private suspend fun decodeContentsPayload(
+    json: JSONObject,
+    path: String,
+    token: String,
+    fallbackEmpty: String,
+  ): String {
+    val encoding = json.optString("encoding")
+    val contentBase64 = json.optString("content").replace("\n", "").replace("\r", "")
+    if (encoding.equals("base64", ignoreCase = true) && contentBase64.isNotEmpty()) {
+      return String(Base64.decode(contentBase64, Base64.DEFAULT), Charsets.UTF_8)
+    }
+    val downloadUrl = json.optString("download_url")
+    if (downloadUrl.isNotBlank()) {
+      val sep = if ('?' in downloadUrl) "&" else "?"
+      return fetchTextWithRetry(
+        url = "$downloadUrl${sep}_cb=${System.nanoTime()}",
+        cacheBust = true,
+        notFoundMessage = "No OTA update manifest found (HTTP 404) at '$path'.",
+        errorPrefix = "Downloading manifest ($path)",
+        authToken = token,
+      )
+    }
+    return fallbackEmpty
+  }
+
+  private suspend fun fetchContentsJsonWithToken(
+    config: GitHubConfig,
+    path: String,
+    token: String,
+    notFoundMessage: String,
+  ): String {
+    val url = buildContentsUrl(config = config, path = path, ref = config.branch.trim())
+    val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
+    return executeWithRetry(req) { resp ->
+      val body = resp.body?.string().orEmpty()
+      if (!resp.isSuccessful) {
+        if (resp.code == 404) throw HttpStatusException(404, notFoundMessage)
+        val apiMsg =
+          runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
+            ?: resp.message
+        throw HttpStatusException(resp.code, apiMsg)
+      }
+      val json = JSONObject(body)
+      decodeContentsPayload(
+        json = json,
+        path = path,
+        token = token,
+        fallbackEmpty = "",
+      )
+    }
+  }
+
+  private suspend fun fetchRawTextWithEtagCache(
+    cacheKey: String,
+    url: String,
+    cacheBust: Boolean,
+    notFoundMessage: String,
+    errorPrefix: String,
+  ): String {
+    val cached = rawEtagCache[cacheKey]
+    val requestBuilder =
+      Request.Builder()
+        .url(url)
+        .header("Accept", "application/json")
+        .header("User-Agent", "OTA-Forge-Android/1.0")
+    if (cacheBust) {
+      requestBuilder
+        .cacheControl(CacheControl.FORCE_NETWORK)
+        .header("Cache-Control", "no-cache, no-store, max-age=0")
+        .header("Pragma", "no-cache")
+    } else if (cached?.etag != null) {
+      requestBuilder.header("If-None-Match", cached.etag)
+    }
+
+    return executeWithRetry(requestBuilder.build()) { response ->
+      if (response.code == 304 && cached != null) {
+        return@executeWithRetry cached.body
+      }
+      val body = response.body?.string().orEmpty()
+      if (!response.isSuccessful) {
+        if (response.code == 404) {
+          throw HttpStatusException(404, notFoundMessage)
+        }
+        throw HttpStatusException(
+          response.code,
+          "$errorPrefix failed (HTTP ${response.code}): ${response.message}",
+        )
+      }
+      val newEtag = response.header("ETag")
+      rawEtagCache[cacheKey] = CachedHttpPayload(etag = newEtag, body = body)
+      body
+    }
+  }
+
+  suspend fun scanReleaseTree(
+    config: GitHubConfig,
+    token: String,
+    registeredDevices: List<DeviceRegistryEntry>,
+  ): Result<RepoTreeScanResult> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) {
+          "GitHub Owner, Repository, and Branch are required."
+        }
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val branch = encodeSegment(config.branch.trim().ifEmpty { "main" })
+        val url = "$apiBaseUrl/repos/$owner/$repo/git/trees/$branch?recursive=1"
+        val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
+
+        executeWithRetry(req) { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            val apiMsg =
+              runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
+                ?: resp.message
+            throw IOException("GET $url -> HTTP ${resp.code}: $apiMsg")
+          }
+          val rootJson = JSONObject(body)
+          val treeArr = rootJson.optJSONArray("tree") ?: JSONArray()
+          val cleanRoot = config.dataRoot.trim().trim('/')
+          val prefix = if (cleanRoot.isEmpty()) "" else "$cleanRoot/"
+          val regPath = config.registryPath()
+
+          val deviceRegions = linkedMapOf<String, MutableList<String>>()
+          val orphanManifests = mutableListOf<String>()
+          var totalManifestFiles = 0
+          val registeredSet = registeredDevices.map { it.codename.trim().lowercase(Locale.US) }.toSet()
+
+          for (i in 0 until treeArr.length()) {
+            val item = treeArr.optJSONObject(i) ?: continue
+            if (item.optString("type") != "blob") continue
+            val path = item.optString("path").trim()
+            if (prefix.isNotEmpty() && !path.startsWith(prefix)) continue
+            if (path.equals(regPath, ignoreCase = true)) continue
+            if (!path.endsWith(".json", ignoreCase = true)) continue
+
+            val rel = if (prefix.isEmpty()) path else path.removePrefix(prefix)
+            val segments = rel.split('/').filter { it.isNotEmpty() }
+            totalManifestFiles++
+            if (segments.size == 2) {
+              val dev = segments[0].trim().lowercase(Locale.US)
+              val reg = segments[1].removeSuffix(".json").trim().lowercase(Locale.US)
+              if (dev.isNotEmpty() && reg.isNotEmpty()) {
+                val list = deviceRegions.getOrPut(dev) { mutableListOf() }
+                if (reg !in list) list += reg
+                if (dev !in registeredSet) {
+                  orphanManifests += path
+                }
+              } else {
+                orphanManifests += path
+              }
+            } else {
+              orphanManifests += path
+            }
+          }
+
+          val discoveredDevices = deviceRegions.keys.sorted()
+          val unlistedDevices = discoveredDevices.filter { it !in registeredSet }
+          RepoTreeScanResult(
+            scannedBranch = config.branch.trim().ifEmpty { "main" },
+            totalManifestFiles = totalManifestFiles,
+            discoveredDevices = discoveredDevices,
+            deviceRegionsMap = deviceRegions.mapValues { it.value.sorted() },
+            unlistedDevices = unlistedDevices,
+            orphanManifests = orphanManifests.sorted(),
+            registryDevicesCount = registeredSet.size,
+          )
+        }
+      }
+    }
+
+  suspend fun commitFilesAtomically(
+    config: GitHubConfig,
+    writes: List<AtomicFileWrite>,
+    commitMessage: String,
+    token: String,
+  ): Result<GitHubCommitBatchResult> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(token.isNotBlank()) {
+          "Fine-Grained GitHub PAT with Contents: Read and write is required."
+        }
+        require(config.isValidRepoConfig()) {
+          "GitHub Owner, Repository, and Branch are required."
+        }
+        require(writes.isNotEmpty()) { "No files supplied for atomic commit." }
+
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val branchClean = config.branch.trim().ifEmpty { "main" }
+        val encodedBranch = encodePathSegments(branchClean)
+        val safeMessage = ensureSkipCiCommitMessage(commitMessage, "atomic-ota-sync")
+
+        var lastError: Exception? = null
+        for (attempt in 1..2) {
+          try {
+            // 1. Resolve branch head commit SHA
+            val refUrl = "$apiBaseUrl/repos/$owner/$repo/git/ref/heads/$encodedBranch"
+            val baseCommitSha =
+              executeWithRetry(apiRequestBuilder(refUrl, token, forceNetwork = true).build()) { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                  throw HttpStatusException(resp.code, "GET ref -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+                }
+                JSONObject(body).getJSONObject("object").getString("sha")
+              }
+
+            // 2. Resolve base tree SHA
+            val commitUrl = "$apiBaseUrl/repos/$owner/$repo/git/commits/$baseCommitSha"
+            val baseTreeSha =
+              executeWithRetry(apiRequestBuilder(commitUrl, token, forceNetwork = true).build()) { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                  throw HttpStatusException(resp.code, "GET commit -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+                }
+                JSONObject(body).getJSONObject("tree").getString("sha")
+              }
+
+            // 3. Create UTF-8 blobs for each target file
+            val treeArray = JSONArray()
+            for (write in writes) {
+              val cleanPath = write.path.trim().trimStart('/')
+              val normalizedText = normalizeUtf8JsonWithTrailingNewline(write.utf8Content)
+              val blobPayload =
+                JSONObject().apply {
+                  put("content", normalizedText)
+                  put("encoding", "utf-8")
+                }
+              val blobUrl = "$apiBaseUrl/repos/$owner/$repo/git/blobs"
+              val blobReq =
+                apiRequestBuilder(blobUrl, token, forceNetwork = true)
+                  .post(blobPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                  .build()
+              val blobSha =
+                executeWithRetry(blobReq) { resp ->
+                  val body = resp.body?.string().orEmpty()
+                  if (!resp.isSuccessful) {
+                    throw HttpStatusException(resp.code, "POST blob ($cleanPath) -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+                  }
+                  JSONObject(body).getString("sha")
+                }
+
+              treeArray.put(
+                JSONObject().apply {
+                  put("path", cleanPath)
+                  put("mode", "100644")
+                  put("type", "blob")
+                  put("sha", blobSha)
+                }
+              )
+            }
+
+            // 4. Create combined Git tree
+            val treePayload =
+              JSONObject().apply {
+                put("base_tree", baseTreeSha)
+                put("tree", treeArray)
+              }
+            val treeUrl = "$apiBaseUrl/repos/$owner/$repo/git/trees"
+            val treeReq =
+              apiRequestBuilder(treeUrl, token, forceNetwork = true)
+                .post(treePayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val newTreeSha =
+              executeWithRetry(treeReq) { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                  throw HttpStatusException(resp.code, "POST tree -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+                }
+                JSONObject(body).getString("sha")
+              }
+
+            // 5. Create atomic commit object
+            val commitPayload =
+              JSONObject().apply {
+                put("message", safeMessage)
+                put("tree", newTreeSha)
+                put("parents", JSONArray().put(baseCommitSha))
+              }
+            val createCommitUrl = "$apiBaseUrl/repos/$owner/$repo/git/commits"
+            val createCommitReq =
+              apiRequestBuilder(createCommitUrl, token, forceNetwork = true)
+                .post(commitPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val (newCommitSha, newCommitHtmlUrl) =
+              executeWithRetry(createCommitReq) { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                  throw HttpStatusException(resp.code, "POST commit -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+                }
+                val j = JSONObject(body)
+                j.getString("sha") to j.optString("html_url")
+              }
+
+            // 6. Fast-forward branch ref
+            val patchRefUrl = "$apiBaseUrl/repos/$owner/$repo/git/refs/heads/$encodedBranch"
+            val patchPayload =
+              JSONObject().apply {
+                put("sha", newCommitSha)
+                put("force", false)
+              }
+            val patchReq =
+              apiRequestBuilder(patchRefUrl, token, forceNetwork = true)
+                .patch(patchPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            val patchCode =
+              okHttpClient.newCall(patchReq).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                  200
+                } else if ((resp.code == 409 || resp.code == 422) && attempt == 1) {
+                  resp.code
+                } else {
+                  throw HttpStatusException(resp.code, "PATCH ref -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+                }
+              }
+
+            if (patchCode == 200) {
+              return@runCatching GitHubCommitBatchResult(
+                commitSha = newCommitSha,
+                commitUrl = newCommitHtmlUrl.ifBlank {
+                  "https://github.com/${config.owner.trim()}/${config.repo.trim()}/commit/$newCommitSha"
+                },
+                filesCommitted = writes.size,
+                usedAtomicTreeApi = true,
+                message = "Committed ${writes.size} file(s) atomically (${newCommitSha.take(7)}).",
+              )
+            }
+          } catch (e: Exception) {
+            lastError = e
+            if (attempt >= 2) throw e
+          }
+        }
+        throw lastError ?: IOException("Atomic Git Data API commit failed.")
+      }
+    }
+
+  suspend fun probeRemoteDigest(
+    url: String,
+    onProgress: (Long, Long?) -> Unit = { _, _ -> },
+  ): Result<RemoteDigestProbeResult> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(Formatters.isValidHttpUrl(url)) { "URL must start with https:// or http://" }
+        coroutineContext.ensureActive()
+
+        // 1. Lightweight HEAD for Content-Length
+        val headReq =
+          Request.Builder()
+            .url(url.trim())
+            .head()
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .build()
+        val headLength =
+          runCatching {
+            okHttpClient.newCall(headReq).execute().use { resp ->
+              if (resp.isSuccessful) {
+                resp.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+              } else {
+                null
+              }
+            }
+          }.getOrNull()
+
+        coroutineContext.ensureActive()
+
+        // 2. Check lightweight .sha256 sidecar first
+        val sidecarUrl = "${url.trim()}.sha256"
+        val sidecarReq =
+          Request.Builder()
+            .url(sidecarUrl)
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .build()
+        val sidecarSha =
+          runCatching {
+            okHttpClient.newCall(sidecarReq).execute().use { resp ->
+              if (resp.isSuccessful) {
+                val text = resp.body?.string().orEmpty()
+                Regex("\\b([0-9a-fA-F]{64})\\b").find(text)?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
+              } else {
+                null
+              }
+            }
+          }.getOrNull()
+
+        if (sidecarSha != null && Formatters.isValidSha256(sidecarSha)) {
+          val resolvedLength = headLength ?: 0L
+          onProgress(resolvedLength, resolvedLength.takeIf { it > 0L })
+          return@runCatching RemoteDigestProbeResult(
+            sizeBytes = resolvedLength,
+            sha256 = sidecarSha,
+            usedSidecar = true,
+          )
+        }
+
+        // 3. Fallback: stream artifact with cooperative cancellation & progress
+        val probeClient =
+          okHttpClient
+            .newBuilder()
+            .readTimeout(10, TimeUnit.MINUTES)
+            .build()
+        val getReq =
+          Request.Builder()
+            .url(url.trim())
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .build()
+        probeClient.newCall(getReq).execute().use { response ->
+          if (!response.isSuccessful) {
+            throw IOException("HTTP ${response.code}: ${response.message}")
+          }
+          val body = response.body ?: throw IOException("Empty response body from URL")
+          val totalKnown =
+            body.contentLength().takeIf { it > 0L } ?: headLength
+          val digest = MessageDigest.getInstance("SHA-256")
+          val buffer = ByteArray(65536)
+          var totalBytes = 0L
+          var lastReportMs = 0L
+          onProgress(0L, totalKnown)
+
+          body.byteStream().use { input ->
+            while (true) {
+              coroutineContext.ensureActive()
+              val read = input.read(buffer)
+              if (read <= 0) break
+              digest.update(buffer, 0, read)
+              totalBytes += read
+              val now = System.currentTimeMillis()
+              if (now - lastReportMs >= 200L) {
+                lastReportMs = now
+                onProgress(totalBytes, totalKnown)
+              }
+            }
+          }
+          onProgress(totalBytes, totalKnown ?: totalBytes)
+          val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
+          RemoteDigestProbeResult(
+            sizeBytes = totalBytes,
+            sha256 = shaHex,
+            usedSidecar = false,
+          )
+        }
+      }
+    }
+
+  suspend fun listGitHubReleases(
+    config: GitHubConfig,
+    token: String,
+  ): Result<List<GitHubReleaseSummary>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) { "GitHub Owner, Repository, and Branch are required." }
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val url = "$apiBaseUrl/repos/$owner/$repo/releases?per_page=20"
+        val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
+        executeWithRetry(req) { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            throw IOException("GET $url -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+          }
+          val arr = JSONArray(body)
+          buildList {
+            for (i in 0 until arr.length()) {
+              val obj = arr.optJSONObject(i) ?: continue
+              add(parseReleaseSummary(obj))
+            }
+          }
+        }
+      }
+    }
+
+  suspend fun createGitHubRelease(
+    config: GitHubConfig,
+    tagName: String,
+    title: String,
+    notes: String,
+    token: String,
+  ): Result<GitHubReleaseSummary> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(token.isNotBlank()) { "GitHub PAT with Contents: Read and write is required." }
+        require(config.isValidRepoConfig()) { "GitHub Owner, Repository, and Branch are required." }
+        val cleanTag = tagName.trim()
+        require(cleanTag.isNotEmpty()) { "Release tag name is required." }
+
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val url = "$apiBaseUrl/repos/$owner/$repo/releases"
+        val payload =
+          JSONObject().apply {
+            put("tag_name", cleanTag)
+            put("target_commitish", config.branch.trim().ifEmpty { "main" })
+            put("name", title.trim().ifEmpty { cleanTag })
+            put("body", notes.trim())
+            put("draft", false)
+            put("prerelease", false)
+          }
+        val req =
+          apiRequestBuilder(url = url, token = token, forceNetwork = true)
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        executeWithRetry(req) { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            throw IOException("POST $url -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}")
+          }
+          parseReleaseSummary(JSONObject(body))
+        }
+      }
+    }
+
+  suspend fun uploadReleaseAsset(
+    uploadUrlTemplate: String,
+    fileName: String,
+    contentType: String,
+    contentLength: Long,
+    openStream: () -> InputStream,
+    token: String,
+    onProgress: (Long, Long) -> Unit = { _, _ -> },
+  ): Result<GitHubReleaseAssetInfo> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(token.isNotBlank()) { "GitHub PAT is required to upload release assets." }
+        val baseUpload = uploadUrlTemplate.substringBefore("{").trim()
+        require(baseUpload.startsWith("https://")) { "Invalid release upload URL." }
+        val targetUrl = "$baseUpload?name=${encodeSegment(fileName.trim())}"
+
+        val streamBody =
+          object : RequestBody() {
+            override fun contentType(): MediaType = contentType.toMediaType()
+            override fun contentLength(): Long = contentLength
+            override fun writeTo(sink: BufferedSink) {
+              openStream().use { input ->
+                val buffer = ByteArray(65536)
+                var uploaded = 0L
+                var lastEmit = 0L
+                while (true) {
+                  val read = input.read(buffer)
+                  if (read <= 0) break
+                  sink.write(buffer, 0, read)
+                  uploaded += read
+                  val now = System.currentTimeMillis()
+                  if (now - lastEmit >= 200L) {
+                    lastEmit = now
+                    onProgress(uploaded, contentLength)
+                  }
+                }
+                onProgress(uploaded, contentLength)
+              }
+            }
+          }
+
+        val uploadClient =
+          okHttpClient
+            .newBuilder()
+            .writeTimeout(15, TimeUnit.MINUTES)
+            .readTimeout(5, TimeUnit.MINUTES)
+            .build()
+        val req =
+          Request.Builder()
+            .url(targetUrl)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .header("Authorization", "Bearer ${token.trim()}")
+            .post(streamBody)
+            .build()
+
+        uploadClient.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            throw IOException("Upload asset failed (HTTP ${resp.code}): ${extractApiMsg(body, resp.message)}")
+          }
+          val obj = JSONObject(body)
+          GitHubReleaseAssetInfo(
+            id = obj.optLong("id", 0L),
+            name = obj.optString("name", fileName),
+            sizeBytes = obj.optLong("size", contentLength),
+            downloadUrl = obj.optString("browser_download_url"),
+            contentType = obj.optString("content_type", contentType),
+            updatedAt = obj.optString("updated_at"),
+          )
+        }
+      }
+    }
+
+  suspend fun fetchLatestAppRelease(
+    config: GitHubConfig,
+    currentVersionName: String,
+    currentVersionCode: Long,
+    token: String = "",
+  ): Result<AppSelfUpdateInfo> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) { "GitHub Owner and Repository are required." }
+        val owner = encodeSegment(config.owner.trim())
+        val repo = encodeSegment(config.repo.trim())
+        val url = "$apiBaseUrl/repos/$owner/$repo/releases/tags/latest-apk"
+        val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
+        executeWithRetry(req) { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            throw IOException(
+              if (resp.code == 404) {
+                "No 'latest-apk' release published yet in ${config.owner}/${config.repo}."
+              } else {
+                "GET $url -> HTTP ${resp.code}: ${extractApiMsg(body, resp.message)}"
+              }
+            )
+          }
+          val summary = parseReleaseSummary(JSONObject(body))
+          val apkAsset =
+            summary.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
+              ?: summary.assets.firstOrNull()
+          val tagVersionMatch =
+            Regex("v?(\\d+(?:\\.\\d+)+)").find("${summary.name} ${summary.body}")?.groupValues?.getOrNull(1)
+          val remoteHasHigherSemver =
+            tagVersionMatch != null && compareVersionStrings(tagVersionMatch, currentVersionName) > 0
+          val hasNewer =
+            remoteHasHigherSemver ||
+              (apkAsset != null && summary.publishedAt.isNotBlank())
+          val summaryMsg =
+            when {
+              remoteHasHigherSemver ->
+                "Newer release $tagVersionMatch found on GitHub Releases (installed: $currentVersionName)."
+              apkAsset != null ->
+                "Latest CI build '${apkAsset.name}' published ${summary.publishedAt.ifBlank { "recently" }}. Installed app: v$currentVersionName ($currentVersionCode)."
+              else ->
+                "Release 'latest-apk' found (${summary.tagName}), but no APK asset is attached."
+            }
+          AppSelfUpdateInfo(
+            currentVersionName = currentVersionName,
+            currentVersionCode = currentVersionCode,
+            remoteTagName = summary.tagName,
+            remoteTitle = summary.name,
+            releaseNotes = summary.body,
+            releaseHtmlUrl = summary.htmlUrl.ifBlank {
+              "https://github.com/${config.owner.trim()}/${config.repo.trim()}/releases/tag/latest-apk"
+            },
+            apkDownloadUrl = apkAsset?.downloadUrl.orEmpty(),
+            apkFileName = apkAsset?.name.orEmpty(),
+            apkSizeBytes = apkAsset?.sizeBytes ?: 0L,
+            publishedAt = summary.publishedAt,
+            hasNewerBuild = hasNewer,
+            statusSummary = summaryMsg,
+          )
+        }
+      }
+    }
+
+  suspend fun postRolloutTelemetryEvent(
+    webhookUrl: String,
+    payload: JSONObject,
+  ): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val cleanUrl = webhookUrl.trim()
+        require(cleanUrl.startsWith("https://")) {
+          "Telemetry webhook URL must use HTTPS."
+        }
+        val telemetryClient =
+          okHttpClient
+            .newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .build()
+        val req =
+          Request.Builder()
+            .url(cleanUrl)
+            .header("Content-Type", "application/json; charset=utf-8")
+            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        telemetryClient.newCall(req).execute().use { resp ->
+          if (!resp.isSuccessful) {
+            throw IOException("Telemetry webhook returned HTTP ${resp.code}")
+          }
+        }
+      }
+    }
+
+  private fun parseReleaseSummary(obj: JSONObject): GitHubReleaseSummary {
+    val assetsArr = obj.optJSONArray("assets") ?: JSONArray()
+    val assets = buildList {
+      for (i in 0 until assetsArr.length()) {
+        val a = assetsArr.optJSONObject(i) ?: continue
+        add(
+          GitHubReleaseAssetInfo(
+            id = a.optLong("id", 0L),
+            name = a.optString("name"),
+            sizeBytes = a.optLong("size", 0L),
+            downloadUrl = a.optString("browser_download_url"),
+            contentType = a.optString("content_type"),
+            updatedAt = a.optString("updated_at"),
+            downloadCount = a.optLong("download_count", 0L),
+          )
+        )
+      }
+    }
+    return GitHubReleaseSummary(
+      id = obj.optLong("id", 0L),
+      tagName = obj.optString("tag_name"),
+      name = obj.optString("name"),
+      body = obj.optString("body"),
+      htmlUrl = obj.optString("html_url"),
+      uploadUrl = obj.optString("upload_url"),
+      draft = obj.optBoolean("draft", false),
+      prerelease = obj.optBoolean("prerelease", false),
+      createdAt = obj.optString("created_at"),
+      publishedAt = obj.optString("published_at"),
+      assets = assets,
+    )
+  }
+
+  private fun extractApiMsg(body: String, fallback: String): String =
+    runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null } ?: fallback
+
+  private fun compareVersionStrings(left: String, right: String): Int {
+    val lParts = Regex("\\d+").findAll(left).map { it.value.toInt() }.toList()
+    val rParts = Regex("\\d+").findAll(right).map { it.value.toInt() }.toList()
+    if (lParts.isEmpty() || rParts.isEmpty()) return left.compareTo(right, ignoreCase = true)
+    val maxLen = maxOf(lParts.size, rParts.size)
+    for (i in 0 until maxLen) {
+      val lv = lParts.getOrElse(i) { 0 }
+      val rv = rParts.getOrElse(i) { 0 }
+      if (lv != rv) return lv.compareTo(rv)
+    }
+    return 0
+  }
+
+  private suspend fun fetchTextWithRetry(
+    url: String,
+    cacheBust: Boolean,
+    notFoundMessage: String,
+    errorPrefix: String,
+    authToken: String = "",
+  ): String {
+    val requestBuilder =
+      Request.Builder()
+        .url(url)
+        .header("Accept", "application/json")
+        .header("User-Agent", "OTA-Forge-Android/1.0")
+    if (authToken.isNotBlank()) {
+      requestBuilder.header("Authorization", "Bearer ${authToken.trim()}")
+    }
+    if (cacheBust) {
+      requestBuilder
+        .cacheControl(CacheControl.FORCE_NETWORK)
+        .header("Cache-Control", "no-cache, no-store, max-age=0")
+        .header("Pragma", "no-cache")
+    }
+    return executeWithRetry(requestBuilder.build()) { response ->
+      val body = response.body?.string().orEmpty()
+      if (!response.isSuccessful) {
+        if (response.code == 404) {
+          throw HttpStatusException(404, notFoundMessage)
+        }
+        throw HttpStatusException(
+          response.code,
+          "$errorPrefix failed (HTTP ${response.code}): ${response.message}",
+        )
+      }
+      body
+    }
+  }
+
+  private suspend fun <T> executeWithRetry(
+    request: Request,
+    maxAttempts: Int = 3,
+    block: suspend (Response) -> T,
+  ): T {
+    var lastException: Exception? = null
+    for (attempt in 1..maxAttempts) {
+      var retryDelayMs = 400L * attempt
+      try {
+        okHttpClient.newCall(request).execute().use { response ->
+          if (response.code in TRANSIENT_HTTP_CODES && attempt < maxAttempts) {
+            val retryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
+            if (retryAfterSec != null && retryAfterSec in 1L..3L) {
+              retryDelayMs = retryAfterSec * 1000L
+            }
+            lastException =
+              HttpStatusException(response.code, "Transient HTTP ${response.code}: ${response.message}")
+          } else {
+            return block(response)
+          }
+        }
+      } catch (e: IOException) {
+        if (e is HttpStatusException && e.code !in TRANSIENT_HTTP_CODES) {
+          throw e
+        }
+        lastException = e
+        if (attempt >= maxAttempts) throw e
+      }
+      delay(retryDelayMs)
+    }
+    throw lastException ?: IOException("Network request failed after $maxAttempts attempts")
+  }
+
+  private fun apiRequestBuilder(
+    url: String,
+    token: String,
+    forceNetwork: Boolean,
+  ): Request.Builder =
+    Request.Builder()
+      .url(url)
+      .header("Accept", "application/vnd.github+json")
+      .header("X-GitHub-Api-Version", "2022-11-28")
+      .header("User-Agent", "OTA-Forge-Android/1.0")
+      .apply {
+        if (forceNetwork) {
+          cacheControl(CacheControl.FORCE_NETWORK)
+          header("Cache-Control", "no-cache, no-store, max-age=0")
+        }
+        if (token.isNotBlank()) {
+          header("Authorization", "Bearer ${token.trim()}")
+        }
+      }
+
+  private fun buildContentsUrl(
+    config: GitHubConfig,
+    path: String,
+    ref: String,
+  ): String {
+    val owner = encodeSegment(config.owner.trim())
+    val repo = encodeSegment(config.repo.trim())
+    val encodedPath = encodePathSegments(path)
+    val encodedRef = encodeSegment(ref.trim())
+    return "$apiBaseUrl/repos/$owner/$repo/contents/$encodedPath?ref=$encodedRef"
+  }
+
+  internal fun buildRawFileUrl(config: GitHubConfig, path: String): String {
+    val owner = encodeSegment(config.owner.trim())
+    val repo = encodeSegment(config.repo.trim())
+    val branch = encodePathSegments(config.branch.trim().ifEmpty { "main" })
+    val cleanPath = encodePathSegments(path.trimStart('/'))
+    return "$rawBaseUrl/$owner/$repo/$branch/$cleanPath"
+  }
+
+  private class HttpStatusException(val code: Int, message: String) : IOException(message)
+
+  companion object {
+    const val DEFAULT_API_BASE_URL = "https://api.github.com"
+    const val DEFAULT_RAW_BASE_URL = "https://raw.githubusercontent.com"
+    private val TRANSIENT_HTTP_CODES = setOf(429, 500, 502, 503, 504)
+
+    internal fun encodeSegment(segment: String): String =
+      URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
+
+    internal fun encodePathSegments(path: String): String =
+      path.split('/').filter { it.isNotEmpty() }.joinToString("/") { encodeSegment(it) }
+
+    fun normalizeUtf8JsonWithTrailingNewline(rawJson: String): String =
+      rawJson.trimStart('\uFEFF').trimEnd() + "\n"
+
+    fun ensureSkipCiCommitMessage(message: String, path: String): String {
+      val clean = message.trim().ifEmpty { "Update $path" }
+      return if (
+        clean.contains("[skip ci]", ignoreCase = true) ||
+          clean.contains("[ci skip]", ignoreCase = true)
+      ) {
+        clean
+      } else {
+        "$clean [skip ci]"
+      }
+    }
+  }
 }

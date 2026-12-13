@@ -3,6 +3,9 @@ package com.example.ui.developer_portal
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.AdminUiState
@@ -39,6 +43,7 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperAuditHistoryContent(
   admin: AdminUiState,
@@ -52,13 +57,17 @@ fun DeveloperAuditHistoryContent(
     OutlinedButton(
       onClick = { onFetchCommits(activeManifestPath) },
       enabled = !admin.isFetchingCommits,
+      shape = RoundedCornerShape(10.dp),
       modifier = Modifier.fillMaxWidth().height(48.dp).testTag("fetch_commit_history_button"),
     ) {
-      Icon(Icons.Filled.History, contentDescription = null)
+      Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(18.dp))
       Spacer(modifier = Modifier.width(6.dp))
       Text(
-        if (activeManifestPath != null) "Fetch Commits for $activeManifestPath"
-        else "Fetch Recent Repository Commits"
+        text =
+          if (activeManifestPath != null) "Fetch Commits for $activeManifestPath"
+          else "Fetch Recent Repository Commits",
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
 
@@ -108,15 +117,16 @@ fun DeveloperAuditHistoryContent(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                FlowRow(
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                   StatusBadge(commit.shortSha, MaterialTheme.colorScheme.primary)
                   Text(
                     text = commit.authorName,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.align(Alignment.CenterVertically),
                   )
                 }
                 Text(
@@ -135,11 +145,13 @@ fun DeveloperAuditHistoryContent(
                 OutlinedButton(
                   onClick = { onInspectCommit(activeManifestPath, commit.sha) },
                   enabled = !admin.isFetchingCommits,
-                  modifier = Modifier.height(44.dp).testTag("inspect_commit_${commit.shortSha}"),
+                  shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 10.dp),
+                  modifier = Modifier.height(48.dp).testTag("inspect_commit_${commit.shortSha}"),
                 ) {
                   Icon(Icons.Filled.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(4.dp))
-                  Text("Inspect")
+                  Text("Inspect", maxLines = 1)
                 }
               }
             }
@@ -164,6 +176,7 @@ fun DeveloperAuditHistoryContent(
             Text(
               text = "Snapshot @ ${admin.inspectedCommitSha.take(7)} (${admin.inspectedCommitPath})",
               style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              modifier = Modifier.weight(1f),
             )
             IconButton(
               onClick = onClearInspectedSnapshot,
@@ -178,11 +191,12 @@ fun DeveloperAuditHistoryContent(
           )
           Button(
             onClick = onStageRevertFromSnapshot,
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("stage_revert_commit_button"),
           ) {
-            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
+            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Stage Revert to ${admin.inspectedCommitSha.take(7)}")
+            Text("Stage Revert to ${admin.inspectedCommitSha.take(7)}", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }

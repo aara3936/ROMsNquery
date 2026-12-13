@@ -1,11 +1,20 @@
 package com.example.ui.user_portal
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,10 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
@@ -55,13 +63,20 @@ import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TraceStepRow
+import com.example.ui.theme.ForgeMotionTokens
+import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
+import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeSnappySpring
+import com.example.ui.theme.forgeSpatialSpring
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SystemUpdateHeroCard(
   uiState: OtaForgeUiState,
@@ -70,8 +85,12 @@ internal fun SystemUpdateHeroCard(
   isSettingsOpen: Boolean,
 ) {
   val updater = uiState.updater
+  val reducedMotion = LocalPrefersReducedMotion.current
   val deviceInfo =
-    uiState.admin.devices.firstOrNull { it.codename.equals(updater.device, ignoreCase = true) }
+    uiState.admin.devices.firstOrNull {
+      it.codename.equals(updater.device.trim(), ignoreCase = true) ||
+        it.aliases.any { alias -> alias.equals(updater.device.trim(), ignoreCase = true) }
+    }
 
   val (heroTitle, heroBadge, heroAccent) =
     when (val res = updater.resolution) {
@@ -94,24 +113,32 @@ internal fun SystemUpdateHeroCard(
       null -> Triple("Ready to Check for Updates", "SYSTEM UPDATE", MaterialTheme.colorScheme.primary)
     }
 
+  val animatedAccent by
+    animateColorAsState(
+      targetValue = heroAccent,
+      animationSpec = forgeSnappySpring(reducedMotion),
+      label = "hero_accent_color",
+    )
+  val checkInteraction = remember { MutableInteractionSource() }
+
   LiquidGlassSurface(
-    shape = RoundedCornerShape(24.dp),
-    cornerRadius = 24.dp,
-    glowColor = heroAccent,
+    shape = RoundedCornerShape(18.dp),
+    cornerRadius = 18.dp,
+    glowColor = animatedAccent,
     accentHighlighted = true,
-    contentPadding = 20.dp,
+    contentPadding = 18.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-      Row(
+      FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        StatusBadge(text = heroBadge, color = heroAccent)
+        StatusBadge(text = heroBadge, color = animatedAccent)
         StatusBadge(
           text = if (uiState.gitHubConfig.isValidRepoConfig()) "OTA Cloud" else "Feed Ready",
-          color = heroAccent,
+          color = animatedAccent,
         )
       }
 
@@ -120,7 +147,7 @@ internal fun SystemUpdateHeroCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         GlowingRippleOrb(
-          glowColor = heroAccent,
+          glowColor = animatedAccent,
           isActivePulse =
             updater.isChecking ||
               updater.resolution is UpdateResolution.UpdateAvailable ||
@@ -129,22 +156,36 @@ internal fun SystemUpdateHeroCard(
           Icon(
             imageVector = Icons.Filled.SystemUpdate,
             contentDescription = null,
-            tint = heroAccent,
+            tint = animatedAccent,
             modifier = Modifier.size(28.dp),
           )
         }
-        Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = heroTitle,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-          )
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text =
-              "${deviceInfo?.displayName ?: updater.device.ifBlank { "Device" }} • ${updater.region.uppercase()} • Build ${updater.currentIncremental}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        AnimatedContent(
+          targetState = heroTitle,
+          transitionSpec = {
+            fadeIn(forgeSnappySpring(reducedMotion)) togetherWith
+              fadeOut(forgeSnappySpring(reducedMotion))
+          },
+          modifier = Modifier.weight(1f),
+          label = "hero_title_transition",
+        ) { titleText ->
+          Column {
+            Text(
+              text = titleText,
+              style =
+                MaterialTheme.typography.titleLarge.copy(
+                  fontWeight = FontWeight.Bold,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+              text =
+                "${deviceInfo?.displayName ?: updater.device.ifBlank { "Device" }} • ${updater.region.uppercase()} • Build ${updater.currentIncremental}",
+              style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
 
@@ -155,7 +196,15 @@ internal fun SystemUpdateHeroCard(
         Button(
           onClick = onCheckUpdates,
           enabled = !updater.isChecking,
-          modifier = Modifier.weight(1f).height(50.dp).testTag("updater_check_button"),
+          shape = RoundedCornerShape(10.dp),
+          interactionSource = checkInteraction,
+          contentPadding = PaddingValues(horizontal = 12.dp),
+          modifier =
+            Modifier
+              .weight(1f)
+              .height(50.dp)
+              .forgePressScale(checkInteraction, enabled = !updater.isChecking)
+              .testTag("updater_check_button"),
         ) {
           if (updater.isChecking) {
             CircularProgressIndicator(
@@ -164,21 +213,23 @@ internal fun SystemUpdateHeroCard(
               color = MaterialTheme.colorScheme.onPrimary,
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Checking...")
+            Text("Checking...", maxLines = 1)
           } else {
             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Check for Update")
+            Text("Check for Update", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
 
         OutlinedButton(
           onClick = onToggleSettings,
+          shape = RoundedCornerShape(10.dp),
+          contentPadding = PaddingValues(horizontal = 12.dp),
           modifier = Modifier.height(50.dp).testTag("toggle_user_settings_button"),
         ) {
           Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text(if (isSettingsOpen) "Done" else "Device")
+          Text(if (isSettingsOpen) "Done" else "Device", maxLines = 1)
           Icon(
             imageVector = if (isSettingsOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
             contentDescription = null,
@@ -190,6 +241,7 @@ internal fun SystemUpdateHeroCard(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UserResolutionCard(resolution: UpdateResolution) {
   when (resolution) {
@@ -201,20 +253,18 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           else "Release Notes & Compatibility",
         subtitle = resolution.matchReason,
         accentColor = if (rel.mandatoryUpdate) StatusCoral else StatusEmerald,
-        trailing = {
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (rel.mandatoryUpdate) StatusBadge("MANDATORY", StatusCoral)
-            ChannelBadge(rel.channel)
-          }
+        badges = {
+          if (rel.mandatoryUpdate) StatusBadge("MANDATORY", StatusCoral)
+          ChannelBadge(rel.channel)
         },
       ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          KeyValueChip("Android", rel.androidVersion.ifBlank { "15" }, Modifier.weight(1f))
-          KeyValueChip("Min Battery", "${rel.batteryMinPercent}%", Modifier.weight(1f))
-          KeyValueChip("Network", rel.networkPolicy.label, Modifier.weight(1.1f))
+          KeyValueChip("Android", rel.androidVersion.ifBlank { "15" }, Modifier.weight(0.8f))
+          KeyValueChip("Min Battery", "${rel.batteryMinPercent}%", Modifier.weight(0.95f))
+          KeyValueChip("Network", rel.networkPolicy.label, Modifier.weight(1.25f))
         }
         if (resolution.oemDiagnostics.isNotEmpty()) {
           Spacer(modifier = Modifier.height(10.dp))
@@ -264,7 +314,11 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
       ) {
         Text(
           text = String.format("%02dh : %02dm : %02ds until rollout opens", hours, mins, secs),
-          style = MaterialTheme.typography.titleMedium.copy(fontFamily = MonoFontFamily),
+          style =
+            MaterialTheme.typography.titleMedium.copy(
+              fontFamily = MonoFontFamily,
+              fontFeatureSettings = TABULAR_NUMBERS,
+            ),
           color = StatusAmber,
         )
         if (resolution.publishAtIso.isNotBlank()) {
@@ -283,7 +337,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         title = "Staged Rollout Active",
         subtitle = resolution.reasonSummary,
         accentColor = StatusAmber,
-        trailing = { StatusBadge("Bucket ${resolution.clientBucket}", StatusAmber) },
+        badges = { StatusBadge("Bucket ${resolution.clientBucket}", StatusAmber) },
       ) {
         Text(
           text =
@@ -297,7 +351,11 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
             Text(
               text =
                 "${held.fromIncremental} -> ${held.toIncremental} • Slab ${held.rolloutSlab.formattedWindow()}",
-              style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+              style =
+                MaterialTheme.typography.bodySmall.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               color = MaterialTheme.colorScheme.onSurface,
             )
           }
@@ -324,7 +382,11 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
               text =
                 "${halted.fromIncremental} -> ${halted.toIncremental}" +
                   if (halted.haltReason.isNotBlank()) " • ${halted.haltReason}" else "",
-              style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+              style =
+                MaterialTheme.typography.bodySmall.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               color = StatusCoral,
             )
           }
@@ -385,6 +447,7 @@ private fun OemChecksBox(checks: List<String>) {
 @Composable
 private fun ExpandableEvaluationTrace(trace: List<TraceStep>) {
   if (trace.isEmpty()) return
+  val reducedMotion = LocalPrefersReducedMotion.current
   var expanded by remember { mutableStateOf(false) }
   Spacer(modifier = Modifier.height(6.dp))
   TextButton(
@@ -397,7 +460,15 @@ private fun ExpandableEvaluationTrace(trace: List<TraceStep>) {
       contentDescription = null,
     )
   }
-  AnimatedVisibility(visible = expanded) {
+  AnimatedVisibility(
+    visible = expanded,
+    enter =
+      fadeIn(forgeSnappySpring(reducedMotion)) +
+        expandVertically(forgeSpatialSpring(reducedMotion)),
+    exit =
+      fadeOut(forgeSnappySpring(reducedMotion)) +
+        shrinkVertically(forgeSpatialSpring(reducedMotion)),
+  ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       trace.forEach { step -> TraceStepRow(step) }
     }

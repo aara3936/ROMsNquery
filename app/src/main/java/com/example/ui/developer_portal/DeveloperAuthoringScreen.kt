@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,42 +26,65 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Publish
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BuildType
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
+import com.example.data.model.ScheduleMode
 import com.example.domain.DeviceRegionPathMatrix
+import com.example.domain.OtaResolver
+import com.example.domain.UpdateResolution
 import com.example.ui.DeltaChainValidation
+import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeUiState
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.WorkflowStepBanner
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
+import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.forgePressScale
 import com.example.util.Formatters
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -69,19 +93,33 @@ fun DeveloperAuthoringScreen(
   uiState: OtaForgeUiState,
   pathMatrices: List<DeviceRegionPathMatrix>,
   chainValidations: List<DeltaChainValidation>,
+  onSelectBuilderDevice: (String) -> Unit = {},
   onUpdateBuilder: ((ReleaseBuilderState) -> ReleaseBuilderState) -> Unit,
   onToggleBuilderRegion: (String) -> Unit,
   onCloneRelease: (OtaRelease) -> Unit,
   onProbeRemoteDigest: () -> Unit,
+  onCancelRemoteDigestProbe: () -> Unit = {},
   onProbeLocalFileDigest: (Uri) -> Unit,
+  onLoadGitHubReleases: () -> Unit = {},
+  onSelectReleaseTag: (String) -> Unit = {},
+  onCreateGitHubRelease: (String, String, String) -> Unit = { _, _, _ -> },
+  onUploadReleaseAsset: (Uri, String) -> Unit = { _, _ -> },
+  livePreviewResolution: UpdateResolution? = null,
+  currentUtcIso: (Long) -> String = { "" },
+  onSaveLocalDraft: () -> Unit = {},
   onContinueToRollout: () -> Unit,
   onStageAndOpenRollout: () -> Unit,
+  onNavigateSection: (DeveloperSection) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val admin = uiState.admin
+  val config = uiState.gitHubConfig
   val b = admin.builder
   val stagedReleases = admin.stagedManifests.values.flatMap { it.releases }
   val hasBrokenGraphs = pathMatrices.any { it.hasBrokenChains }
+  val isConnected =
+    admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
+  val stageInteraction = remember { MutableInteractionSource() }
 
   val pickLocalRomLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -90,12 +128,31 @@ fun DeveloperAuthoringScreen(
       }
     }
 
+  val pickReleaseAssetLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null && admin.selectedReleaseTag.isNotBlank()) {
+        onUploadReleaseAsset(uri, admin.selectedReleaseTag)
+      }
+    }
+
   LazyColumn(
     modifier = modifier.fillMaxSize(),
-    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
+    item {
+      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        WorkflowStepBanner(
+          currentSection = DeveloperSection.AUTHORING,
+          isConnected = isConnected,
+          hasDevicesAndRegions = admin.devices.isNotEmpty() && admin.regions.isNotEmpty(),
+          hasStagedManifests = admin.stagedManifests.isNotEmpty(),
+          onSelectSection = onNavigateSection,
+        )
+      }
+    }
+
     if (stagedReleases.isNotEmpty()) {
       item {
         Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
@@ -107,12 +164,12 @@ fun DeveloperAuthoringScreen(
       }
     }
 
-    // Step 1: ROM Metadata
+    // 1. ROM Metadata, Upgrade Gates & Release Schedule
     item {
       Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "1. ROM Metadata",
-          subtitle = "Target device, regions, package type, and build numbers",
+          title = "1. Device, Regions, Versions & Schedule",
+          subtitle = "Target device, regions, build numbers, minimum incremental gate, and publish timing",
           trailing = { StatusBadge(b.packageType.badgeLabel, MaterialTheme.colorScheme.primary) },
         ) {
           Text("Device", style = MaterialTheme.typography.labelLarge)
@@ -125,7 +182,7 @@ fun DeveloperAuthoringScreen(
               admin.devices.forEach { dev ->
                 FilterChip(
                   selected = b.device.equals(dev.codename, ignoreCase = true),
-                  onClick = { onUpdateBuilder { it.copy(device = dev.codename) } },
+                  onClick = { onSelectBuilderDevice(dev.codename) },
                   label = { Text("${dev.displayName} (${dev.codename})") },
                 )
               }
@@ -135,14 +192,15 @@ fun DeveloperAuthoringScreen(
           OutlinedTextField(
             value = b.device,
             onValueChange = { v -> onUpdateBuilder { it.copy(device = v) } },
-            label = { Text("Device Codename (e.g. your device model)") },
+            label = { Text("Device Codename or Alias") },
             singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
             modifier = Modifier.fillMaxWidth().testTag("builder_device_input"),
           )
 
-          Spacer(modifier = Modifier.height(8.dp))
+          Spacer(modifier = Modifier.height(10.dp))
           Text(
-            text = "Regions (${b.selectedRegions.size} selected)",
+            text = "Target Regions (${b.selectedRegions.size} selected)",
             style = MaterialTheme.typography.labelLarge,
           )
           Spacer(modifier = Modifier.height(6.dp))
@@ -160,9 +218,9 @@ fun DeveloperAuthoringScreen(
           }
 
           Spacer(modifier = Modifier.height(10.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             PackageType.entries.forEach { type ->
               FilterChip(
@@ -198,15 +256,25 @@ fun DeveloperAuthoringScreen(
             OutlinedTextField(
               value = b.fromIncremental,
               onValueChange = { v -> onUpdateBuilder { it.copy(fromIncremental = v) } },
-              label = { Text("from_incremental (* = full)") },
+              label = { Text("From Build (* = Full ROM)") },
               singleLine = true,
+              textStyle =
+                MaterialTheme.typography.bodyMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               modifier = Modifier.weight(1f).testTag("builder_from_input"),
             )
             OutlinedTextField(
               value = b.toIncremental,
               onValueChange = { v -> onUpdateBuilder { it.copy(toIncremental = v) } },
-              label = { Text("to_incremental") },
+              label = { Text("Target Build Number") },
               singleLine = true,
+              textStyle =
+                MaterialTheme.typography.bodyMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               modifier = Modifier.weight(1f).testTag("builder_to_input"),
             )
           }
@@ -219,14 +287,19 @@ fun DeveloperAuthoringScreen(
             OutlinedTextField(
               value = b.buildId,
               onValueChange = { v -> onUpdateBuilder { it.copy(buildId = v) } },
-              label = { Text("Build ID") },
+              label = { Text("System Build ID") },
               singleLine = true,
+              textStyle =
+                MaterialTheme.typography.bodyMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
               value = b.romVersion,
               onValueChange = { v -> onUpdateBuilder { it.copy(romVersion = v) } },
-              label = { Text("ROM Version") },
+              label = { Text("ROM Version Name") },
               singleLine = true,
               modifier = Modifier.weight(1f),
             )
@@ -240,8 +313,13 @@ fun DeveloperAuthoringScreen(
             OutlinedTextField(
               value = b.androidVersion,
               onValueChange = { v -> onUpdateBuilder { it.copy(androidVersion = v) } },
-              label = { Text("Android Version") },
+              label = { Text("Android OS") },
               singleLine = true,
+              textStyle =
+                MaterialTheme.typography.bodyMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               modifier = Modifier.weight(0.8f),
             )
             OutlinedTextField(
@@ -249,25 +327,160 @@ fun DeveloperAuthoringScreen(
               onValueChange = { v -> onUpdateBuilder { it.copy(securityPatch = v) } },
               label = { Text("Security Patch") },
               singleLine = true,
+              textStyle =
+                MaterialTheme.typography.bodyMedium.copy(
+                  fontFamily = MonoFontFamily,
+                  fontFeatureSettings = TABULAR_NUMBERS,
+                ),
               modifier = Modifier.weight(1.2f),
             )
+          }
+
+          val publishMillis = if (b.publishAt.isNotBlank()) OtaResolver.parseIsoMillis(b.publishAt) else null
+          val publishFormatError = b.publishAt.isNotBlank() && publishMillis == null
+          val expiresMillis = if (b.expiresAt.isNotBlank()) OtaResolver.parseIsoMillis(b.expiresAt) else null
+          val expiresFormatError = b.expiresAt.isNotBlank() && expiresMillis == null
+          val expiresBeforePublish =
+            publishMillis != null && expiresMillis != null && expiresMillis <= publishMillis
+          val hasRuleErrors = publishFormatError || expiresFormatError || expiresBeforePublish
+
+          Spacer(modifier = Modifier.height(10.dp))
+          CollapsibleSection(
+            title = "Build Rules & Scheduled Publish Window",
+            subtitle =
+              if (b.scheduleMode == ScheduleMode.SCHEDULED)
+                "Scheduled release • Min build: ${b.minRequiredIncremental.ifBlank { "None" }}"
+              else "Minimum required build, expiry window & require-Full-ROM switch",
+            badgeText =
+              if (hasRuleErrors) "CHECK TIME"
+              else if (b.scheduleMode == ScheduleMode.SCHEDULED) "SCHEDULED"
+              else null,
+            badgeColor = if (hasRuleErrors) StatusCoral else StatusAmber,
+            initiallyExpanded = b.scheduleMode == ScheduleMode.SCHEDULED || hasRuleErrors,
+            testTag = "author_rules_schedule_toggle",
+          ) {
+            Text("Release Schedule", style = MaterialTheme.typography.labelLarge)
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              ScheduleMode.entries.forEach { mode ->
+                FilterChip(
+                  selected = b.scheduleMode == mode,
+                  onClick = {
+                    onUpdateBuilder {
+                      it.copy(
+                        scheduleMode = mode,
+                        publishAt =
+                          if (mode == ScheduleMode.SCHEDULED && it.publishAt.isBlank())
+                            currentUtcIso(1L)
+                          else it.publishAt,
+                      )
+                    }
+                  },
+                  label = { Text(mode.label) },
+                )
+              }
+            }
+            if (b.scheduleMode == ScheduleMode.SCHEDULED) {
+              Spacer(modifier = Modifier.height(8.dp))
+              OutlinedTextField(
+                value = b.publishAt,
+                onValueChange = { v -> onUpdateBuilder { it.copy(publishAt = v) } },
+                label = { Text("Scheduled Publish Time (UTC ISO-8601)") },
+                isError = publishFormatError,
+                supportingText =
+                  if (publishFormatError) {
+                    { Text("Expected UTC ISO-8601, e.g. 2026-12-30T23:59:59Z", color = StatusCoral) }
+                  } else null,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+                modifier = Modifier.fillMaxWidth().testTag("builder_publish_at_input"),
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                  shape = RoundedCornerShape(10.dp),
+                  onClick = { onUpdateBuilder { it.copy(publishAt = currentUtcIso(0L)) } },
+                ) { Text("Now") }
+                OutlinedButton(
+                  shape = RoundedCornerShape(10.dp),
+                  onClick = { onUpdateBuilder { it.copy(publishAt = currentUtcIso(1L)) } },
+                ) {
+                  Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("+1h")
+                }
+                OutlinedButton(
+                  shape = RoundedCornerShape(10.dp),
+                  onClick = { onUpdateBuilder { it.copy(publishAt = currentUtcIso(24L)) } },
+                ) { Text("+24h") }
+              }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+              value = b.minRequiredIncremental,
+              onValueChange = { v -> onUpdateBuilder { it.copy(minRequiredIncremental = v) } },
+              label = { Text("Minimum Required Build (Optional)") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("builder_min_required_input"),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+              value = b.expiresAt,
+              onValueChange = { v -> onUpdateBuilder { it.copy(expiresAt = v) } },
+              label = { Text("Expiry Time (Optional, UTC ISO-8601)") },
+              isError = expiresFormatError || expiresBeforePublish,
+              supportingText =
+                when {
+                  expiresFormatError -> {
+                    { Text("Expected UTC ISO-8601, e.g. 2026-12-30T23:59:59Z", color = StatusCoral) }
+                  }
+                  expiresBeforePublish -> {
+                    { Text("Expiry must be strictly after scheduled publish time", color = StatusCoral) }
+                  }
+                  else -> null
+                },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("builder_expires_at_input"),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Require Full ROM (Block Delta Updates)",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+              )
+              Switch(
+                checked = b.forceFullRom,
+                onCheckedChange = { checked -> onUpdateBuilder { it.copy(forceFullRom = checked) } },
+                modifier = Modifier.testTag("builder_force_full_switch"),
+              )
+            }
           }
         }
       }
     }
 
-    // Step 2: URL, Byte Size & SHA-256 Checksum
+    // 2. URL, Byte Size & SHA-256 Checksum
     item {
       Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "2. Package URL, Size & SHA-256",
-          subtitle = "Paste download URL or pick a local ZIP to auto-compute exact byte size & digest",
+          title = "2. Download Link, Size & SHA-256",
+          subtitle = "Paste ZIP URL or pick a local ROM file to auto-fill exact byte size & SHA-256",
         ) {
           OutlinedTextField(
             value = b.url,
             onValueChange = { v -> onUpdateBuilder { it.copy(url = v) } },
-            label = { Text("Primary Download URL (https://...)") },
+            label = { Text("Direct ZIP Download Link (https://...)") },
             singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
             modifier = Modifier.fillMaxWidth().testTag("builder_url_input"),
           )
           Spacer(modifier = Modifier.height(8.dp))
@@ -278,24 +491,52 @@ fun DeveloperAuthoringScreen(
             OutlinedButton(
               onClick = onProbeRemoteDigest,
               enabled = !b.isProbingDigest,
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp),
               modifier = Modifier.weight(1f).height(48.dp).testTag("auto_digest_url_button"),
             ) {
               if (b.isProbingDigest) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
               } else {
-                Icon(Icons.Filled.Calculate, contentDescription = null)
+                Icon(Icons.Filled.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
               }
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Calc URL Digest")
+              Text("Hash from URL", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
               onClick = { pickLocalRomLauncher.launch(arrayOf("*/*")) },
               enabled = !b.isProbingDigest,
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp),
               modifier = Modifier.weight(1f).height(48.dp).testTag("auto_digest_local_button"),
             ) {
-              Icon(Icons.Filled.FolderOpen, contentDescription = null)
+              Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Calc Local File")
+              Text("Hash Local ZIP", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+          }
+          if (b.isProbingDigest) {
+            Spacer(modifier = Modifier.height(8.dp))
+            val total = b.digestTotalBytes
+            if (total != null && total > 0L) {
+              LinearProgressIndicator(
+                progress = { (b.digestDownloadedBytes.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+              )
+            } else {
+              LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+              onClick = onCancelRemoteDigestProbe,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth().height(44.dp).testTag("cancel_digest_probe_button"),
+            ) {
+              Icon(Icons.Filled.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Cancel Probe")
             }
           }
           if (!b.digestStatusMessage.isNullOrBlank()) {
@@ -320,6 +561,11 @@ fun DeveloperAuthoringScreen(
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
+            textStyle =
+              MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = MonoFontFamily,
+                fontFeatureSettings = TABULAR_NUMBERS,
+              ),
             modifier = Modifier.fillMaxWidth().testTag("builder_size_input"),
           )
           Spacer(modifier = Modifier.height(8.dp))
@@ -328,6 +574,11 @@ fun DeveloperAuthoringScreen(
             onValueChange = { v -> onUpdateBuilder { it.copy(sha256 = v) } },
             label = { Text("SHA-256 Digest (64 hex chars)") },
             singleLine = true,
+            textStyle =
+              MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = MonoFontFamily,
+                fontFeatureSettings = TABULAR_NUMBERS,
+              ),
             modifier = Modifier.fillMaxWidth().testTag("builder_sha_input"),
           )
 
@@ -355,6 +606,7 @@ fun DeveloperAuthoringScreen(
                 onValueChange = { v -> onUpdateBuilder { it.copy(md5 = v) } },
                 label = { Text("MD5 (optional)") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
                 modifier = Modifier.weight(1f),
               )
               OutlinedTextField(
@@ -362,7 +614,156 @@ fun DeveloperAuthoringScreen(
                 onValueChange = { v -> onUpdateBuilder { it.copy(gpgSignature = v) } },
                 label = { Text("GPG / Signature ID") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
                 modifier = Modifier.weight(1f),
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          var showCreateReleaseForm by remember { mutableStateOf(false) }
+          var newTagInput by remember { mutableStateOf("") }
+          var newTitleInput by remember { mutableStateOf("") }
+          var newNotesInput by remember { mutableStateOf("") }
+
+          CollapsibleSection(
+            title = "GitHub Releases Asset Manager",
+            subtitle = "Create release tags and upload ROM ZIP + .sha256 sidecar directly",
+            badgeText =
+              if (admin.selectedReleaseTag.isNotBlank()) admin.selectedReleaseTag
+              else if (admin.gitHubReleases.isNotEmpty()) "${admin.gitHubReleases.size} Tags"
+              else null,
+            initiallyExpanded = false,
+            testTag = "author_releases_manager_toggle",
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              OutlinedButton(
+                onClick = onLoadGitHubReleases,
+                enabled = !admin.isLoadingReleases && !admin.isUploadingAsset,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("refresh_github_releases_button"),
+              ) {
+                if (admin.isLoadingReleases) {
+                  CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                  Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Refresh Releases", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+              OutlinedButton(
+                onClick = { showCreateReleaseForm = !showCreateReleaseForm },
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("toggle_new_release_tag_button"),
+              ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("New Release Tag", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              }
+            }
+
+            if (showCreateReleaseForm) {
+              Spacer(modifier = Modifier.height(8.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                OutlinedTextField(
+                  value = newTagInput,
+                  onValueChange = { newTagInput = it },
+                  label = { Text("Tag (e.g. v3.2-${b.device.ifBlank { "rom" }})") },
+                  singleLine = true,
+                  textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
+                  modifier = Modifier.weight(1f).testTag("new_release_tag_input"),
+                )
+                OutlinedTextField(
+                  value = newTitleInput,
+                  onValueChange = { newTitleInput = it },
+                  label = { Text("Release Title") },
+                  singleLine = true,
+                  modifier = Modifier.weight(1f).testTag("new_release_title_input"),
+                )
+              }
+              Spacer(modifier = Modifier.height(6.dp))
+              OutlinedTextField(
+                value = newNotesInput,
+                onValueChange = { newNotesInput = it },
+                label = { Text("Release Notes (optional)") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Button(
+                onClick = {
+                  onCreateGitHubRelease(newTagInput, newTitleInput, newNotesInput)
+                  newTagInput = ""
+                  newTitleInput = ""
+                  newNotesInput = ""
+                  showCreateReleaseForm = false
+                },
+                enabled = newTagInput.isNotBlank() && !admin.isLoadingReleases,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_release_tag_button"),
+              ) {
+                Text("Create Release Tag on GitHub")
+              }
+            }
+
+            if (admin.gitHubReleases.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(8.dp))
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                admin.gitHubReleases.take(12).forEach { rel ->
+                  FilterChip(
+                    selected = rel.tagName == admin.selectedReleaseTag,
+                    onClick = { onSelectReleaseTag(rel.tagName) },
+                    label = { Text("${rel.tagName} (${rel.assets.size})") },
+                  )
+                }
+              }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = { pickReleaseAssetLauncher.launch(arrayOf("*/*")) },
+              enabled = !admin.isUploadingAsset && admin.selectedReleaseTag.isNotBlank(),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("upload_release_zip_button"),
+            ) {
+              if (admin.isUploadingAsset) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(18.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Uploading ROM & .sha256...")
+              } else {
+                Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text =
+                    if (admin.selectedReleaseTag.isNotBlank())
+                      "Upload ZIP + .sha256 to ${admin.selectedReleaseTag}"
+                    else "Select or Create Release Tag First",
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+            if (!admin.assetUploadStatus.isNullOrBlank()) {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = admin.assetUploadStatus,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
               )
             }
           }
@@ -370,17 +771,17 @@ fun DeveloperAuthoringScreen(
       }
     }
 
-    // Step 3: Changelog & Optional OEM Targeting
+    // 3. Changelog, Compatibility & Staging Drafts
     item {
       Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "3. Changelog & Compatibility",
-          subtitle = "Release notes shown in the User Portal and optional hardware/OS gates",
+          title = "3. Release Notes, Compatibility & Drafts",
+          subtitle = "Changelog, OEM targeting gates, live preview & staging to drafts (never publishes live immediately)",
         ) {
           OutlinedTextField(
             value = b.changelog,
             onValueChange = { v -> onUpdateBuilder { it.copy(changelog = v) } },
-            label = { Text("Summary Headline / General Notes") },
+            label = { Text("Summary Headline / What's New") },
             minLines = 2,
             modifier = Modifier.fillMaxWidth(),
           )
@@ -453,23 +854,39 @@ fun DeveloperAuthoringScreen(
             onUpdateBuilder = onUpdateBuilder,
           )
 
+          if (livePreviewResolution != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            BuilderLiveEligibilityBanner(resolution = livePreviewResolution)
+          }
+
           Spacer(modifier = Modifier.height(14.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             OutlinedButton(
-              onClick = onContinueToRollout,
-              modifier = Modifier.weight(1f).height(48.dp).testTag("continue_to_rollout_button"),
+              onClick = onSaveLocalDraft,
+              enabled = !admin.isSyncingGitHub,
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("save_local_draft_button"),
             ) {
-              Text("Rollout Options")
+              Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+              Text("Save Local Draft", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
               onClick = onStageAndOpenRollout,
               enabled = !admin.isSyncingGitHub,
-              modifier = Modifier.weight(1.25f).height(48.dp).testTag("stage_release_button"),
+              shape = RoundedCornerShape(10.dp),
+              interactionSource = stageInteraction,
+              contentPadding = PaddingValues(horizontal = 10.dp),
+              modifier =
+                Modifier
+                  .weight(1.15f)
+                  .height(48.dp)
+                  .forgePressScale(stageInteraction, enabled = !admin.isSyncingGitHub)
+                  .testTag("stage_release_button"),
             ) {
               if (admin.isSyncingGitHub) {
                 CircularProgressIndicator(
@@ -478,13 +895,23 @@ fun DeveloperAuthoringScreen(
                   color = MaterialTheme.colorScheme.onPrimary,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Staging...")
+                Text("Staging...", maxLines = 1)
               } else {
-                Icon(Icons.Filled.Publish, contentDescription = null)
+                Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Stage (${b.selectedRegions.size})")
+                Text("Stage & Rollout (${b.selectedRegions.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
             }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          OutlinedButton(
+            onClick = onContinueToRollout,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("continue_to_rollout_button"),
+          ) {
+            Text("Go to Rollout & Publish Tab", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
           }
         }
       }
@@ -500,8 +927,8 @@ fun DeveloperAuthoringScreen(
     item {
       Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "Delta Chain Validator",
-          subtitle = "Verifies base incremental builds & Full ROM (*) fallback paths",
+          title = "Upgrade Path & Delta Chain Check",
+          subtitle = "Checks incremental build paths & Full ROM (*) fallback coverage",
           trailing = { Icon(Icons.Filled.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
           accentColor = if (hasBrokenGraphs) StatusCoral else MaterialTheme.colorScheme.outline,
         ) {
@@ -545,6 +972,53 @@ fun DeveloperAuthoringScreen(
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun BuilderLiveEligibilityBanner(resolution: UpdateResolution) {
+  val (label, detail, color) =
+    when (resolution) {
+      is UpdateResolution.UpdateAvailable ->
+        Triple(
+          "ELIGIBLE PREVIEW",
+          "Sim device resolves ${resolution.primaryRelease.packageType.badgeLabel} -> ${resolution.primaryRelease.toIncremental} (${resolution.matchReason})",
+          StatusEmerald,
+        )
+      is UpdateResolution.ScheduledComingSoon ->
+        Triple("SCHEDULED PREVIEW", resolution.reasonSummary, StatusAmber)
+      is UpdateResolution.StagedNotInSlab ->
+        Triple("HELD IN SLAB", resolution.reasonSummary, StatusAmber)
+      is UpdateResolution.BuildHalted ->
+        Triple(resolution.statusLabel, resolution.reasonSummary, StatusCoral)
+      is UpdateResolution.UpToDate ->
+        Triple("UP TO DATE", "Simulator build '${resolution.currentIncremental}' matches target.", StatusEmerald)
+      is UpdateResolution.NoUpdateAvailable ->
+        Triple("BLOCKED IN PREVIEW", resolution.reason, StatusCoral)
+    }
+
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = color.copy(alpha = 0.10f),
+    border = BorderStroke(1.dp, color.copy(alpha = 0.40f)),
+    modifier = Modifier.fillMaxWidth().testTag("live_eligibility_preview_banner"),
+  ) {
+    Row(
+      modifier = Modifier.padding(12.dp),
+      verticalAlignment = Alignment.Top,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Filled.Visibility,
+        contentDescription = null,
+        tint = color,
+        modifier = Modifier.size(18.dp),
+      )
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        StatusBadge(text = label, color = color)
+        Text(text = detail, style = MaterialTheme.typography.bodySmall)
       }
     }
   }

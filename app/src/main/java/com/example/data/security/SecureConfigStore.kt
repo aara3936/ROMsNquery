@@ -11,12 +11,24 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.ai.AiAssistantUiState
+import com.example.data.ai.AiChatMessage
+import com.example.data.ai.AiChatRole
+import com.example.data.ai.AiMemoryCategory
+import com.example.data.ai.AiMemoryItem
 import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
+import com.example.data.json.OtaJsonCodec
+import com.example.data.json.OtaJsonSchemaValidator
+import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
 import com.example.data.model.PackageType
 import com.example.data.model.RegionRegistryEntry
+import com.example.data.model.ReleaseChannel
+import com.example.data.model.RolloutTelemetrySettings
+import com.example.data.model.RolloutTelemetryStats
+import com.example.ui.StagedManifest
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -50,7 +62,33 @@ class SecureConfigStore(private val context: Context) {
     val HIDE_DEVELOPER_ENTRY = booleanPreferencesKey("hide_developer_entry")
     val ENCRYPTED_CUSTOM_PIN_HASH = stringPreferencesKey("encrypted_custom_pin_hash")
     val DOWNLOAD_HISTORY_JSON = stringPreferencesKey("download_history_json")
+    val AUTO_LOCK_MINUTES = intPreferencesKey("auto_lock_minutes")
+    val ENCRYPTED_READ_ONLY_TOKEN = stringPreferencesKey("github_encrypted_readonly_pat")
+    val LAST_CHANNEL_FILTER = stringPreferencesKey("last_channel_filter")
+    val LAST_CARRIER_SKU = stringPreferencesKey("last_carrier_sku")
+    val LAST_HW_REV = stringPreferencesKey("last_hw_rev")
+    val LAST_NV_ID = stringPreferencesKey("last_nv_id")
+    val LAST_BOOTLOADER_LOCKED = booleanPreferencesKey("last_bootloader_locked")
+    val LAST_CACHE_BUST = booleanPreferencesKey("last_cache_bust")
+    val LAST_NOTIFIED_RELEASE_ID = stringPreferencesKey("last_notified_release_id")
+    val STAGED_DRAFTS_JSON = stringPreferencesKey("staged_drafts_json")
+    val TELEMETRY_OPT_IN = booleanPreferencesKey("telemetry_opt_in")
+    val TELEMETRY_WEBHOOK_URL = stringPreferencesKey("telemetry_webhook_url")
+    val TELEMETRY_STATS_JSON = stringPreferencesKey("telemetry_stats_json")
+    val ENCRYPTED_GEMINI_API_KEY = stringPreferencesKey("gemini_encrypted_api_key")
+    val AI_SELECTED_MODEL = stringPreferencesKey("ai_selected_model")
+    val AI_MEMORIES_JSON = stringPreferencesKey("ai_memories_json")
+    val AI_CHAT_HISTORY_JSON = stringPreferencesKey("ai_chat_history_json")
   }
+
+  data class ExtendedUpdaterContext(
+    val channelFilter: ReleaseChannel? = null,
+    val carrierSku: String = "",
+    val hardwareRevision: String = "",
+    val nvId: String = "",
+    val isBootloaderLocked: Boolean = true,
+    val cacheBust: Boolean = true,
+  )
 
   val configFlow: Flow<GitHubConfig> =
     context.otaDataStore.data.map { prefs ->
@@ -190,6 +228,189 @@ class SecureConfigStore(private val context: Context) {
   suspend fun loadRegionRegistryJson(): String? =
     context.otaDataStore.data.first()[Keys.REGION_REGISTRY_JSON]
 
+  suspend fun saveAutoLockMinutes(minutes: Int) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.AUTO_LOCK_MINUTES] = minutes.coerceIn(0, 120)
+    }
+  }
+
+  suspend fun loadAutoLockMinutes(defaultMinutes: Int): Int =
+    context.otaDataStore.data.first()[Keys.AUTO_LOCK_MINUTES] ?: defaultMinutes
+
+  suspend fun saveReadOnlyToken(token: String) {
+    val clean = token.trim()
+    context.otaDataStore.edit { prefs ->
+      if (clean.isEmpty()) {
+        prefs.remove(Keys.ENCRYPTED_READ_ONLY_TOKEN)
+      } else {
+        prefs[Keys.ENCRYPTED_READ_ONLY_TOKEN] = encryptToken(clean)
+      }
+    }
+  }
+
+  suspend fun loadReadOnlyToken(): String {
+    val encrypted = context.otaDataStore.data.first()[Keys.ENCRYPTED_READ_ONLY_TOKEN] ?: return ""
+    return decryptToken(encrypted)
+  }
+
+  suspend fun saveExtendedUpdaterContext(ext: ExtendedUpdaterContext) {
+    context.otaDataStore.edit { prefs ->
+      if (ext.channelFilter != null) {
+        prefs[Keys.LAST_CHANNEL_FILTER] = ext.channelFilter.wireValue
+      } else {
+        prefs.remove(Keys.LAST_CHANNEL_FILTER)
+      }
+      prefs[Keys.LAST_CARRIER_SKU] = ext.carrierSku.trim()
+      prefs[Keys.LAST_HW_REV] = ext.hardwareRevision.trim()
+      prefs[Keys.LAST_NV_ID] = ext.nvId.trim()
+      prefs[Keys.LAST_BOOTLOADER_LOCKED] = ext.isBootloaderLocked
+      prefs[Keys.LAST_CACHE_BUST] = ext.cacheBust
+    }
+  }
+
+  suspend fun loadExtendedUpdaterContext(): ExtendedUpdaterContext {
+    val prefs = context.otaDataStore.data.first()
+    val chRaw = prefs[Keys.LAST_CHANNEL_FILTER]
+    val channel =
+      if (chRaw.isNullOrBlank()) null else ReleaseChannel.fromWire(chRaw)
+    return ExtendedUpdaterContext(
+      channelFilter = channel,
+      carrierSku = prefs[Keys.LAST_CARRIER_SKU] ?: "",
+      hardwareRevision = prefs[Keys.LAST_HW_REV] ?: "",
+      nvId = prefs[Keys.LAST_NV_ID] ?: "",
+      isBootloaderLocked = prefs[Keys.LAST_BOOTLOADER_LOCKED] ?: true,
+      cacheBust = prefs[Keys.LAST_CACHE_BUST] ?: true,
+    )
+  }
+
+  suspend fun saveLastNotifiedReleaseId(releaseId: String) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.LAST_NOTIFIED_RELEASE_ID] = releaseId.trim()
+    }
+  }
+
+  suspend fun loadLastNotifiedReleaseId(): String =
+    context.otaDataStore.data.first()[Keys.LAST_NOTIFIED_RELEASE_ID] ?: ""
+
+  suspend fun saveStagedDrafts(stagedMap: Map<String, StagedManifest>) {
+    val unsavedOnly = stagedMap.filterValues { it.hasUnsavedChanges }
+    context.otaDataStore.edit { prefs ->
+      if (unsavedOnly.isEmpty()) {
+        prefs.remove(Keys.STAGED_DRAFTS_JSON)
+      } else {
+        prefs[Keys.STAGED_DRAFTS_JSON] = encodeStagedDrafts(unsavedOnly)
+      }
+    }
+  }
+
+  suspend fun loadStagedDrafts(): Map<String, StagedManifest> {
+    val raw = context.otaDataStore.data.first()[Keys.STAGED_DRAFTS_JSON] ?: return emptyMap()
+    return runCatching { decodeStagedDrafts(raw) }.getOrElse { emptyMap() }
+  }
+
+  suspend fun saveTelemetrySettings(settings: RolloutTelemetrySettings) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.TELEMETRY_OPT_IN] = settings.optInEnabled
+      prefs[Keys.TELEMETRY_WEBHOOK_URL] = settings.webhookUrl.trim()
+    }
+  }
+
+  suspend fun loadTelemetrySettings(): RolloutTelemetrySettings {
+    val prefs = context.otaDataStore.data.first()
+    return RolloutTelemetrySettings(
+      optInEnabled = prefs[Keys.TELEMETRY_OPT_IN] ?: false,
+      webhookUrl = prefs[Keys.TELEMETRY_WEBHOOK_URL] ?: "",
+    )
+  }
+
+  suspend fun saveTelemetryStats(stats: RolloutTelemetryStats) {
+    context.otaDataStore.edit { prefs ->
+      val obj =
+        JSONObject().apply {
+          put("downloads_succeeded", stats.downloadsSucceeded)
+          put("downloads_failed", stats.downloadsFailed)
+          put("sha_mismatches", stats.shaMismatches)
+          put("webhook_events_sent", stats.webhookEventsSent)
+          put("last_event_summary", stats.lastEventSummary)
+        }
+      prefs[Keys.TELEMETRY_STATS_JSON] = obj.toString()
+    }
+  }
+
+  suspend fun loadTelemetryStats(): RolloutTelemetryStats {
+    val raw = context.otaDataStore.data.first()[Keys.TELEMETRY_STATS_JSON] ?: return RolloutTelemetryStats()
+    return runCatching {
+      val o = JSONObject(raw)
+      RolloutTelemetryStats(
+        downloadsSucceeded = o.optInt("downloads_succeeded", 0),
+        downloadsFailed = o.optInt("downloads_failed", 0),
+        shaMismatches = o.optInt("sha_mismatches", 0),
+        webhookEventsSent = o.optInt("webhook_events_sent", 0),
+        lastEventSummary = o.optString("last_event_summary"),
+      )
+    }.getOrElse { RolloutTelemetryStats() }
+  }
+
+  suspend fun saveGeminiApiKey(apiKey: String) {
+    val clean = apiKey.trim()
+    context.otaDataStore.edit { prefs ->
+      if (clean.isEmpty()) {
+        prefs.remove(Keys.ENCRYPTED_GEMINI_API_KEY)
+      } else {
+        prefs[Keys.ENCRYPTED_GEMINI_API_KEY] = encryptToken(clean)
+      }
+    }
+  }
+
+  suspend fun loadGeminiApiKey(): String {
+    val encrypted = context.otaDataStore.data.first()[Keys.ENCRYPTED_GEMINI_API_KEY] ?: return ""
+    return decryptToken(encrypted).trim()
+  }
+
+  suspend fun clearGeminiApiKey() {
+    context.otaDataStore.edit { prefs -> prefs.remove(Keys.ENCRYPTED_GEMINI_API_KEY) }
+  }
+
+  suspend fun saveAiModel(model: String) {
+    val clean = model.trim().ifEmpty { AiAssistantUiState.DEFAULT_GEMINI_MODEL }
+    context.otaDataStore.edit { prefs -> prefs[Keys.AI_SELECTED_MODEL] = clean }
+  }
+
+  suspend fun loadAiModel(): String =
+    context.otaDataStore.data.first()[Keys.AI_SELECTED_MODEL]
+      ?.ifBlank { null }
+      ?: AiAssistantUiState.DEFAULT_GEMINI_MODEL
+
+  suspend fun saveAiMemories(memories: List<AiMemoryItem>) {
+    context.otaDataStore.edit { prefs ->
+      if (memories.isEmpty()) {
+        prefs.remove(Keys.AI_MEMORIES_JSON)
+      } else {
+        prefs[Keys.AI_MEMORIES_JSON] = encodeAiMemories(memories)
+      }
+    }
+  }
+
+  suspend fun loadAiMemories(): List<AiMemoryItem> {
+    val raw = context.otaDataStore.data.first()[Keys.AI_MEMORIES_JSON] ?: return emptyList()
+    return runCatching { decodeAiMemories(raw) }.getOrElse { emptyList() }
+  }
+
+  suspend fun saveAiChatHistory(messages: List<AiChatMessage>) {
+    context.otaDataStore.edit { prefs ->
+      if (messages.isEmpty()) {
+        prefs.remove(Keys.AI_CHAT_HISTORY_JSON)
+      } else {
+        prefs[Keys.AI_CHAT_HISTORY_JSON] = encodeAiChatHistory(messages)
+      }
+    }
+  }
+
+  suspend fun loadAiChatHistory(): List<AiChatMessage> {
+    val raw = context.otaDataStore.data.first()[Keys.AI_CHAT_HISTORY_JSON] ?: return emptyList()
+    return runCatching { decodeAiChatHistory(raw) }.getOrElse { emptyList() }
+  }
+
   private fun getOrCreateAesKey(): SecretKey {
     val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -260,6 +481,15 @@ class SecureConfigStore(private val context: Context) {
             put("buildTags", d.buildTags)
             put("defaultRomProps", d.defaultRomProps)
             put("defaultFallbackToFull", d.defaultFallbackToFull)
+            if (d.aliases.isNotEmpty()) {
+              val aliasArr = JSONArray()
+              d.aliases.filter { it.isNotBlank() }.distinct().forEach { aliasArr.put(it.trim()) }
+              put("aliases", aliasArr)
+            }
+            put("defaultCarrierSku", d.defaultCarrierSku)
+            put("defaultHardwareRevision", d.defaultHardwareRevision)
+            put("defaultNvId", d.defaultNvId)
+            put("defaultBootloaderStatus", d.defaultBootloaderStatus.wireValue)
           }
         )
       }
@@ -271,6 +501,15 @@ class SecureConfigStore(private val context: Context) {
       return buildList {
         for (i in 0 until arr.length()) {
           val o = arr.optJSONObject(i) ?: continue
+          val aliases = buildList {
+            val aliasArr = o.optJSONArray("aliases")
+            if (aliasArr != null) {
+              for (j in 0 until aliasArr.length()) {
+                val a = aliasArr.optString(j).trim()
+                if (a.isNotEmpty() && a !in this) add(a)
+              }
+            }
+          }
           add(
             DeviceRegistryEntry(
               codename = o.optString("codename"),
@@ -281,6 +520,12 @@ class SecureConfigStore(private val context: Context) {
               buildTags = o.optString("buildTags", "release-keys"),
               defaultRomProps = o.optString("defaultRomProps"),
               defaultFallbackToFull = o.optBoolean("defaultFallbackToFull", true),
+              aliases = aliases,
+              defaultCarrierSku = o.optString("defaultCarrierSku"),
+              defaultHardwareRevision = o.optString("defaultHardwareRevision"),
+              defaultNvId = o.optString("defaultNvId"),
+              defaultBootloaderStatus =
+                BootloaderRequirement.fromWire(o.optString("defaultBootloaderStatus")),
             )
           )
         }
@@ -383,6 +628,163 @@ class SecureConfigStore(private val context: Context) {
         }
       }
       return fromArr(obj.optJSONArray("incremental")) to fromArr(obj.optJSONArray("full"))
+    }
+
+    fun encodeStagedDrafts(drafts: Map<String, StagedManifest>): String {
+      val arr = JSONArray()
+      drafts.values.forEach { m ->
+        arr.put(
+          JSONObject().apply {
+            put("path", m.path)
+            put("device", m.device)
+            put("region", m.region)
+            put("remoteSha", m.remoteSha ?: "")
+            put("existedOnGitHub", m.existedOnGitHub)
+            put("originalJson", m.originalJson)
+            put("editableJson", m.editableJson)
+            put("commitMessage", m.commitMessage)
+            put("isExplicitSnapshotRevert", m.isExplicitSnapshotRevert)
+            val delArr = JSONArray()
+            m.deletedReleaseIds.forEach { delArr.put(it) }
+            put("deletedReleaseIds", delArr)
+          }
+        )
+      }
+      return arr.toString()
+    }
+
+    fun decodeStagedDrafts(json: String): Map<String, StagedManifest> {
+      val arr = JSONArray(json)
+      return buildMap {
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val path = o.optString("path").trim()
+          if (path.isEmpty()) continue
+          val originalJson = o.optString("originalJson")
+          val editableJson = o.optString("editableJson")
+          val originalReleases = OtaJsonCodec.parseReleases(originalJson).getOrDefault(emptyList())
+          val parsedEditable = OtaJsonCodec.parseReleases(editableJson)
+          val deletedSet = buildSet {
+            val delArr = o.optJSONArray("deletedReleaseIds")
+            if (delArr != null) {
+              for (j in 0 until delArr.length()) {
+                val id = delArr.optString(j).trim()
+                if (id.isNotEmpty()) add(id)
+              }
+            }
+          }
+          val manifest =
+            StagedManifest(
+              path = path,
+              device = o.optString("device"),
+              region = o.optString("region"),
+              remoteSha = o.optString("remoteSha").ifBlank { null },
+              existedOnGitHub = o.optBoolean("existedOnGitHub", false),
+              originalJson = originalJson,
+              originalReleases = originalReleases,
+              releases = parsedEditable.getOrDefault(originalReleases),
+              editableJson = editableJson,
+              jsonParseError = parsedEditable.exceptionOrNull()?.message,
+              schemaValidation = OtaJsonSchemaValidator.validateManifest(editableJson),
+              commitMessage = o.optString("commitMessage", "Update $path"),
+              lastSyncStatus = "Restored unsaved local draft from previous session.",
+              deletedReleaseIds = deletedSet,
+              isExplicitSnapshotRevert = o.optBoolean("isExplicitSnapshotRevert", false),
+            )
+          put(path, manifest)
+        }
+      }
+    }
+
+    fun encodeAiMemories(memories: List<AiMemoryItem>): String {
+      val arr = JSONArray()
+      memories.take(100).forEach { m ->
+        arr.put(
+          JSONObject().apply {
+            put("id", m.id)
+            put("category", m.category.wireValue)
+            put("title", m.title)
+            put("content", m.content)
+            put("dueDateIso", m.dueDateIso)
+            put("createdAtIso", m.createdAtIso)
+          }
+        )
+      }
+      return arr.toString()
+    }
+
+    fun decodeAiMemories(json: String): List<AiMemoryItem> {
+      val arr = JSONArray(json)
+      return buildList {
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val id = o.optString("id").trim()
+          if (id.isEmpty()) continue
+          add(
+            AiMemoryItem(
+              id = id,
+              category = AiMemoryCategory.fromWire(o.optString("category")),
+              title = o.optString("title"),
+              content = o.optString("content"),
+              dueDateIso = o.optString("dueDateIso"),
+              createdAtIso = o.optString("createdAtIso"),
+            )
+          )
+        }
+      }
+    }
+
+    fun encodeAiChatHistory(messages: List<AiChatMessage>): String {
+      val arr = JSONArray()
+      messages.takeLast(30).forEach { msg ->
+        arr.put(
+          JSONObject().apply {
+            put("id", msg.id)
+            put("role", msg.role.name)
+            put("text", msg.text)
+            put("timestampLabel", msg.timestampLabel)
+            put("isLocalFallback", msg.isLocalFallback)
+            val badgesArr = JSONArray()
+            msg.toolBadges.forEach { badgesArr.put(it) }
+            put("toolBadges", badgesArr)
+          }
+        )
+      }
+      return arr.toString()
+    }
+
+    fun decodeAiChatHistory(json: String): List<AiChatMessage> {
+      val arr = JSONArray(json)
+      return buildList {
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val id = o.optString("id").trim()
+          val text = o.optString("text")
+          if (id.isEmpty() || text.isBlank()) continue
+          val role =
+            runCatching { AiChatRole.valueOf(o.optString("role")) }
+              .getOrDefault(AiChatRole.ASSISTANT)
+          val badges = buildList {
+            val bArr = o.optJSONArray("toolBadges")
+            if (bArr != null) {
+              for (j in 0 until bArr.length()) {
+                val b = bArr.optString(j)
+                if (b.isNotBlank()) add(b)
+              }
+            }
+          }
+          add(
+            AiChatMessage(
+              id = id,
+              role = role,
+              text = text,
+              timestampLabel = o.optString("timestampLabel"),
+              toolBadges = badges,
+              isLocalFallback = o.optBoolean("isLocalFallback", false),
+            )
+          )
+        }
+      }
     }
   }
 }

@@ -12,6 +12,7 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.domain.OtaResolver
 import com.example.util.Formatters
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,7 +26,7 @@ data class SchemaValidationResult(
 object OtaJsonSchemaValidator {
 
   fun validateManifest(jsonString: String): SchemaValidationResult {
-    val trimmed = jsonString.trim()
+    val trimmed = jsonString.trimStart('\uFEFF').trim()
     if (trimmed.isEmpty()) {
       return SchemaValidationResult(
         isValid = false,
@@ -127,6 +128,19 @@ object OtaJsonSchemaValidator {
       if (release.batteryMinPercent !in 0..100) {
         errors += "$label: 'battery_min_percent' must be between 0 and 100."
       }
+      val publishIso = release.publishAt.trim()
+      val expiresIso = release.expiresAt.trim()
+      val publishMillis = if (publishIso.isNotEmpty()) OtaResolver.parseIsoMillis(publishIso) else null
+      val expiresMillis = if (expiresIso.isNotEmpty()) OtaResolver.parseIsoMillis(expiresIso) else null
+      if (publishIso.isNotEmpty() && publishMillis == null) {
+        errors += "$label: invalid 'publish_at' ISO-8601 timestamp (expected e.g. 2026-12-15T10:00:00Z)."
+      }
+      if (expiresIso.isNotEmpty() && expiresMillis == null) {
+        errors += "$label: invalid 'expires_at' ISO-8601 timestamp (expected e.g. 2026-12-30T23:59:59Z)."
+      }
+      if (publishMillis != null && expiresMillis != null && expiresMillis <= publishMillis) {
+        errors += "$label: 'expires_at' must be chronologically after 'publish_at'."
+      }
       if (release.halted && release.haltReason.isBlank()) {
         warnings += "$label: global kill-switch is active without a descriptive 'halt_reason'."
       }
@@ -146,8 +160,22 @@ object OtaJsonSchemaValidator {
 
 object OtaJsonCodec {
 
+  private val UNESCAPED_SLASH_REGEX = Regex("(?<!\\\\)\\\\/")
+
+  internal fun normalizePrettyJson(raw: String): String =
+    raw.replace(UNESCAPED_SLASH_REGEX, "/").trimEnd() + "\n"
+
+  fun formatPrettyJson(rawJson: String): Result<String> = runCatching {
+    val trimmed = rawJson.trimStart('\uFEFF').trim()
+    when {
+      trimmed.startsWith("[") -> normalizePrettyJson(JSONArray(trimmed).toString(2))
+      trimmed.startsWith("{") -> normalizePrettyJson(JSONObject(trimmed).toString(2))
+      else -> throw IllegalArgumentException("JSON must begin with '[' or '{'.")
+    }
+  }
+
   fun parseReleases(jsonString: String): Result<List<OtaRelease>> = runCatching {
-    val trimmed = jsonString.trim()
+    val trimmed = jsonString.trimStart('\uFEFF').trim()
     if (trimmed.isEmpty()) return@runCatching emptyList()
 
     val array =
@@ -219,11 +247,17 @@ object OtaJsonCodec {
         ?: obj.optString("changelog")
 
     val mirrors = buildList {
-      val mirrorsArray = downloadObj?.optJSONArray("mirrors") ?: obj.optJSONArray("mirrors")
-      if (mirrorsArray != null) {
-        for (m in 0 until mirrorsArray.length()) {
-          val entry = mirrorsArray.optString(m).trim()
-          if (entry.isNotEmpty()) add(entry)
+      val candidateArrays =
+        listOfNotNull(
+          downloadObj?.optJSONArray("mirrors"),
+          downloadObj?.optJSONArray("mirror_urls"),
+          obj.optJSONArray("mirrors"),
+          obj.optJSONArray("mirror_urls"),
+        )
+      candidateArrays.forEach { arr ->
+        for (m in 0 until arr.length()) {
+          val entry = arr.optString(m).trim()
+          if (entry.isNotEmpty() && entry !in this) add(entry)
         }
       }
     }
@@ -415,7 +449,7 @@ object OtaJsonCodec {
 
       array.put(obj)
     }
-    return array.toString(2)
+    return normalizePrettyJson(array.toString(2))
   }
 
   fun serializeRegistry(
@@ -435,6 +469,19 @@ object OtaJsonCodec {
           put("build_tags", d.buildTags)
           if (d.defaultRomProps.isNotBlank()) put("default_rom_props", d.defaultRomProps)
           put("default_fallback_to_full", d.defaultFallbackToFull)
+          if (d.aliases.isNotEmpty()) {
+            val aliasArr = JSONArray()
+            d.aliases.filter { it.isNotBlank() }.distinct().forEach { aliasArr.put(it.trim()) }
+            if (aliasArr.length() > 0) put("aliases", aliasArr)
+          }
+          if (d.defaultCarrierSku.isNotBlank()) put("default_carrier_sku", d.defaultCarrierSku)
+          if (d.defaultHardwareRevision.isNotBlank()) {
+            put("default_hardware_revision", d.defaultHardwareRevision)
+          }
+          if (d.defaultNvId.isNotBlank()) put("default_nv_id", d.defaultNvId)
+          if (d.defaultBootloaderStatus != BootloaderRequirement.ANY) {
+            put("default_bootloader_status", d.defaultBootloaderStatus.wireValue)
+          }
         }
       )
     }
@@ -452,17 +499,33 @@ object OtaJsonCodec {
     }
     root.put("devices", devArr)
     root.put("regions", regArr)
-    return root.toString(2)
+    return normalizePrettyJson(root.toString(2))
   }
 
   fun parseRegistry(jsonString: String): Result<Pair<List<DeviceRegistryEntry>, List<RegionRegistryEntry>>> =
     runCatching {
-      val root = JSONObject(jsonString)
+      val root = JSONObject(jsonString.trimStart('\uFEFF').trim())
       val devArr = root.optJSONArray("devices") ?: JSONArray()
       val regArr = root.optJSONArray("regions") ?: JSONArray()
       val devices = buildList {
         for (i in 0 until devArr.length()) {
           val o = devArr.optJSONObject(i) ?: continue
+          val aliases = buildList {
+            val aliasArr = o.optJSONArray("aliases")
+            if (aliasArr != null) {
+              for (j in 0 until aliasArr.length()) {
+                val a = aliasArr.optString(j).trim()
+                if (a.isNotEmpty() && a !in this) add(a)
+              }
+            } else {
+              val csv = o.optString("aliases").trim()
+              if (csv.isNotEmpty()) {
+                csv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach {
+                  if (it !in this) add(it)
+                }
+              }
+            }
+          }
           add(
             DeviceRegistryEntry(
               codename = o.optString("codename"),
@@ -473,6 +536,14 @@ object OtaJsonCodec {
               buildTags = o.optString("build_tags", o.optString("buildTags", "release-keys")),
               defaultRomProps = o.optString("default_rom_props"),
               defaultFallbackToFull = o.optBoolean("default_fallback_to_full", true),
+              aliases = aliases,
+              defaultCarrierSku = o.optString("default_carrier_sku", o.optString("defaultCarrierSku")),
+              defaultHardwareRevision = o.optString("default_hardware_revision", o.optString("defaultHardwareRevision")),
+              defaultNvId = o.optString("default_nv_id", o.optString("defaultNvId")),
+              defaultBootloaderStatus =
+                BootloaderRequirement.fromWire(
+                  o.optString("default_bootloader_status", o.optString("defaultBootloaderStatus"))
+                ),
             )
           )
         }

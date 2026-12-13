@@ -30,11 +30,11 @@ private val DarkColorScheme =
     secondaryContainer = IndigoContainerDark,
     onSecondaryContainer = OnIndigoContainerDark,
     background = ForgeBgDark,
-    onBackground = Color(0xFFF1F5F9),
+    onBackground = Color(0xFFE8EFF8),
     surface = ForgeSurfaceDark,
-    onSurface = Color(0xFFF1F5F9),
+    onSurface = Color(0xFFE8EFF8),
     surfaceVariant = ForgeSurfaceVariantDark,
-    onSurfaceVariant = Color(0xFF9FB0C8),
+    onSurfaceVariant = Color(0xFFA7B8D0),
     outline = ForgeOutlineDark,
     error = StatusCoral,
     onError = Color.White,
@@ -51,11 +51,11 @@ private val LightColorScheme =
     secondaryContainer = IndigoContainerLight,
     onSecondaryContainer = OnIndigoContainerLight,
     background = ForgeBgLight,
-    onBackground = Color(0xFF0F172A),
+    onBackground = Color(0xFF162235),
     surface = ForgeSurfaceLight,
-    onSurface = Color(0xFF0F172A),
+    onSurface = Color(0xFF162235),
     surfaceVariant = ForgeSurfaceVariantLight,
-    onSurfaceVariant = Color(0xFF475569),
+    onSurfaceVariant = Color(0xFF4D5E75),
     outline = ForgeOutlineLight,
     error = StatusCoral,
     onError = Color.White,
@@ -63,10 +63,11 @@ private val LightColorScheme =
 
 private val ForgeShapes =
   Shapes(
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(22.dp),
   )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -86,15 +87,17 @@ fun OtaForgeTheme(
       else -> LightColorScheme
     }
 
+  val prefersReducedMotion = rememberPrefersReducedMotion()
+
   val glowRippleConfig =
     RippleConfiguration(
       color = if (darkTheme) CyanPrimaryDark else CyanPrimaryLight,
       rippleAlpha =
         RippleAlpha(
-          draggedAlpha = 0.20f,
-          focusedAlpha = 0.24f,
-          hoveredAlpha = 0.16f,
-          pressedAlpha = 0.28f,
+          draggedAlpha = 0.18f,
+          focusedAlpha = 0.22f,
+          hoveredAlpha = 0.14f,
+          pressedAlpha = 0.24f,
         ),
     )
 
@@ -103,7 +106,10 @@ fun OtaForgeTheme(
     typography = Typography,
     shapes = ForgeShapes,
   ) {
-    CompositionLocalProvider(LocalRippleConfiguration provides glowRippleConfig) {
+    CompositionLocalProvider(
+      LocalRippleConfiguration provides glowRippleConfig,
+      LocalPrefersReducedMotion provides prefersReducedMotion,
+    ) {
       content()
     }
   }
