@@ -452,8 +452,9 @@ data class UserDownloadPackage(
   val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
   val batteryMinPercent: Int = 30,
 ) {
-  fun toOtaRelease(): OtaRelease =
-    OtaRelease(
+  fun toOtaRelease(): OtaRelease {
+    val parsedSlab = parseRolloutWindow(rolloutWindow)
+    return OtaRelease(
       releaseId = releaseId,
       device = device,
       region = region,
@@ -464,6 +465,7 @@ data class UserDownloadPackage(
       androidVersion = androidVersion,
       securityPatch = securityPatch,
       romVersion = romVersion,
+      rolloutSlab = parsedSlab,
       batteryMinPercent = batteryMinPercent,
       networkPolicy = networkPolicy,
       mandatoryUpdate = mandatoryUpdate,
@@ -476,6 +478,15 @@ data class UserDownloadPackage(
       mirrorUrls = mirrors,
       changelog = changelog,
     )
+  }
+
+  private fun parseRolloutWindow(raw: String): RolloutSlab {
+    val nums = Regex("\\d+").findAll(raw).mapNotNull { it.value.toIntOrNull() }.toList()
+    if (nums.size < 2) return RolloutSlab.FULL_0_100
+    val start = nums[0].coerceIn(0, 100)
+    val end = nums[1].coerceIn(start, 100)
+    return RolloutSlab(startPercent = start, endPercent = end)
+  }
 }
 
 data class UserDownloadFeed(

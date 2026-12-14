@@ -181,7 +181,7 @@ internal fun SystemUpdateHeroCard(
             Spacer(modifier = Modifier.height(3.dp))
             Text(
               text =
-                "${deviceInfo?.displayName ?: updater.device.ifBlank { "Device" }} • ${updater.region.uppercase()} • Build ${updater.currentIncremental}",
+                "${deviceInfo?.displayName ?: updater.device.ifBlank { "Select Device" }} • ${updater.region.uppercase()}",
               style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -397,7 +397,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
     is UpdateResolution.UpToDate -> {
       SectionCard(
         title = "System Up to Date",
-        subtitle = "Build ${resolution.currentIncremental} is the latest eligible release for your region.",
+        subtitle = "Your device is already on the latest eligible release for this region.",
         accentColor = StatusEmerald,
         trailing = { Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusEmerald) },
       ) {

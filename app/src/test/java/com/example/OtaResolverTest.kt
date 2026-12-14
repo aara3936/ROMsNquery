@@ -673,6 +673,7 @@ class OtaResolverTest {
         sizeBytes = 2_400_000_000L,
         sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         changelog = "Monthly security update",
+        rolloutWindow = "5–25%",
       )
     val rel = pkg.toOtaRelease()
     assertEquals("lava-in-full-106", rel.releaseId)
@@ -680,6 +681,24 @@ class OtaResolverTest {
     assertEquals(listOf("https://mirror.example.org/lava_106.zip"), rel.mirrorUrls)
     assertEquals(PackageType.FULL, rel.packageType)
     assertEquals(ReleaseStatus.ACTIVE, rel.status)
+    assertEquals(RolloutSlab(5, 25), rel.rolloutSlab)
     assertFalse(rel.halted)
+  }
+
+  @Test
+  fun `user_download available flag is strict for ACTIVE non-halted valid packages`() {
+    val activeValid = sampleIncremental("100", "105")
+    val scheduled = activeValid.copy(releaseId = "sched-106", toIncremental = "106", status = ReleaseStatus.SCHEDULED)
+    val zeroSize = activeValid.copy(releaseId = "zero-107", toIncremental = "107", sizeBytes = 0L)
+    val badSha = activeValid.copy(releaseId = "badsha-108", toIncremental = "108", sha256 = "abc")
+    val badUrl = activeValid.copy(releaseId = "badurl-109", toIncremental = "109", url = "ftp://cdn.example.org/rom.zip")
+    val halted = activeValid.copy(releaseId = "halted-110", toIncremental = "110", halted = true)
+
+    assertTrue(com.example.data.json.OtaJsonCodec.isUserDownloadAvailable(activeValid))
+    assertFalse(com.example.data.json.OtaJsonCodec.isUserDownloadAvailable(scheduled))
+    assertFalse(com.example.data.json.OtaJsonCodec.isUserDownloadAvailable(zeroSize))
+    assertFalse(com.example.data.json.OtaJsonCodec.isUserDownloadAvailable(badSha))
+    assertFalse(com.example.data.json.OtaJsonCodec.isUserDownloadAvailable(badUrl))
+    assertFalse(com.example.data.json.OtaJsonCodec.isUserDownloadAvailable(halted))
   }
 }

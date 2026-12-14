@@ -479,12 +479,12 @@ object OtaResolver {
     )
   }
 
-  private data class OemEvalOutcome(
+  internal data class OemEvalOutcome(
     val blockerReason: String? = null,
     val checks: List<String> = emptyList(),
   )
 
-  private fun evaluateOemCompatibility(
+  internal fun evaluateOemCompatibility(
     release: OtaRelease,
     region: String,
     ctx: DeviceQueryContext,

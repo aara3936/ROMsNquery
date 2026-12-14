@@ -445,23 +445,26 @@ class SecureConfigStore(private val context: Context) {
       payload.put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
       payload.put("ct", Base64.encodeToString(encrypted, Base64.NO_WRAP))
       payload.toString()
-    } catch (_: Exception) {
-      Base64.encodeToString(plainText.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    } catch (e: Exception) {
+      throw IllegalStateException(
+        "Hardware-backed encryption is unavailable on this device: ${e.message ?: "Keystore error"}",
+        e,
+      )
     }
   }
 
   private fun decryptToken(stored: String): String {
+    if (!stored.trimStart().startsWith("{")) return ""
     return try {
-      if (stored.startsWith("{")) {
-        val payload = JSONObject(stored)
-        val iv = Base64.decode(payload.getString("iv"), Base64.NO_WRAP)
-        val ct = Base64.decode(payload.getString("ct"), Base64.NO_WRAP)
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(), GCMParameterSpec(128, iv))
-        String(cipher.doFinal(ct), Charsets.UTF_8)
-      } else {
-        String(Base64.decode(stored, Base64.NO_WRAP), Charsets.UTF_8)
-      }
+      val payload = JSONObject(stored)
+      val ivRaw = payload.optString("iv")
+      val ctRaw = payload.optString("ct")
+      if (ivRaw.isBlank() || ctRaw.isBlank()) return ""
+      val iv = Base64.decode(ivRaw, Base64.NO_WRAP)
+      val ct = Base64.decode(ctRaw, Base64.NO_WRAP)
+      val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+      cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(), GCMParameterSpec(128, iv))
+      String(cipher.doFinal(ct), Charsets.UTF_8)
     } catch (_: Exception) {
       ""
     }

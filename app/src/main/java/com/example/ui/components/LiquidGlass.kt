@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -431,7 +432,7 @@ fun GlowingRippleOrb(
   val rippleProgress2 = (rippleProgress + 0.5f) % 1f
 
   Box(
-    modifier = Modifier.padding(4.dp),
+    modifier = Modifier.size(size).padding(4.dp),
     contentAlignment = Alignment.Center,
   ) {
     Canvas(modifier = Modifier.matchParentSize()) {

@@ -160,7 +160,7 @@ object OtaAuditEngine {
         val path = config.manifestPath(focusDevice, reg.code)
         val staged = stagedManifests[path]
         if (staged != null && staged.releases.isNotEmpty()) {
-          val latest = staged.releases.maxByOrNull { it.toIncremental.toIntOrNull() ?: 0 }!!
+          val latest = staged.releases.maxByOrNull { it.toIncremental.toIntOrNull() ?: 0 } ?: return@forEach
           val statusTag =
             when {
               latest.halted || latest.status == ReleaseStatus.HALTED -> "HALTED"

@@ -433,10 +433,7 @@ object OtaJsonCodec {
       obj.put("download", download)
 
       val userDownloadObj = JSONObject()
-      val isDownloadable =
-        !release.halted &&
-          (release.status == ReleaseStatus.ACTIVE || release.status == ReleaseStatus.SCHEDULED) &&
-          Formatters.isValidHttpUrl(release.url)
+      val isDownloadable = isUserDownloadAvailable(release)
       userDownloadObj.put("available", isDownloadable)
       userDownloadObj.put("title", buildPackageDisplayTitle(release))
       userDownloadObj.put("file_name", derivePackageFileName(release))
@@ -444,10 +441,15 @@ object OtaJsonCodec {
       userDownloadObj.put("size_bytes", release.sizeBytes)
       userDownloadObj.put("sha256", release.sha256)
       if (!isDownloadable) {
-        userDownloadObj.put(
-          "unavailable_reason",
-          release.haltReason.ifBlank { "Release status is ${release.status.label}" },
-        )
+        val reason =
+          when {
+            release.halted -> release.haltReason.ifBlank { "Build halted by release engineer" }
+            release.status != ReleaseStatus.ACTIVE -> "Release status is ${release.status.label}"
+            !Formatters.isValidHttpUrl(release.url) -> "Invalid or missing HTTPS download URL"
+            release.sizeBytes <= 0L -> "Package size is 0 bytes or missing"
+            else -> "SHA-256 checksum is missing or invalid"
+          }
+        userDownloadObj.put("unavailable_reason", reason)
       }
       obj.put("user_download", userDownloadObj)
 
@@ -496,6 +498,13 @@ object OtaJsonCodec {
     return "$osPart • $buildPart (${release.packageType.badgeLabel})"
   }
 
+  fun isUserDownloadAvailable(release: OtaRelease): Boolean =
+    !release.halted &&
+      release.status == ReleaseStatus.ACTIVE &&
+      Formatters.isValidHttpUrl(release.url) &&
+      release.sizeBytes > 0L &&
+      Formatters.isValidSha256(release.sha256)
+
   fun serializeUserDownloadFeed(
     device: String,
     region: String,
@@ -506,13 +515,7 @@ object OtaJsonCodec {
     val cleanReg = region.trim().lowercase()
     val activePackages =
       releases
-        .filter { rel ->
-          !rel.halted &&
-            rel.status == ReleaseStatus.ACTIVE &&
-            Formatters.isValidHttpUrl(rel.url) &&
-            rel.sizeBytes > 0L &&
-            Formatters.isValidSha256(rel.sha256)
-        }
+        .filter { rel -> isUserDownloadAvailable(rel) }
         .sortedWith(
           compareByDescending<OtaRelease> { it.toIncremental.toLongOrNull() ?: 0L }
             .thenBy { it.packageType.ordinal }

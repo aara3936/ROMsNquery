@@ -6,8 +6,8 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import com.example.data.OtaServiceLocator
 import com.example.data.model.DeviceQueryContext
-import com.example.data.network.GitHubOtaClient
 import com.example.data.security.SecureConfigStore
 import com.example.domain.OtaResolver
 import com.example.domain.UpdateResolution
@@ -42,39 +42,62 @@ class OtaCheckJobService : JobService() {
           val bucket = store.clientBucketFlow.first()
           val telemetry = DeviceTelemetryProvider.readLiveTelemetry(applicationContext)
 
-          val targetDevice = savedDev.ifBlank { telemetry.deviceCodename }
-          val targetRegion = savedRegion.ifBlank { "in" }
+          val rawTargetDevice = savedDev.ifBlank { telemetry.deviceCodename }.trim()
+          val targetRegion = savedRegion.ifBlank { "in" }.trim().lowercase()
           val targetIncremental = savedInc.ifBlank { telemetry.incrementalBuild }
-          if (targetDevice.isBlank()) return@launch
+          if (rawTargetDevice.isBlank()) return@launch
 
           val cachedDevices =
             store.loadDeviceRegistryJson()?.let {
               runCatching { SecureConfigStore.decodeDevices(it) }.getOrNull()
             }.orEmpty()
+          val matchedDevice =
+            cachedDevices.firstOrNull { entry ->
+              entry.codename.equals(rawTargetDevice, ignoreCase = true) ||
+                entry.displayName.equals(rawTargetDevice, ignoreCase = true) ||
+                entry.aliases.any { alias -> alias.equals(rawTargetDevice, ignoreCase = true) }
+            }
+          val canonicalDevice = matchedDevice?.codename?.trim()?.lowercase()?.ifBlank { rawTargetDevice.lowercase() }
+            ?: rawTargetDevice.lowercase()
           val deviceAliases =
-            cachedDevices
-              .filter {
-                it.codename.equals(targetDevice, ignoreCase = true) ||
-                  it.displayName.equals(targetDevice, ignoreCase = true)
+            buildSet {
+              add(canonicalDevice)
+              add(rawTargetDevice)
+              matchedDevice?.let { entry ->
+                if (entry.codename.isNotBlank()) add(entry.codename)
+                if (entry.displayName.isNotBlank()) add(entry.displayName)
+                entry.aliases.filter { it.isNotBlank() }.forEach { add(it) }
               }
-              .flatMap { listOf(it.codename, it.displayName) }
-              .filter { it.isNotBlank() }
-              .toSet()
+            }
 
+          val gitHubClient = OtaServiceLocator.gitHubClient()
           val manifestRes =
-            GitHubOtaClient()
-              .fetchRawManifest(
-                config = config,
-                device = targetDevice,
-                region = targetRegion,
-                cacheBust = ext.cacheBust,
-                readOnlyToken = readOnlyToken,
-              )
-          val releases = manifestRes.getOrNull()?.second ?: return@launch
+            gitHubClient.fetchRawManifest(
+              config = config,
+              device = canonicalDevice,
+              region = targetRegion,
+              cacheBust = ext.cacheBust,
+              readOnlyToken = readOnlyToken,
+            )
+          val releases =
+            manifestRes.getOrNull()?.second
+              ?: gitHubClient
+                .fetchUserDownloadFeed(
+                  config = config,
+                  device = canonicalDevice,
+                  region = targetRegion,
+                  cacheBust = ext.cacheBust,
+                  readOnlyToken = readOnlyToken,
+                )
+                .getOrNull()
+                ?.packages
+                ?.map { it.toOtaRelease() }
+              ?: return@launch
+
           val resolution =
             OtaResolver.resolve(
               releases = releases,
-              device = targetDevice,
+              device = canonicalDevice,
               region = targetRegion,
               currentIncremental = targetIncremental,
               channelFilter = ext.channelFilter,

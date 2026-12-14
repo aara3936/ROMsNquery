@@ -139,8 +139,8 @@ fun DeveloperRolloutAndPublishScreen(
   val admin = uiState.admin
   val config = uiState.gitHubConfig
   val b = admin.builder
-  var fetchDevice by remember { mutableStateOf(b.device) }
-  var fetchRegion by remember { mutableStateOf(b.selectedRegions.firstOrNull() ?: "in") }
+  var fetchDevice by remember(b.device) { mutableStateOf(b.device) }
+  var fetchRegion by remember(b.selectedRegions) { mutableStateOf(b.selectedRegions.firstOrNull() ?: "in") }
   var globalHaltReason by remember {
     mutableStateOf("Emergency engineering halt: regression triage in progress")
   }

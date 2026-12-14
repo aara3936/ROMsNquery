@@ -56,6 +56,7 @@ interface AiViewModelBridge {
   fun releaseAndCommitFromBuilder(customCommitMessage: String? = null)
   fun haltBuildAcrossAllRegions(targetIncrementalOrBuild: String, reason: String)
   fun setDeveloperSection(section: DeveloperSection)
+  fun resolveDeviceCodename(input: String): String
   fun runSimulator()
   fun persistStagedDrafts()
   fun currentUtcIso(offsetHours: Long = 0L): String
@@ -167,7 +168,19 @@ class OtaForgeAiAgentHandler(
 
     scope.launch {
       if (rawKey.isNotEmpty()) {
-        configStore.saveGeminiApiKey(rawKey)
+        val saveErr = runCatching { configStore.saveGeminiApiKey(rawKey) }.exceptionOrNull()
+        if (saveErr != null) {
+          bridge.updateAiState {
+            it.copy(
+              isTestingKey = false,
+              keyStatus = AiKeyStatus.MISSING,
+              keyStatusMessage =
+                "Failed encrypting Gemini API key via Android Keystore: ${saveErr.message ?: "Keystore unavailable"}",
+            )
+          }
+          bridge.emitMessage("Failed saving encrypted Gemini API key")
+          return@launch
+        }
       }
       bridge.updateAiState {
         it.copy(
@@ -461,7 +474,10 @@ class OtaForgeAiAgentHandler(
           applyBuilderArgsFromJson(args)
           val commitMsg = args.optString("commit_message").trim().ifBlank { null }
           bridge.releaseAndCommitFromBuilder(commitMsg)
-          val dev = args.optString("device").trim().ifBlank { bridge.currentState().admin.builder.device }
+          val rawDev = args.optString("device").trim()
+          val dev =
+            if (rawDev.isNotBlank()) bridge.resolveDeviceCodename(rawDev)
+            else bridge.currentState().admin.builder.device
           val toBuild = args.optString("to_incremental").trim().ifBlank { bridge.currentState().admin.builder.toIncremental }
           "Started: Single-action release for '$dev' ($toBuild) writing both management manifest(s) and user download feed(s) directly to branch main."
         }
@@ -506,7 +522,8 @@ class OtaForgeAiAgentHandler(
           }
         }
         "halt_build_across_all_regions" -> {
-          val device = args.optString("device").trim().lowercase()
+          val rawDev = args.optString("device").trim()
+          val device = if (rawDev.isNotBlank()) bridge.resolveDeviceCodename(rawDev) else ""
           val targetBuild = args.optString("target_build").trim()
           val reason = args.optString("reason").trim()
           if (device.isNotBlank()) {
@@ -683,15 +700,17 @@ class OtaForgeAiAgentHandler(
       }
 
       "list_and_compare_region_rollouts" -> {
-        val requestedDevice = args.optString("device").trim().lowercase()
+        val rawRequestedDevice = args.optString("device").trim()
         val fetchFirst = args.optBoolean("fetch_from_github", false)
         val stateBefore = bridge.currentState()
         val focusDevice =
-          requestedDevice.ifBlank {
-            stateBefore.admin.builder.device.trim().lowercase().ifBlank {
-              stateBefore.admin.devices.firstOrNull()?.codename.orEmpty()
+          bridge.resolveDeviceCodename(
+            rawRequestedDevice.ifBlank {
+              stateBefore.admin.builder.device.trim().ifBlank {
+                stateBefore.admin.devices.firstOrNull()?.codename.orEmpty()
+              }
             }
-          }
+          )
         if (focusDevice.isNotBlank() && fetchFirst) {
           pullAllActiveRegionsAwait(focusDevice)
         }
@@ -707,7 +726,7 @@ class OtaForgeAiAgentHandler(
           if (staged == null || staged.releases.isEmpty()) {
             pendingRegions.put(reg.code)
           } else {
-            val latest = staged.releases.maxByOrNull { it.toIncremental.toIntOrNull() ?: 0 }!!
+            val latest = staged.releases.maxByOrNull { it.toIncremental.toIntOrNull() ?: 0 } ?: return@forEach
             val item =
               JSONObject()
                 .put("region", reg.code)
@@ -838,7 +857,8 @@ class OtaForgeAiAgentHandler(
       }
 
       "fetch_manifest_from_github" -> {
-        val device = args.optString("device").trim().lowercase()
+        val rawDevice = args.optString("device").trim()
+        val device = bridge.resolveDeviceCodename(rawDevice)
         val region = args.optString("region").trim().lowercase()
         val allActive = args.optBoolean("all_active_regions", false)
         val res =
@@ -1133,7 +1153,10 @@ class OtaForgeAiAgentHandler(
       }
       "release_and_commit_rom" -> {
         val cfg = bridge.currentState().gitHubConfig
-        val dev = args.optString("device").trim().lowercase(Locale.US)
+        val rawDev = args.optString("device").trim()
+        val dev =
+          if (rawDev.isNotBlank()) bridge.resolveDeviceCodename(rawDev)
+          else bridge.currentState().admin.builder.device
         val regCsv = args.optString("selected_regions").trim().lowercase(Locale.US)
         val fromInc = args.optString("from_incremental").trim()
         val toInc = args.optString("to_incremental").trim()
@@ -1148,7 +1171,10 @@ class OtaForgeAiAgentHandler(
         )
       }
       "halt_build_across_all_regions" -> {
-        val device = args.optString("device").trim().lowercase()
+        val rawDevice = args.optString("device").trim()
+        val device =
+          if (rawDevice.isNotBlank()) bridge.resolveDeviceCodename(rawDevice)
+          else bridge.currentState().admin.builder.device
         val build = args.optString("target_build").trim()
         val reason = args.optString("reason").trim()
         queueConfirmation(
@@ -1175,8 +1201,22 @@ class OtaForgeAiAgentHandler(
           args.optString("selected_regions").split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
             .ifEmpty { cur.selectedRegions }
         } else cur.selectedRegions
+      val rawDeviceArg = args.optString("device").trim()
+      val resolvedDevice =
+        if (rawDeviceArg.isNotBlank()) bridge.resolveDeviceCodename(rawDeviceArg)
+        else cur.device
+      val parsedSizeBytes =
+        if (args.has("size_bytes")) {
+          args.optLong("size_bytes", -1L).takeIf { it > 0L }
+            ?: args.optString("size_bytes").trim().toLongOrNull()?.takeIf { it > 0L }
+        } else null
+      val nextHalted = if (args.has("halted")) args.optBoolean("halted") else cur.halted
+      val nextStatus =
+        if (args.has("status")) ReleaseStatus.fromWire(args.optString("status"))
+        else if (nextHalted) ReleaseStatus.HALTED
+        else cur.status
       cur.copy(
-        device = args.optString("device").trim().lowercase(Locale.US).ifBlank { cur.device },
+        device = resolvedDevice,
         selectedRegions = nextRegions,
         packageType = if (args.has("package_type")) PackageType.fromWire(args.optString("package_type")) else cur.packageType,
         fromIncremental = if (args.has("from_incremental")) args.optString("from_incremental").trim() else cur.fromIncremental,
@@ -1191,9 +1231,12 @@ class OtaForgeAiAgentHandler(
         scheduleMode = if (args.has("schedule_mode")) ScheduleMode.fromWire(args.optString("schedule_mode")) else cur.scheduleMode,
         publishAt = if (args.has("publish_at")) args.optString("publish_at").trim() else cur.publishAt,
         expiresAt = if (args.has("expires_at")) args.optString("expires_at").trim() else cur.expiresAt,
+        status = nextStatus,
+        halted = nextHalted || nextStatus == ReleaseStatus.HALTED,
+        haltReason = if (args.has("halt_reason")) args.optString("halt_reason").trim() else cur.haltReason,
         url = if (args.has("url")) args.optString("url").trim() else cur.url,
         mirrorsInput = if (args.has("mirrors")) args.optString("mirrors").trim() else cur.mirrorsInput,
-        sizeBytesInput = if (args.has("size_bytes")) args.optLong("size_bytes", 0L).toString() else cur.sizeBytesInput,
+        sizeBytesInput = parsedSizeBytes?.toString() ?: cur.sizeBytesInput,
         sha256 = if (args.has("sha256")) args.optString("sha256").trim().lowercase(Locale.US) else cur.sha256,
         changelog = if (args.has("changelog")) args.optString("changelog").trim() else cur.changelog,
         secSecurity = if (args.has("sec_security")) args.optString("sec_security").trim() else cur.secSecurity,
@@ -1314,7 +1357,7 @@ class OtaForgeAiAgentHandler(
   private suspend fun fetchManifestAwait(device: String, region: String): JSONObject {
     val state = bridge.currentState()
     val token = state.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-    val cleanDev = device.trim().lowercase(Locale.US)
+    val cleanDev = bridge.resolveDeviceCodename(device)
     val cleanReg = region.trim().lowercase(Locale.US)
     val res = gitHubClient.fetchContentsFile(state.gitHubConfig, cleanDev, cleanReg, token)
     return res.fold(
@@ -1356,7 +1399,7 @@ class OtaForgeAiAgentHandler(
 
   private suspend fun pullAllActiveRegionsAwait(device: String): JSONObject {
     val state = bridge.currentState()
-    val cleanDev = device.trim().lowercase(Locale.US)
+    val cleanDev = bridge.resolveDeviceCodename(device)
     val activeRegions = state.admin.regions.filter { it.isActive }
     val token = state.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
     val stagedMap = state.admin.stagedManifests.toMutableMap()
@@ -1400,7 +1443,7 @@ class OtaForgeAiAgentHandler(
     val state = bridge.currentState()
     val builder = state.admin.builder
     val targetRegions = builder.selectedRegions.toList().sorted()
-    val cleanDev = builder.device.trim().lowercase(Locale.US)
+    val cleanDev = bridge.resolveDeviceCodename(builder.device)
     if (cleanDev.isBlank() || targetRegions.isEmpty() || builder.toIncremental.isBlank()) {
       return JSONObject()
         .put("ok", false)

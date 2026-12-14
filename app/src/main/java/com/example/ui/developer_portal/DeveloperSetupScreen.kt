@@ -197,7 +197,7 @@ fun DeveloperSetupScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
-            listOf("releases", "ota-data").forEach { folder ->
+            listOf("releases").forEach { folder ->
               FilterChip(
                 selected = config.dataRoot.equals(folder, ignoreCase = true),
                 onClick = { onUpdateConfig(config.owner, config.repo, config.branch, folder) },

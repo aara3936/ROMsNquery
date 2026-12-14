@@ -28,14 +28,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -43,16 +41,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -70,32 +66,31 @@ import com.example.data.download.DownloadStatus
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
+import com.example.data.model.ReleaseStatus
 import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
-import com.example.ui.components.CollapsibleSection
+import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.TABULAR_NUMBERS
 import com.example.ui.theme.forgeSnappySpring
 import com.example.ui.theme.forgeSpatialSpring
 import com.example.util.Formatters
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UserPortalScreen(
   uiState: OtaForgeUiState,
-  onUpdateContext: (String, String, String, ReleaseChannel?, Int, Boolean) -> Unit,
-  onUpdateOemContext: (String, String, String, String, Boolean, Int, Boolean) -> Unit,
-  onToggleManualOverride: (Boolean) -> Unit,
+  onUpdateContext: (String, String, ReleaseChannel?, Boolean) -> Unit,
   onSyncLiveTelemetry: () -> Unit,
   onToggleBackgroundAlerts: (Boolean) -> Unit,
   onTestNotification: () -> Unit,
-  onRandomizeBucket: () -> Unit,
   onCheckUpdates: () -> Unit,
   onStartDownload: (OtaRelease) -> Unit,
   onPauseDownload: (PackageType) -> Unit,
@@ -108,7 +103,6 @@ fun UserPortalScreen(
   onRefreshLocalPackages: () -> Unit = {},
   onDeleteLocalPackage: (String) -> Unit = {},
   onClearLocalPackages: (Boolean) -> Unit = {},
-  onImportShareConfig: (String) -> Boolean = { false },
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -118,6 +112,17 @@ fun UserPortalScreen(
   val reducedMotion = LocalPrefersReducedMotion.current
   var showFeedConfig by remember { mutableStateOf(!config.isValidRepoConfig() || updater.device.isBlank()) }
   var pendingVerifyRelease by remember { mutableStateOf<OtaRelease?>(null) }
+
+  LaunchedEffect(config.owner, config.repo, config.branch, config.dataRoot, updater.device, updater.region) {
+    if (config.isValidRepoConfig() &&
+        updater.device.isNotBlank() &&
+        updater.region.isNotBlank() &&
+        !updater.isChecking &&
+        updater.resolution == null &&
+        updater.errorMessage == null) {
+      onCheckUpdates()
+    }
+  }
 
   updater.pendingMismatchExportType?.let { mismatchType ->
     AlertDialog(
@@ -184,6 +189,26 @@ fun UserPortalScreen(
     }
   }
 
+  val fullReleaseById =
+    remember(updater.fetchedReleases) {
+      updater.fetchedReleases.associateBy { it.releaseId }
+    }
+  val portalDownloadEligible = updater.resolution is UpdateResolution.UpdateAvailable
+  val portalGatedReason =
+    when (val res = updater.resolution) {
+      is UpdateResolution.BuildHalted ->
+        "Downloads paused: ${res.reasonSummary}"
+      is UpdateResolution.ScheduledComingSoon ->
+        "Downloads locked until scheduled rollout opens (${res.publishAtIso.ifBlank { "pending" }})."
+      is UpdateResolution.StagedNotInSlab ->
+        "Downloads gated: your device group is outside the current staged rollout window."
+      is UpdateResolution.UpToDate ->
+        "Your device is already up to date with the latest eligible build."
+      is UpdateResolution.NoUpdateAvailable ->
+        res.reason
+      else -> null
+    }
+
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -202,7 +227,7 @@ fun UserPortalScreen(
       }
     }
 
-    // 2. Clean Device & Feed Selector (with collapsible Compatibility & Feed Source)
+    // 2. Clean Device & Region Selector
     item {
       AnimatedVisibility(
         visible = showFeedConfig,
@@ -217,13 +242,9 @@ fun UserPortalScreen(
           UserFeedAndDeviceSettingsCard(
             uiState = uiState,
             onUpdateContext = onUpdateContext,
-            onUpdateOemContext = onUpdateOemContext,
-            onToggleManualOverride = onToggleManualOverride,
             onSyncLiveTelemetry = onSyncLiveTelemetry,
             onToggleBackgroundAlerts = handleToggleAlerts,
             onTestNotification = onTestNotification,
-            onRandomizeBucket = onRandomizeBucket,
-            onImportShareConfig = onImportShareConfig,
           )
         }
       }
@@ -234,8 +255,8 @@ fun UserPortalScreen(
         Surface(
           modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
           shape = RoundedCornerShape(14.dp),
-          color = StatusCoral.copy(alpha = 0.12f),
-          border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.45f)),
+          color = StatusCoral.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.50f)),
         ) {
           Row(
             modifier = Modifier.padding(14.dp),
@@ -243,13 +264,17 @@ fun UserPortalScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
-            Text(text = updater.errorMessage, style = MaterialTheme.typography.bodyMedium)
+            Text(
+              text = updater.errorMessage,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
           }
         }
       }
     }
 
-    // 3. Resolution Outcome, OEM Diagnostics & Categorized Changelog
+    // 3. Resolution Outcome & Changelog
     if (updater.resolution != null) {
       item {
         Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
@@ -258,7 +283,7 @@ fun UserPortalScreen(
       }
     }
 
-    // 4. Separate Incremental OTA & Full ROM Downloaders
+    // 4. Direct User Downloads, Download Manager Slots, Released Builds & Local Storage
     item {
       Column(
         modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
@@ -271,28 +296,45 @@ fun UserPortalScreen(
         )
 
         if (updater.userDownloadPackages.isNotEmpty()) {
-          val isHaltedResolution = updater.resolution is UpdateResolution.BuildHalted
           SectionCard(
             title = "Direct User Downloads",
             subtitle =
-              "Verified package links from ${config.dataRoot}/downloads/${updater.device.ifBlank { "device" }}/${updater.region}.json",
+              "Official package feeds for ${updater.device.ifBlank { "device" }} (${updater.region.uppercase()})",
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              if (isHaltedResolution) {
+              if (!portalDownloadEligible && !portalGatedReason.isNullOrBlank()) {
                 Text(
-                  text = "Downloads are paused while this release is halted by the maintainer.",
+                  text = portalGatedReason,
                   style = MaterialTheme.typography.bodySmall,
-                  color = StatusCoral,
+                  color =
+                    if (updater.resolution is UpdateResolution.BuildHalted) StatusCoral
+                    else StatusAmber,
                 )
               }
               updater.userDownloadPackages.forEach { pkg ->
+                val backedRelease = fullReleaseById[pkg.releaseId] ?: pkg.toOtaRelease()
+                val packageValid =
+                  !backedRelease.halted &&
+                    backedRelease.status == ReleaseStatus.ACTIVE &&
+                    Formatters.isValidHttpUrl(backedRelease.url)
+                val canDownload = portalDownloadEligible && packageValid
+                val disabledLabel =
+                  when {
+                    updater.resolution is UpdateResolution.BuildHalted || backedRelease.halted -> "Halted"
+                    updater.resolution is UpdateResolution.ScheduledComingSoon -> "Scheduled"
+                    updater.resolution is UpdateResolution.StagedNotInSlab -> "Staged"
+                    updater.resolution is UpdateResolution.UpToDate -> "Up to Date"
+                    !Formatters.isValidHttpUrl(backedRelease.url) -> "Invalid URL"
+                    else -> "Unavailable"
+                  }
+
                 Surface(
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
                   shape = RoundedCornerShape(12.dp),
                   border =
                     BorderStroke(
                       1.dp,
-                      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f),
                     ),
                 ) {
                   Column(
@@ -306,31 +348,42 @@ fun UserPortalScreen(
                     ) {
                       Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                          text = pkg.title,
+                          text = pkg.title.ifBlank { backedRelease.romVersion.ifBlank { backedRelease.toIncremental } },
                           style = MaterialTheme.typography.titleSmall,
                           fontWeight = FontWeight.SemiBold,
+                          color = MaterialTheme.colorScheme.onSurface,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                          text = pkg.fileName,
-                          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
+                        if (pkg.fileName.isNotBlank()) {
+                          Text(
+                            text = pkg.fileName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
                       }
-                      ChannelBadge(channel = pkg.channel)
+                      ChannelBadge(channel = backedRelease.channel)
                     }
                     Text(
                       text =
-                        "${pkg.packageType.badgeLabel} • ${Formatters.formatBytes(pkg.sizeBytes)} • SHA-256 ${pkg.sha256.take(12)}...",
+                        buildString {
+                          append(backedRelease.packageType.badgeLabel)
+                          if (backedRelease.sizeBytes > 0L) {
+                            append(" • ${Formatters.formatBytes(backedRelease.sizeBytes)}")
+                          }
+                          if (backedRelease.sha256.isNotBlank()) {
+                            append(" • SHA-256 ${backedRelease.sha256.take(12)}...")
+                          }
+                        },
                       style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (pkg.changelog.isNotBlank()) {
+                    if (backedRelease.changelog.isNotBlank()) {
                       Text(
-                        text = pkg.changelog,
+                        text = backedRelease.changelog,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
@@ -342,8 +395,8 @@ fun UserPortalScreen(
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                       Button(
-                        onClick = { onStartDownload(pkg.toOtaRelease()) },
-                        enabled = !isHaltedResolution,
+                        onClick = { onStartDownload(backedRelease) },
+                        enabled = canDownload,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier =
@@ -359,14 +412,14 @@ fun UserPortalScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                          text = if (isHaltedResolution) "Halted" else "Download ROM",
+                          text = if (canDownload) "Download ROM" else disabledLabel,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                         )
                       }
                       OutlinedButton(
-                        onClick = { openExternalUrl(context, pkg.downloadUrl, onShowMessage) },
-                        enabled = !isHaltedResolution,
+                        onClick = { openExternalUrl(context, backedRelease.url, onShowMessage) },
+                        enabled = canDownload,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier = Modifier.height(48.dp),
@@ -385,6 +438,18 @@ fun UserPortalScreen(
               }
             }
           }
+        } else if (updater.fetchedReleases.isEmpty() &&
+            !updater.isChecking &&
+            updater.errorMessage == null &&
+            updater.resolution != null) {
+          EmptyStatePanel(
+            icon = Icons.Filled.Inventory2,
+            title = "No Releases Published Yet",
+            message =
+              "No downloadable ROM packages are available yet for ${updater.device.ifBlank { "this device" }} (${updater.region.uppercase()}). Tap Check for Update after publishing a release.",
+            actionLabel = "Check Again",
+            onAction = onCheckUpdates,
+          )
         }
 
         IndependentRomDownloadCard(
@@ -439,44 +504,117 @@ fun UserPortalScreen(
         }
 
         if (updater.fetchedReleases.isNotEmpty()) {
-          CollapsibleSection(
-            title = "Regional Release Archive (${updater.fetchedReleases.size})",
-            subtitle = "All builds listed in ${updater.device.ifBlank { "device" }}/${updater.region}.json",
-            initiallyExpanded = false,
-            testTag = "user_release_archive_toggle",
+          SectionCard(
+            title = "Available Releases (${updater.fetchedReleases.size})",
+            subtitle = "All builds published for ${updater.device.ifBlank { "device" }} (${updater.region.uppercase()})",
           ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               updater.fetchedReleases.forEach { rel ->
+                val releaseActive =
+                  !rel.halted &&
+                    rel.status == ReleaseStatus.ACTIVE &&
+                    Formatters.isValidHttpUrl(rel.url) &&
+                    portalDownloadEligible
                 Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                  shape = RoundedCornerShape(12.dp),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
                   modifier = Modifier.fillMaxWidth(),
                 ) {
                   Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
                     FlowRow(
                       horizontalArrangement = Arrangement.spacedBy(6.dp),
                       verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                      PackageTypeBadge(rel.packageType)
                       ChannelBadge(rel.channel)
                       ReleaseStatusBadge(rel.status)
                     }
                     Text(
-                      text = "${rel.fromIncremental} -> ${rel.toIncremental} (${Formatters.formatBytes(rel.sizeBytes)})",
+                      text =
+                        buildString {
+                          if (rel.romVersion.isNotBlank()) append("${rel.romVersion} • ")
+                          append("${rel.fromIncremental} -> ${rel.toIncremental}")
+                          if (rel.sizeBytes > 0L) append(" (${Formatters.formatBytes(rel.sizeBytes)})")
+                        },
                       style = MaterialTheme.typography.titleSmall.copy(
                         fontFamily = MonoFontFamily,
                         fontFeatureSettings = TABULAR_NUMBERS,
                       ),
+                      color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (rel.changelog.isNotBlank()) {
+                    if (rel.sha256.isNotBlank()) {
+                      Text(
+                        text = "SHA-256: ${rel.sha256.take(16)}...",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                    if (rel.halted && rel.haltReason.isNotBlank()) {
+                      Text(
+                        text = rel.haltReason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusCoral,
+                      )
+                    } else if (rel.changelog.isNotBlank()) {
                       Text(
                         text = rel.changelog,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                       )
+                    }
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Button(
+                        onClick = { onStartDownload(rel) },
+                        enabled = releaseActive,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier =
+                          Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("user_release_download_${rel.releaseId}"),
+                      ) {
+                        Icon(
+                          Icons.Filled.Download,
+                          contentDescription = null,
+                          modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text =
+                            when {
+                              releaseActive -> "Download ROM"
+                              rel.halted || rel.status == ReleaseStatus.HALTED -> "Halted"
+                              rel.status != ReleaseStatus.ACTIVE -> rel.status.label
+                              !Formatters.isValidHttpUrl(rel.url) -> "Invalid URL"
+                              else -> "Not Eligible"
+                            },
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      OutlinedButton(
+                        onClick = { openExternalUrl(context, rel.url, onShowMessage) },
+                        enabled = releaseActive,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.height(48.dp),
+                      ) {
+                        Icon(
+                          Icons.Filled.OpenInBrowser,
+                          contentDescription = "Open download in browser",
+                          modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Browser", maxLines = 1)
+                      }
                     }
                   }
                 }
@@ -500,20 +638,16 @@ fun UserPortalScreen(
 @Composable
 private fun UserFeedAndDeviceSettingsCard(
   uiState: OtaForgeUiState,
-  onUpdateContext: (String, String, String, ReleaseChannel?, Int, Boolean) -> Unit,
-  onUpdateOemContext: (String, String, String, String, Boolean, Int, Boolean) -> Unit,
-  onToggleManualOverride: (Boolean) -> Unit,
+  onUpdateContext: (String, String, ReleaseChannel?, Boolean) -> Unit,
   onSyncLiveTelemetry: () -> Unit,
   onToggleBackgroundAlerts: (Boolean) -> Unit,
   onTestNotification: () -> Unit,
-  onRandomizeBucket: () -> Unit,
-  onImportShareConfig: (String) -> Boolean,
 ) {
   val updater = uiState.updater
 
   SectionCard(
     title = "Device, Region & Update Channel",
-    subtitle = "Select your phone model, region, and current build to check for updates",
+    subtitle = "Select your device model, region, and update channel",
     trailing = { Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
   ) {
     Row(
@@ -522,7 +656,11 @@ private fun UserFeedAndDeviceSettingsCard(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-        Text("Device Profile", style = MaterialTheme.typography.labelLarge)
+        Text(
+          text = "Device Profile",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
         if (updater.hardwareLabel.isNotBlank()) {
           Text(
             text = "Hardware: ${updater.hardwareLabel}",
@@ -557,9 +695,7 @@ private fun UserFeedAndDeviceSettingsCard(
             onUpdateContext(
               dev.codename,
               updater.region,
-              updater.currentIncremental,
               updater.channelFilter,
-              updater.clientBucket,
               updater.cacheBust,
             )
           },
@@ -579,9 +715,7 @@ private fun UserFeedAndDeviceSettingsCard(
           onUpdateContext(
             it,
             updater.region,
-            updater.currentIncremental,
             updater.channelFilter,
-            updater.clientBucket,
             updater.cacheBust,
           )
         },
@@ -596,9 +730,7 @@ private fun UserFeedAndDeviceSettingsCard(
           onUpdateContext(
             updater.device,
             it,
-            updater.currentIncremental,
             updater.channelFilter,
-            updater.clientBucket,
             updater.cacheBust,
           )
         },
@@ -606,27 +738,6 @@ private fun UserFeedAndDeviceSettingsCard(
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.weight(0.75f).testTag("updater_region_input"),
-      )
-      OutlinedTextField(
-        value = updater.currentIncremental,
-        onValueChange = {
-          onUpdateContext(
-            updater.device,
-            updater.region,
-            it,
-            updater.channelFilter,
-            updater.clientBucket,
-            updater.cacheBust,
-          )
-        },
-        label = { Text("Build ID") },
-        singleLine = true,
-        textStyle =
-          MaterialTheme.typography.bodyMedium.copy(
-            fontFamily = MonoFontFamily,
-            fontFeatureSettings = TABULAR_NUMBERS,
-          ),
-        modifier = Modifier.weight(0.85f).testTag("updater_incremental_input"),
       )
     }
 
@@ -642,9 +753,7 @@ private fun UserFeedAndDeviceSettingsCard(
             onUpdateContext(
               updater.device,
               reg.code,
-              updater.currentIncremental,
               updater.channelFilter,
-              updater.clientBucket,
               updater.cacheBust,
             )
           },
@@ -654,7 +763,11 @@ private fun UserFeedAndDeviceSettingsCard(
     }
 
     Spacer(modifier = Modifier.height(10.dp))
-    Text("Preferred Channel", style = MaterialTheme.typography.labelLarge)
+    Text(
+      text = "Preferred Channel",
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
     Spacer(modifier = Modifier.height(6.dp))
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -666,9 +779,7 @@ private fun UserFeedAndDeviceSettingsCard(
           onUpdateContext(
             updater.device,
             updater.region,
-            updater.currentIncremental,
             null,
-            updater.clientBucket,
             updater.cacheBust,
           )
         },
@@ -681,9 +792,7 @@ private fun UserFeedAndDeviceSettingsCard(
             onUpdateContext(
               updater.device,
               updater.region,
-              updater.currentIncremental,
               ch,
-              updater.clientBucket,
               updater.cacheBust,
             )
           },
@@ -699,7 +808,11 @@ private fun UserFeedAndDeviceSettingsCard(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-        Text("Background OTA Update Alerts", style = MaterialTheme.typography.bodyMedium)
+        Text(
+          text = "Background OTA Update Alerts",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
         Text(
           text = "Check for system updates on Wi-Fi every 6h & notify",
           style = MaterialTheme.typography.bodySmall,
@@ -722,279 +835,6 @@ private fun UserFeedAndDeviceSettingsCard(
         Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Text("Preview Update Notification", maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-    CollapsibleSection(
-      title = "Advanced Telemetry & Rollout Group",
-      subtitle = "Android ${updater.currentOsVersion} • Battery ${updater.batteryPercent}% • Group ${updater.clientBucket}",
-      initiallyExpanded = false,
-      testTag = "user_advanced_telemetry_toggle",
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-          Text("Test Custom Device Values", style = MaterialTheme.typography.bodySmall)
-          Text(
-            text =
-              if (updater.manualTelemetryOverride) "Using custom OS, battery & network settings below"
-              else "Reading live device hardware & battery telemetry",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        Switch(
-          checked = updater.manualTelemetryOverride,
-          onCheckedChange = onToggleManualOverride,
-          modifier = Modifier.testTag("manual_telemetry_override_switch"),
-        )
-      }
-      Spacer(modifier = Modifier.height(8.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedTextField(
-          value = updater.currentOsVersion,
-          onValueChange = {
-            onUpdateOemContext(
-              it,
-              updater.carrierSku,
-              updater.hardwareRevision,
-              updater.nvId,
-              updater.isBootloaderLocked,
-              updater.batteryPercent,
-              updater.isWifiConnected,
-            )
-          },
-          label = { Text("Android OS") },
-          singleLine = true,
-          modifier = Modifier.weight(0.8f).testTag("updater_os_input"),
-        )
-        OutlinedTextField(
-          value = updater.carrierSku,
-          onValueChange = {
-            onUpdateOemContext(
-              updater.currentOsVersion,
-              it,
-              updater.hardwareRevision,
-              updater.nvId,
-              updater.isBootloaderLocked,
-              updater.batteryPercent,
-              updater.isWifiConnected,
-            )
-          },
-          label = { Text("Carrier SKU") },
-          singleLine = true,
-          modifier = Modifier.weight(1f).testTag("updater_carrier_input"),
-        )
-        OutlinedTextField(
-          value = updater.batteryPercent.toString(),
-          onValueChange = { v ->
-            val parsed = v.toIntOrNull()?.coerceIn(0, 100) ?: 0
-            onUpdateOemContext(
-              updater.currentOsVersion,
-              updater.carrierSku,
-              updater.hardwareRevision,
-              updater.nvId,
-              updater.isBootloaderLocked,
-              parsed,
-              updater.isWifiConnected,
-            )
-          },
-          label = { Text("Battery %") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-          singleLine = true,
-          textStyle =
-            MaterialTheme.typography.bodyMedium.copy(
-              fontFamily = MonoFontFamily,
-              fontFeatureSettings = TABULAR_NUMBERS,
-            ),
-          modifier = Modifier.weight(0.8f).testTag("updater_battery_input"),
-        )
-      }
-
-      Spacer(modifier = Modifier.height(8.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        OutlinedTextField(
-          value = updater.hardwareRevision,
-          onValueChange = {
-            onUpdateOemContext(
-              updater.currentOsVersion,
-              updater.carrierSku,
-              it,
-              updater.nvId,
-              updater.isBootloaderLocked,
-              updater.batteryPercent,
-              updater.isWifiConnected,
-            )
-          },
-          label = { Text("HW Revision") },
-          singleLine = true,
-          modifier = Modifier.weight(1f),
-        )
-        OutlinedTextField(
-          value = updater.nvId,
-          onValueChange = {
-            onUpdateOemContext(
-              updater.currentOsVersion,
-              updater.carrierSku,
-              updater.hardwareRevision,
-              it,
-              updater.isBootloaderLocked,
-              updater.batteryPercent,
-              updater.isWifiConnected,
-            )
-          },
-          label = { Text("NV ID") },
-          singleLine = true,
-          modifier = Modifier.weight(1f),
-        )
-      }
-
-      Spacer(modifier = Modifier.height(8.dp))
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        FilterChip(
-          selected = updater.isBootloaderLocked,
-          onClick = {
-            onUpdateOemContext(
-              updater.currentOsVersion,
-              updater.carrierSku,
-              updater.hardwareRevision,
-              updater.nvId,
-              !updater.isBootloaderLocked,
-              updater.batteryPercent,
-              updater.isWifiConnected,
-            )
-          },
-          label = {
-            Text(if (updater.isBootloaderLocked) "Bootloader: Locked" else "Bootloader: Unlocked")
-          },
-        )
-        FilterChip(
-          selected = updater.isWifiConnected,
-          onClick = {
-            onUpdateOemContext(
-              updater.currentOsVersion,
-              updater.carrierSku,
-              updater.hardwareRevision,
-              updater.nvId,
-              updater.isBootloaderLocked,
-              updater.batteryPercent,
-              !updater.isWifiConnected,
-            )
-          },
-          label = { Text(if (updater.isWifiConnected) "Network: Wi-Fi" else "Network: Mobile Data") },
-        )
-      }
-
-      Spacer(modifier = Modifier.height(8.dp))
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-          Text(
-            text = "Rollout Group: Bucket ${updater.clientBucket} (0–99)",
-            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
-          )
-          Text(
-            text = "Determines which percentage wave receives staged rollouts first",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-        IconButton(
-          onClick = onRandomizeBucket,
-          modifier = Modifier.size(48.dp).testTag("randomize_bucket_button"),
-        ) {
-          Icon(Icons.Filled.Shuffle, contentDescription = "Randomize rollout bucket")
-        }
-      }
-      Slider(
-        value = updater.clientBucket.toFloat(),
-        onValueChange = {
-          onUpdateContext(
-            updater.device,
-            updater.region,
-            updater.currentIncremental,
-            updater.channelFilter,
-            it.roundToInt(),
-            updater.cacheBust,
-          )
-        },
-        valueRange = 0f..99f,
-        modifier = Modifier.testTag("client_bucket_slider"),
-      )
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(
-          text = "Always fetch latest live feed (bypass cache)",
-          style = MaterialTheme.typography.bodySmall,
-          modifier = Modifier.weight(1f).padding(end = 8.dp),
-        )
-        Switch(
-          checked = updater.cacheBust,
-          onCheckedChange = {
-            onUpdateContext(
-              updater.device,
-              updater.region,
-              updater.currentIncremental,
-              updater.channelFilter,
-              updater.clientBucket,
-              it,
-            )
-          },
-          modifier = Modifier.testTag("cache_bust_switch"),
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.height(10.dp))
-    var shareConfigDraft by remember { mutableStateOf("") }
-    CollapsibleSection(
-      title = "Import Shared Feed Link or JSON",
-      subtitle = "Paste an otaforge://config?... deep link or shared JSON snippet",
-      initiallyExpanded = false,
-      testTag = "user_import_share_toggle",
-    ) {
-      OutlinedTextField(
-        value = shareConfigDraft,
-        onValueChange = { shareConfigDraft = it },
-        label = { Text("Shared Feed JSON or otaforge:// Link") },
-        minLines = 2,
-        maxLines = 4,
-        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-        modifier = Modifier.fillMaxWidth().testTag("user_import_share_input"),
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-      Button(
-        onClick = {
-          if (onImportShareConfig(shareConfigDraft)) {
-            shareConfigDraft = ""
-          }
-        },
-        enabled = shareConfigDraft.isNotBlank(),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("user_import_share_button"),
-      ) {
-        Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Apply Shared Feed Config")
       }
     }
   }

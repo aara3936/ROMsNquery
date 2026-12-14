@@ -262,32 +262,17 @@ fun OtaForgeRootScreen(
           ) { innerPadding ->
             UserPortalScreen(
               uiState = uiState,
-              onUpdateContext = { dev, reg, inc, ch, bucket, bust ->
+              onUpdateContext = { dev, reg, ch, bust ->
                 viewModel.updateUpdaterContext(
                   device = dev,
                   region = reg,
-                  currentIncremental = inc,
                   channelFilter = ch,
-                  clientBucket = bucket,
                   cacheBust = bust,
                 )
               },
-              onUpdateOemContext = { os, sku, hw, nv, locked, bat, wifi ->
-                viewModel.updateUpdaterContext(
-                  currentOsVersion = os,
-                  carrierSku = sku,
-                  hardwareRevision = hw,
-                  nvId = nv,
-                  isBootloaderLocked = locked,
-                  batteryPercent = bat,
-                  isWifiConnected = wifi,
-                )
-              },
-              onToggleManualOverride = viewModel::setManualTelemetryOverride,
               onSyncLiveTelemetry = viewModel::applyAutoDetectedTelemetry,
               onToggleBackgroundAlerts = viewModel::setBackgroundAlertsEnabled,
               onTestNotification = viewModel::testUpdateNotificationNow,
-              onRandomizeBucket = viewModel::randomizeClientBucket,
               onCheckUpdates = viewModel::checkForUpdates,
               onStartDownload = viewModel::startOrResumeDownload,
               onPauseDownload = viewModel::pauseDownload,
@@ -300,7 +285,6 @@ fun OtaForgeRootScreen(
               onRefreshLocalPackages = viewModel::refreshLocalPackages,
               onDeleteLocalPackage = viewModel::deleteLocalPackage,
               onClearLocalPackages = viewModel::clearDownloadedPackages,
-              onImportShareConfig = viewModel::importShareConfig,
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               modifier = Modifier.padding(innerPadding),
             )

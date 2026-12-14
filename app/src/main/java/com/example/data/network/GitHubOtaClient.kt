@@ -113,29 +113,17 @@ class GitHubOtaClient(
         }
         val manifestPath = config.manifestPath(cleanDevice, cleanRegion)
         val notFoundMsg =
-          "No OTA update manifest found (HTTP 404) at '$manifestPath' for $cleanDevice (${cleanRegion.uppercase()})."
+          "No OTA manifest published yet at '$manifestPath' for $cleanDevice (${cleanRegion.uppercase()})."
 
         val body =
-          if (readOnlyToken.isNotBlank()) {
-            fetchContentsJsonWithToken(
-              config = config,
-              path = manifestPath,
-              token = readOnlyToken,
-              notFoundMessage = notFoundMsg,
-            )
-          } else {
-            val baseUrl = buildRawFileUrl(config, manifestPath)
-            val url =
-              if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
-              else baseUrl
-            fetchRawTextWithEtagCache(
-              cacheKey = baseUrl,
-              url = url,
-              cacheBust = cacheBust,
-              notFoundMessage = notFoundMsg,
-              errorPrefix = "Checking update feed ($manifestPath)",
-            )
-          }
+          fetchRepoJsonWithFallback(
+            config = config,
+            path = manifestPath,
+            cacheBust = cacheBust,
+            readOnlyToken = readOnlyToken,
+            notFoundMessage = notFoundMsg,
+            errorPrefix = "Checking update feed ($manifestPath)",
+          )
         val parsed =
           OtaJsonCodec.parseReleases(body).getOrElse { parseErr ->
             throw IOException(
@@ -163,29 +151,17 @@ class GitHubOtaClient(
         }
         val feedPath = config.userDownloadsPath(cleanDevice, cleanRegion)
         val notFoundMsg =
-          "No User Download feed found (HTTP 404) at '$feedPath' for $cleanDevice (${cleanRegion.uppercase()})."
+          "No user download feed published yet at '$feedPath' for $cleanDevice (${cleanRegion.uppercase()})."
 
         val body =
-          if (readOnlyToken.isNotBlank()) {
-            fetchContentsJsonWithToken(
-              config = config,
-              path = feedPath,
-              token = readOnlyToken,
-              notFoundMessage = notFoundMsg,
-            )
-          } else {
-            val baseUrl = buildRawFileUrl(config, feedPath)
-            val url =
-              if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
-              else baseUrl
-            fetchRawTextWithEtagCache(
-              cacheKey = baseUrl,
-              url = url,
-              cacheBust = cacheBust,
-              notFoundMessage = notFoundMsg,
-              errorPrefix = "Fetching user download feed ($feedPath)",
-            )
-          }
+          fetchRepoJsonWithFallback(
+            config = config,
+            path = feedPath,
+            cacheBust = cacheBust,
+            readOnlyToken = readOnlyToken,
+            notFoundMessage = notFoundMsg,
+            errorPrefix = "Fetching user download feed ($feedPath)",
+          )
         OtaJsonCodec.parseUserDownloadFeed(body).getOrElse { parseErr ->
           throw IOException(
             "Invalid user download JSON at '$feedPath': ${parseErr.message ?: "Syntax error"}"
@@ -203,29 +179,17 @@ class GitHubOtaClient(
       runCatching {
         require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
         val regPath = config.registryPath()
-        val notFoundMsg = "Registry file not found (HTTP 404) at '$regPath'."
+        val notFoundMsg = "Registry file not found at '$regPath'."
 
         val body =
-          if (readOnlyToken.isNotBlank()) {
-            fetchContentsJsonWithToken(
-              config = config,
-              path = regPath,
-              token = readOnlyToken,
-              notFoundMessage = notFoundMsg,
-            )
-          } else {
-            val baseUrl = buildRawFileUrl(config, regPath)
-            val url =
-              if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
-              else baseUrl
-            fetchRawTextWithEtagCache(
-              cacheKey = baseUrl,
-              url = url,
-              cacheBust = cacheBust,
-              notFoundMessage = notFoundMsg,
-              errorPrefix = "Fetching registry ($regPath)",
-            )
-          }
+          fetchRepoJsonWithFallback(
+            config = config,
+            path = regPath,
+            cacheBust = cacheBust,
+            readOnlyToken = readOnlyToken,
+            notFoundMessage = notFoundMsg,
+            errorPrefix = "Fetching registry ($regPath)",
+          )
         OtaJsonCodec.parseRegistry(body).getOrElse { parseErr ->
           throw IOException(
             "Invalid registry JSON at '$regPath': ${parseErr.message ?: "Syntax error"}"
@@ -233,6 +197,49 @@ class GitHubOtaClient(
         }
       }
     }
+
+  private suspend fun fetchRepoJsonWithFallback(
+    config: GitHubConfig,
+    path: String,
+    cacheBust: Boolean,
+    readOnlyToken: String,
+    notFoundMessage: String,
+    errorPrefix: String,
+  ): String {
+    if (readOnlyToken.isNotBlank()) {
+      return fetchContentsJsonWithToken(
+        config = config,
+        path = path,
+        token = readOnlyToken,
+        notFoundMessage = notFoundMessage,
+      )
+    }
+    val baseUrl = buildRawFileUrl(config, path)
+    val url =
+      if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
+      else baseUrl
+    return try {
+      fetchRawTextWithEtagCache(
+        cacheKey = baseUrl,
+        url = url,
+        cacheBust = cacheBust,
+        notFoundMessage = notFoundMessage,
+        errorPrefix = errorPrefix,
+      )
+    } catch (e: HttpStatusException) {
+      if (e.code == 404) {
+        // Fallback to public GitHub Contents API in case raw CDN caches a stale 404 for newly committed files.
+        fetchContentsJsonWithToken(
+          config = config,
+          path = path,
+          token = "",
+          notFoundMessage = notFoundMessage,
+        )
+      } else {
+        throw e
+      }
+    }
+  }
 
   suspend fun testConnection(
     config: GitHubConfig,
@@ -997,7 +1004,7 @@ class GitHubOtaClient(
                 .patch(patchPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             val patchCode =
-              okHttpClient.newCall(patchReq).execute().use { resp ->
+              executeWithRetry(patchReq) { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) {
                   200
@@ -1307,15 +1314,21 @@ class GitHubOtaClient(
               ?: summary.assets.firstOrNull()
           val tagVersionMatch =
             Regex("v?(\\d+(?:\\.\\d+)+)").find("${summary.name} ${summary.body}")?.groupValues?.getOrNull(1)
+          val remoteCodeMatch =
+            Regex("(?:versionCode|build)\\s*[:=#]?\\s*(\\d+)", RegexOption.IGNORE_CASE)
+              .find("${summary.name} ${summary.body}")
+              ?.groupValues
+              ?.getOrNull(1)
+              ?.toLongOrNull()
           val remoteHasHigherSemver =
             tagVersionMatch != null && compareVersionStrings(tagVersionMatch, currentVersionName) > 0
-          val hasNewer =
-            remoteHasHigherSemver ||
-              (apkAsset != null && summary.publishedAt.isNotBlank())
+          val remoteHasHigherCode =
+            remoteCodeMatch != null && remoteCodeMatch > currentVersionCode
+          val hasNewer = remoteHasHigherSemver || remoteHasHigherCode
           val summaryMsg =
             when {
-              remoteHasHigherSemver ->
-                "Newer release $tagVersionMatch found on GitHub Releases (installed: $currentVersionName)."
+              hasNewer ->
+                "Newer release ${tagVersionMatch ?: "build $remoteCodeMatch"} found on GitHub Releases (installed: $currentVersionName)."
               apkAsset != null ->
                 "Latest CI build '${apkAsset.name}' published ${summary.publishedAt.ifBlank { "recently" }}. Installed app: v$currentVersionName ($currentVersionCode)."
               else ->
