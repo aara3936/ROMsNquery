@@ -1,0 +1,42 @@
+[
+  {
+    "release_id": "a6x-global-full-full-to-100",
+    "build_id": "AP3A.261205.001",
+    "device": "a6x",
+    "region": "global",
+    "channel": "stable",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "100",
+    "android_version": "15",
+    "security_patch": "2025-02-05",
+    "rom_version": "ForgeOS 3.3",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://qoiw1092.22333.GLnPK",
+    "size": 1850000000,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "download": {
+      "url": "https://qoiw1092.22333.GLnPK",
+      "size": 1850000000,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "changelog": "Initial stable Full ROM release for A6x in GL region (scheduled for tomorrow)."
+    },
+    "user_download": {
+      "available": true,
+      "title": "ForgeOS 3.3 • 100 (FULL ROM)",
+      "file_name": "ota_a6x_global_full_full_to_100.zip",
+      "direct_url": "https://qoiw1092.22333.GLnPK",
+      "size_bytes": 1850000000,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+]
