@@ -221,7 +221,7 @@ fun OtaGuideDialog(
         body =
           "• No Update Detected: Verify Device/alias & Region match lowercase paths on GitHub, status is Active, From Build matches (or Full ROM * exists), Rollout Wave covers your bucket (0–99), and OEM rules pass.\n" +
             "• SHA-256 Mismatch: Confirm the URL points directly to the binary ZIP (not an HTML page), re-run Auto-Hash URL in Author Releases, commit, and re-download.\n" +
-            "• Workflow Loops: OTA Forge commits include [skip ci] and repository workflows guard bot actors so manifests never loop or overwrite.",
+            "• Direct Repository Commits: OTA Forge writes directly to releases/** on main via GitHub Contents & Git Data APIs (with [skip ci])—no GitHub Actions workflows are required or triggered.",
       ),
     )
 

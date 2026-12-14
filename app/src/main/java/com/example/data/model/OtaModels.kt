@@ -243,6 +243,14 @@ data class GitHubConfig(
     else "$cleanRoot/$cleanDevice/$cleanRegion.json"
   }
 
+  fun userDownloadsPath(device: String, region: String): String {
+    val cleanRoot = dataRoot.trim().trim('/')
+    val cleanDevice = device.trim().lowercase()
+    val cleanRegion = region.trim().lowercase()
+    return if (cleanRoot.isEmpty()) "downloads/$cleanDevice/$cleanRegion.json"
+    else "$cleanRoot/downloads/$cleanDevice/$cleanRegion.json"
+  }
+
   fun registryPath(): String {
     val cleanRoot = dataRoot.trim().trim('/')
     return if (cleanRoot.isEmpty()) "registry.json" else "$cleanRoot/registry.json"
@@ -255,11 +263,30 @@ data class GitHubConfig(
     return "https://raw.githubusercontent.com/$cleanOwner/$cleanRepo/$cleanBranch/${manifestPath(device, region)}"
   }
 
+  fun rawUserDownloadsUrl(device: String, region: String): String {
+    val cleanOwner = owner.trim()
+    val cleanRepo = repo.trim()
+    val cleanBranch = branch.trim().ifEmpty { "main" }
+    return "https://raw.githubusercontent.com/$cleanOwner/$cleanRepo/$cleanBranch/${userDownloadsPath(device, region)}"
+  }
+
   fun rawRegistryUrl(): String {
     val cleanOwner = owner.trim()
     val cleanRepo = repo.trim()
     val cleanBranch = branch.trim().ifEmpty { "main" }
     return "https://raw.githubusercontent.com/$cleanOwner/$cleanRepo/$cleanBranch/${registryPath()}"
+  }
+
+  fun isDirectRepoWriteAllowed(targetPath: String): Boolean {
+    val normalized = targetPath.trim().trimStart('/').replace('\\', '/')
+    if (normalized.isEmpty() || normalized.contains("..")) return false
+    val lower = normalized.lowercase()
+    if (lower == ".github" || lower.startsWith(".github/") || lower.contains("/.github/")) {
+      return false
+    }
+    val cleanRoot = dataRoot.trim().trim('/')
+    if (cleanRoot.isEmpty()) return true
+    return normalized == cleanRoot || normalized.startsWith("$cleanRoot/")
   }
 
   fun isValidRepoConfig(): Boolean =
@@ -400,4 +427,67 @@ data class RemoteDigestProbeResult(
   val sha256: String,
   val usedSidecar: Boolean,
 )
+
+data class UserDownloadPackage(
+  val releaseId: String,
+  val title: String = "",
+  val device: String,
+  val region: String,
+  val packageType: PackageType,
+  val fromIncremental: String,
+  val toIncremental: String,
+  val romVersion: String = "",
+  val androidVersion: String = "15",
+  val securityPatch: String = "",
+  val channel: ReleaseChannel = ReleaseChannel.STABLE,
+  val fileName: String,
+  val downloadUrl: String,
+  val mirrors: List<String> = emptyList(),
+  val sizeBytes: Long,
+  val sha256: String,
+  val md5: String = "",
+  val changelog: String = "",
+  val mandatoryUpdate: Boolean = false,
+  val rolloutWindow: String = "0–100%",
+  val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
+  val batteryMinPercent: Int = 30,
+) {
+  fun toOtaRelease(): OtaRelease =
+    OtaRelease(
+      releaseId = releaseId,
+      device = device,
+      region = region,
+      channel = channel,
+      fromIncremental = fromIncremental,
+      toIncremental = toIncremental,
+      packageType = packageType,
+      androidVersion = androidVersion,
+      securityPatch = securityPatch,
+      romVersion = romVersion,
+      batteryMinPercent = batteryMinPercent,
+      networkPolicy = networkPolicy,
+      mandatoryUpdate = mandatoryUpdate,
+      status = ReleaseStatus.ACTIVE,
+      halted = false,
+      url = downloadUrl,
+      sizeBytes = sizeBytes,
+      sha256 = sha256,
+      md5 = md5,
+      mirrorUrls = mirrors,
+      changelog = changelog,
+    )
+}
+
+data class UserDownloadFeed(
+  val schema: String = USER_DOWNLOAD_SCHEMA_V1,
+  val device: String,
+  val region: String,
+  val updatedAt: String = "",
+  val packages: List<UserDownloadPackage> = emptyList(),
+) {
+  companion object {
+    const val USER_DOWNLOAD_SCHEMA_V1 = "otaforge.user_downloads.v1"
+  }
+}
+
 

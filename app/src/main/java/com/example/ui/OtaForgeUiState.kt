@@ -24,6 +24,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.RolloutTelemetrySettings
 import com.example.data.model.RolloutTelemetryStats
 import com.example.data.model.ScheduleMode
+import com.example.data.model.UserDownloadPackage
 import com.example.data.network.GitHubCommitEntry
 import com.example.data.network.RepoConnectionStatus
 import com.example.data.security.DeveloperAccessConfig
@@ -66,6 +67,7 @@ data class UpdaterUiState(
   val lastCheckedUrl: String = "",
   val errorMessage: String? = null,
   val fetchedReleases: List<OtaRelease> = emptyList(),
+  val userDownloadPackages: List<UserDownloadPackage> = emptyList(),
   val resolution: UpdateResolution? = null,
   val rawManifestPreview: String = "",
   val localPackages: List<LocalPackageFileInfo> = emptyList(),

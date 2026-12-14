@@ -85,12 +85,25 @@ data class AiAssistantUiState(
   val auditReport: AiAuditGapReport? = null,
 ) {
   companion object {
-    const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
-    val SUPPORTED_MODELS =
-      listOf(
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-pro",
-      )
+    const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+    val SUPPORTED_MODELS = listOf(DEFAULT_GEMINI_MODEL)
+
+    fun isLegacyOrRemovedModel(raw: String?): Boolean {
+      val clean = raw.orEmpty().trim().removePrefix("models/").lowercase()
+      if (clean.isEmpty()) return true
+      return clean.contains("2.5") ||
+        clean.contains("2.0") ||
+        clean.contains("1.5") ||
+        clean.contains("1.0")
+    }
+
+    fun normalizeModelId(raw: String?): String {
+      val clean = raw.orEmpty().trim().removePrefix("models/")
+      return if (clean.isEmpty() || isLegacyOrRemovedModel(clean) || clean !in SUPPORTED_MODELS) {
+        DEFAULT_GEMINI_MODEL
+      } else {
+        clean
+      }
+    }
   }
 }

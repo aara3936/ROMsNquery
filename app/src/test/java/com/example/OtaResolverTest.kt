@@ -640,4 +640,46 @@ class OtaResolverTest {
     assertEquals(4998, status.rateLimitRemaining)
     assertEquals(5000, status.rateLimitLimit)
   }
+
+  @Test
+  fun `enforces direct file commit path guards and user download package mapping`() {
+    val cfg = GitHubConfig(owner = "aara3936", repo = "ROMsNquery", branch = "main", dataRoot = "releases")
+    assertEquals("releases/downloads/lava/in.json", cfg.userDownloadsPath("lava", "in"))
+    assertEquals(
+      "https://raw.githubusercontent.com/aara3936/ROMsNquery/main/releases/downloads/lava/in.json",
+      cfg.rawUserDownloadsUrl("lava", "in"),
+    )
+    assertTrue(cfg.isDirectRepoWriteAllowed("releases/lava/in.json"))
+    assertTrue(cfg.isDirectRepoWriteAllowed("releases/downloads/lava/in.json"))
+    assertTrue(cfg.isDirectRepoWriteAllowed("releases/registry.json"))
+    assertFalse(cfg.isDirectRepoWriteAllowed(".github/workflows/release.yml"))
+    assertFalse(cfg.isDirectRepoWriteAllowed(".github/workflows/validate-ota-manifests.yml"))
+    assertFalse(cfg.isDirectRepoWriteAllowed("releases/../.github/workflows/ci.yml"))
+    assertFalse(cfg.isDirectRepoWriteAllowed("other_dir/in.json"))
+
+    val pkg =
+      com.example.data.model.UserDownloadPackage(
+        releaseId = "lava-in-full-106",
+        title = "Lava 106 Full ROM",
+        fileName = "lava_in_full_106.zip",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.STABLE,
+        packageType = PackageType.FULL,
+        fromIncremental = "*",
+        toIncremental = "106",
+        downloadUrl = "https://cdn.example.org/lava_106.zip",
+        mirrors = listOf("https://mirror.example.org/lava_106.zip"),
+        sizeBytes = 2_400_000_000L,
+        sha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        changelog = "Monthly security update",
+      )
+    val rel = pkg.toOtaRelease()
+    assertEquals("lava-in-full-106", rel.releaseId)
+    assertEquals("https://cdn.example.org/lava_106.zip", rel.url)
+    assertEquals(listOf("https://mirror.example.org/lava_106.zip"), rel.mirrorUrls)
+    assertEquals(PackageType.FULL, rel.packageType)
+    assertEquals(ReleaseStatus.ACTIVE, rel.status)
+    assertFalse(rel.halted)
+  }
 }

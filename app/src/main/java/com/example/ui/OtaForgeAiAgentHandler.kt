@@ -53,6 +53,7 @@ interface AiViewModelBridge {
   fun pushRegistryToGitHub()
   fun commitManifest(path: String)
   fun commitAllStagedManifests()
+  fun releaseAndCommitFromBuilder(customCommitMessage: String? = null)
   fun haltBuildAcrossAllRegions(targetIncrementalOrBuild: String, reason: String)
   fun setDeveloperSection(section: DeveloperSection)
   fun runSimulator()
@@ -77,7 +78,7 @@ class OtaForgeAiAgentHandler(
     val savedKey = configStore.loadGeminiApiKey()
     val defaultKey = defaultBuildConfigApiKey()
     val hasAnyKey = savedKey.isNotBlank() || defaultKey.isNotBlank()
-    val savedModel = configStore.loadAiModel()
+    val savedModel = AiAssistantUiState.normalizeModelId(configStore.loadAiModel())
     val savedMemories = configStore.loadAiMemories()
     val savedMessages = configStore.loadAiChatHistory()
 
@@ -138,7 +139,7 @@ class OtaForgeAiAgentHandler(
 
   fun selectModel(model: String) {
     bridge.touchDeveloperActivity()
-    val clean = model.trim().ifEmpty { AiAssistantUiState.DEFAULT_GEMINI_MODEL }
+    val clean = AiAssistantUiState.normalizeModelId(model)
     bridge.updateAiState { it.copy(selectedModel = clean) }
     scope.launch { configStore.saveAiModel(clean) }
   }
@@ -148,7 +149,7 @@ class OtaForgeAiAgentHandler(
     val rawKey = bridge.currentState().admin.aiAssistant.apiKeyInput.trim()
     val defaultKey = defaultBuildConfigApiKey()
     val effectiveKey = rawKey.ifEmpty { defaultKey }
-    val model = bridge.currentState().admin.aiAssistant.selectedModel
+    val model = AiAssistantUiState.normalizeModelId(bridge.currentState().admin.aiAssistant.selectedModel)
 
     if (effectiveKey.isEmpty()) {
       scope.launch { configStore.clearGeminiApiKey() }
@@ -178,10 +179,8 @@ class OtaForgeAiAgentHandler(
         )
       }
       val testResult = geminiClient.testApiKey(effectiveKey, model)
-      val nextModel = testResult.resolvedModel ?: model
-      if (testResult.resolvedModel != null) {
-        configStore.saveAiModel(nextModel)
-      }
+      val nextModel = AiAssistantUiState.normalizeModelId(testResult.resolvedModel ?: model)
+      configStore.saveAiModel(nextModel)
       bridge.updateAiState {
         it.copy(
           isTestingKey = false,
@@ -327,10 +326,11 @@ class OtaForgeAiAgentHandler(
         return@launch
       }
 
+      val activeModel = AiAssistantUiState.normalizeModelId(state.admin.aiAssistant.selectedModel)
       val result =
         geminiClient.runAgentTurn(
           apiKey = savedKey,
-          model = state.admin.aiAssistant.selectedModel,
+          model = activeModel,
           systemInstruction = buildSystemPrompt(state),
           recentHistory = historyBefore,
           userPrompt = prompt,
@@ -344,8 +344,9 @@ class OtaForgeAiAgentHandler(
         onSuccess = { turn ->
           bridge.updateAiState {
             it.copy(
+              selectedModel = activeModel,
               keyStatus = AiKeyStatus.CONNECTED,
-              keyStatusMessage = "Connected to Gemini Developer API (model: ${it.selectedModel}).",
+              keyStatusMessage = "Connected to Gemini Developer API (model: $activeModel).",
             )
           }
           refreshAuditReport()
@@ -370,6 +371,15 @@ class OtaForgeAiAgentHandler(
               it.copy(
                 keyStatus = AiKeyStatus.INVALID,
                 keyStatusMessage = "Gemini API rejected your key (${err.message}). Verify your key in API Key Setup.",
+              )
+            }
+          } else if (httpCode == 404) {
+            configStore.saveAiModel(AiAssistantUiState.DEFAULT_GEMINI_MODEL)
+            bridge.updateAiState {
+              it.copy(
+                selectedModel = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+                keyStatusMessage =
+                  "Gemini endpoint returned 404 (${err.message}). Active model locked to ${AiAssistantUiState.DEFAULT_GEMINI_MODEL}.",
               )
             }
           }
@@ -445,7 +455,15 @@ class OtaForgeAiAgentHandler(
         }
         "commit_all_staged_to_github" -> {
           bridge.commitAllStagedManifests()
-          "Started: Atomic multi-file commit of all staged manifests to GitHub."
+          "Started: Atomic multi-file commit of all staged manifests (+ user download feeds) to GitHub."
+        }
+        "release_and_commit_rom" -> {
+          applyBuilderArgsFromJson(args)
+          val commitMsg = args.optString("commit_message").trim().ifBlank { null }
+          bridge.releaseAndCommitFromBuilder(commitMsg)
+          val dev = args.optString("device").trim().ifBlank { bridge.currentState().admin.builder.device }
+          val toBuild = args.optString("to_incremental").trim().ifBlank { bridge.currentState().admin.builder.toIncremental }
+          "Started: Single-action release for '$dev' ($toBuild) writing both management manifest(s) and user download feed(s) directly to branch main."
         }
         "set_release_status_or_halt" -> {
           val path = args.optString("path").trim()
@@ -895,50 +913,7 @@ class OtaForgeAiAgentHandler(
       }
 
       "configure_release_draft" -> {
-        bridge.updateBuilder { cur ->
-          val nextRegions =
-            if (args.has("selected_regions")) {
-              args.optString("selected_regions").split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
-                .ifEmpty { cur.selectedRegions }
-            } else cur.selectedRegions
-          cur.copy(
-            device = args.optString("device").trim().lowercase(Locale.US).ifBlank { cur.device },
-            selectedRegions = nextRegions,
-            packageType = if (args.has("package_type")) PackageType.fromWire(args.optString("package_type")) else cur.packageType,
-            fromIncremental = if (args.has("from_incremental")) args.optString("from_incremental").trim() else cur.fromIncremental,
-            toIncremental = if (args.has("to_incremental")) args.optString("to_incremental").trim() else cur.toIncremental,
-            buildId = if (args.has("build_id")) args.optString("build_id").trim() else cur.buildId,
-            romVersion = if (args.has("rom_version")) args.optString("rom_version").trim() else cur.romVersion,
-            androidVersion = if (args.has("android_version")) args.optString("android_version").trim() else cur.androidVersion,
-            securityPatch = if (args.has("security_patch")) args.optString("security_patch").trim() else cur.securityPatch,
-            channel = if (args.has("channel")) ReleaseChannel.fromWire(args.optString("channel")) else cur.channel,
-            slabStart = if (args.has("slab_start")) args.optInt("slab_start", cur.slabStart).coerceIn(0, 100) else cur.slabStart,
-            slabEnd = if (args.has("slab_end")) args.optInt("slab_end", cur.slabEnd).coerceIn(0, 100) else cur.slabEnd,
-            scheduleMode = if (args.has("schedule_mode")) ScheduleMode.fromWire(args.optString("schedule_mode")) else cur.scheduleMode,
-            publishAt = if (args.has("publish_at")) args.optString("publish_at").trim() else cur.publishAt,
-            expiresAt = if (args.has("expires_at")) args.optString("expires_at").trim() else cur.expiresAt,
-            url = if (args.has("url")) args.optString("url").trim() else cur.url,
-            mirrorsInput = if (args.has("mirrors")) args.optString("mirrors").trim() else cur.mirrorsInput,
-            sizeBytesInput = if (args.has("size_bytes")) args.optLong("size_bytes", 0L).toString() else cur.sizeBytesInput,
-            sha256 = if (args.has("sha256")) args.optString("sha256").trim().lowercase(Locale.US) else cur.sha256,
-            changelog = if (args.has("changelog")) args.optString("changelog").trim() else cur.changelog,
-            secSecurity = if (args.has("sec_security")) args.optString("sec_security").trim() else cur.secSecurity,
-            secSystem = if (args.has("sec_system")) args.optString("sec_system").trim() else cur.secSystem,
-            secUi = if (args.has("sec_ui")) args.optString("sec_ui").trim() else cur.secUi,
-            secCamera = if (args.has("sec_camera")) args.optString("sec_camera").trim() else cur.secCamera,
-            secPerformance = if (args.has("sec_performance")) args.optString("sec_performance").trim() else cur.secPerformance,
-            secBugFixes = if (args.has("sec_bug_fixes")) args.optString("sec_bug_fixes").trim() else cur.secBugFixes,
-            minRequiredIncremental = if (args.has("min_required_incremental")) args.optString("min_required_incremental").trim() else cur.minRequiredIncremental,
-            forceFullRom = if (args.has("force_full_rom")) args.optBoolean("force_full_rom") else cur.forceFullRom,
-            carrierSku = if (args.has("carrier_sku")) args.optString("carrier_sku").trim() else cur.carrierSku,
-            hardwareRevision = if (args.has("hardware_revision")) args.optString("hardware_revision").trim() else cur.hardwareRevision,
-            nvId = if (args.has("nv_id")) args.optString("nv_id").trim() else cur.nvId,
-            bootloaderStatus = if (args.has("bootloader_status")) BootloaderRequirement.fromWire(args.optString("bootloader_status")) else cur.bootloaderStatus,
-            networkPolicy = if (args.has("network_policy")) NetworkPolicy.fromWire(args.optString("network_policy")) else cur.networkPolicy,
-            batteryMinPercentInput = if (args.has("battery_min_percent")) args.optInt("battery_min_percent", 30).coerceIn(0, 100).toString() else cur.batteryMinPercentInput,
-            mandatoryUpdate = if (args.has("mandatory_update")) args.optBoolean("mandatory_update") else cur.mandatoryUpdate,
-          )
-        }
+        applyBuilderArgsFromJson(args)
         val shouldStage = args.optBoolean("stage_draft", false)
         val stageResult = if (shouldStage) stageBuilderDraftAwait() else null
         val payload =
@@ -1156,6 +1131,22 @@ class OtaForgeAiAgentHandler(
           args = args,
         )
       }
+      "release_and_commit_rom" -> {
+        val cfg = bridge.currentState().gitHubConfig
+        val dev = args.optString("device").trim().lowercase(Locale.US)
+        val regCsv = args.optString("selected_regions").trim().lowercase(Locale.US)
+        val fromInc = args.optString("from_incremental").trim()
+        val toInc = args.optString("to_incremental").trim()
+        queueConfirmation(
+          toolName = toolName,
+          title = "Release & Commit $dev ($fromInc -> $toInc)?",
+          summary =
+            "Single-action release for '$dev' across regions [$regCsv]: directly writes both management control manifests (${cfg.dataRoot}/$dev/{region}.json) and user download feeds (${cfg.dataRoot}/downloads/$dev/{region}.json) to branch '${cfg.branch}'.",
+          targetScope = "$dev • $regCsv • Dual Format",
+          impact = AiConfirmationImpact.LIVE_COMMIT,
+          args = args,
+        )
+      }
       "halt_build_across_all_regions" -> {
         val device = args.optString("device").trim().lowercase()
         val build = args.optString("target_build").trim()
@@ -1174,6 +1165,53 @@ class OtaForgeAiAgentHandler(
           JSONObject().put("ok", false).put("error", "Unknown tool: $toolName"),
         )
       }
+    }
+  }
+
+  private fun applyBuilderArgsFromJson(args: JSONObject) {
+    bridge.updateBuilder { cur ->
+      val nextRegions =
+        if (args.has("selected_regions")) {
+          args.optString("selected_regions").split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+            .ifEmpty { cur.selectedRegions }
+        } else cur.selectedRegions
+      cur.copy(
+        device = args.optString("device").trim().lowercase(Locale.US).ifBlank { cur.device },
+        selectedRegions = nextRegions,
+        packageType = if (args.has("package_type")) PackageType.fromWire(args.optString("package_type")) else cur.packageType,
+        fromIncremental = if (args.has("from_incremental")) args.optString("from_incremental").trim() else cur.fromIncremental,
+        toIncremental = if (args.has("to_incremental")) args.optString("to_incremental").trim() else cur.toIncremental,
+        buildId = if (args.has("build_id")) args.optString("build_id").trim() else cur.buildId,
+        romVersion = if (args.has("rom_version")) args.optString("rom_version").trim() else cur.romVersion,
+        androidVersion = if (args.has("android_version")) args.optString("android_version").trim() else cur.androidVersion,
+        securityPatch = if (args.has("security_patch")) args.optString("security_patch").trim() else cur.securityPatch,
+        channel = if (args.has("channel")) ReleaseChannel.fromWire(args.optString("channel")) else cur.channel,
+        slabStart = if (args.has("slab_start")) args.optInt("slab_start", cur.slabStart).coerceIn(0, 100) else cur.slabStart,
+        slabEnd = if (args.has("slab_end")) args.optInt("slab_end", cur.slabEnd).coerceIn(0, 100) else cur.slabEnd,
+        scheduleMode = if (args.has("schedule_mode")) ScheduleMode.fromWire(args.optString("schedule_mode")) else cur.scheduleMode,
+        publishAt = if (args.has("publish_at")) args.optString("publish_at").trim() else cur.publishAt,
+        expiresAt = if (args.has("expires_at")) args.optString("expires_at").trim() else cur.expiresAt,
+        url = if (args.has("url")) args.optString("url").trim() else cur.url,
+        mirrorsInput = if (args.has("mirrors")) args.optString("mirrors").trim() else cur.mirrorsInput,
+        sizeBytesInput = if (args.has("size_bytes")) args.optLong("size_bytes", 0L).toString() else cur.sizeBytesInput,
+        sha256 = if (args.has("sha256")) args.optString("sha256").trim().lowercase(Locale.US) else cur.sha256,
+        changelog = if (args.has("changelog")) args.optString("changelog").trim() else cur.changelog,
+        secSecurity = if (args.has("sec_security")) args.optString("sec_security").trim() else cur.secSecurity,
+        secSystem = if (args.has("sec_system")) args.optString("sec_system").trim() else cur.secSystem,
+        secUi = if (args.has("sec_ui")) args.optString("sec_ui").trim() else cur.secUi,
+        secCamera = if (args.has("sec_camera")) args.optString("sec_camera").trim() else cur.secCamera,
+        secPerformance = if (args.has("sec_performance")) args.optString("sec_performance").trim() else cur.secPerformance,
+        secBugFixes = if (args.has("sec_bug_fixes")) args.optString("sec_bug_fixes").trim() else cur.secBugFixes,
+        minRequiredIncremental = if (args.has("min_required_incremental")) args.optString("min_required_incremental").trim() else cur.minRequiredIncremental,
+        forceFullRom = if (args.has("force_full_rom")) args.optBoolean("force_full_rom") else cur.forceFullRom,
+        carrierSku = if (args.has("carrier_sku")) args.optString("carrier_sku").trim() else cur.carrierSku,
+        hardwareRevision = if (args.has("hardware_revision")) args.optString("hardware_revision").trim() else cur.hardwareRevision,
+        nvId = if (args.has("nv_id")) args.optString("nv_id").trim() else cur.nvId,
+        bootloaderStatus = if (args.has("bootloader_status")) BootloaderRequirement.fromWire(args.optString("bootloader_status")) else cur.bootloaderStatus,
+        networkPolicy = if (args.has("network_policy")) NetworkPolicy.fromWire(args.optString("network_policy")) else cur.networkPolicy,
+        batteryMinPercentInput = if (args.has("battery_min_percent")) args.optInt("battery_min_percent", 30).coerceIn(0, 100).toString() else cur.batteryMinPercentInput,
+        mandatoryUpdate = if (args.has("mandatory_update")) args.optBoolean("mandatory_update") else cur.mandatoryUpdate,
+      )
     }
   }
 
@@ -1479,11 +1517,15 @@ Repository: ${cfg.owner}/${cfg.repo} (branch: ${cfg.branch}, data root: ${cfg.da
 
 Your core responsibilities:
 1. Execute real developer workflows using your function tools — never pretend you modified a device, manifest, or GitHub commit without calling the appropriate tool.
-2. Distinguish clearly between local staged drafts (safe to edit/prepare immediately) and live GitHub writes or destructive/emergency actions.
-3. NEVER bypass confirmation for destructive or live-impacting tools (`delete_device_profile`, `delete_region_config`, `remove_release_from_manifest`, `push_registry_to_github`, `commit_manifest_to_github`, `commit_all_staged_to_github`, `set_release_status_or_halt`, `halt_build_across_all_regions`). Calling those tools automatically creates an in-app approval card for the user to confirm.
-4. NEVER fabricate download counts, SHA-256 checksums, file sizes, or GitHub commit SHAs. If download counts are requested, call `get_release_download_metrics` (with `refresh_from_github=true` if needed) and report only real observed data.
-5. Proactively notice missing fields, unpulled regions, repo tree drift, or missing Full ROM fallbacks using `audit_release_readiness` or `list_and_compare_region_rollouts`.
-6. Remember team instructions, schedules, and reminders across sessions using `save_memory_or_plan`.
+2. DIRECT FILE COMMITS ONLY (NO GITHUB ACTIONS WORKFLOWS): All repository updates, manifests, device/region edits, rollout waves, and halts MUST be written directly into repository files under `${cfg.dataRoot}/**` on branch `${cfg.branch}` via direct GitHub file APIs. Never suggest or create `.github/workflows` files for releases.
+3. SINGLE RELEASE ACTION -> DUAL REPRESENTATION: When releasing a ROM upgrade (via `release_and_commit_rom` or `commit_manifest_to_github`), OTA Forge generates BOTH:
+   - Management / Control manifest: `${cfg.dataRoot}/{device}/{region}.json` (full metadata, rollout slab, OEM rules, halt kill-switch).
+   - User Download feed: `${cfg.dataRoot}/downloads/{device}/{region}.json` (clean direct-download entries consumed by `/user`).
+4. Distinguish clearly between local staged drafts (safe to edit/prepare immediately) and live GitHub writes or destructive/emergency actions.
+5. NEVER bypass confirmation for destructive or live-impacting tools (`delete_device_profile`, `delete_region_config`, `remove_release_from_manifest`, `push_registry_to_github`, `commit_manifest_to_github`, `commit_all_staged_to_github`, `release_and_commit_rom`, `set_release_status_or_halt`, `halt_build_across_all_regions`). Calling those tools automatically creates an in-app approval card for the user to confirm.
+6. NEVER fabricate download counts, SHA-256 checksums, file sizes, or GitHub commit SHAs. If download counts are requested, call `get_release_download_metrics` (with `refresh_from_github=true` if needed) and report only real observed data.
+7. Proactively notice missing fields, unpulled regions, repo tree drift, or missing Full ROM fallbacks using `audit_release_readiness` or `list_and_compare_region_rollouts`.
+8. Remember team instructions, schedules, and reminders across sessions using `save_memory_or_plan`.
 
 Saved Team Memory & Schedules:
 $memoriesSummary

@@ -614,6 +614,7 @@ fun DeveloperPortalShell(
                       onSaveLocalDraft = { viewModel.stageBuilderReleasesAndInspect(DeveloperSection.AUTHORING) },
                       onContinueToRollout = { viewModel.setDeveloperSection(DeveloperSection.ROLLOUT) },
                       onStageAndOpenRollout = { viewModel.stageBuilderReleasesAndInspect(DeveloperSection.ROLLOUT) },
+                      onReleaseAndCommitNow = { viewModel.releaseAndCommitFromBuilder() },
                       onNavigateSection = viewModel::setDeveloperSection,
                     )
                   }

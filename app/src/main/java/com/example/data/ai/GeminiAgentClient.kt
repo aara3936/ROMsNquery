@@ -49,8 +49,9 @@ class GeminiAgentClient(
           message = "Enter a Gemini API key from Google AI Studio (aistudio.google.com -> Get API key).",
         )
       }
+      val cleanPreferred = AiAssistantUiState.normalizeModelId(preferredModel)
       val encodedKey = URLEncoder.encode(cleanKey, "UTF-8")
-      val url = "$baseUrl/v1beta/models?pageSize=20&key=$encodedKey"
+      val url = "$baseUrl/v1beta/models?pageSize=100&key=$encodedKey"
       val req =
         Request.Builder()
           .url(url)
@@ -81,14 +82,14 @@ class GeminiAgentClient(
             for (i in 0 until modelsArr.length()) {
               val m = modelsArr.optJSONObject(i) ?: continue
               val name = m.optString("name").removePrefix("models/")
-              if (name.isNotBlank()) add(name)
+              if (name.isNotBlank() && !AiAssistantUiState.isLegacyOrRemovedModel(name)) {
+                add(name)
+              }
             }
           }
           val resolved =
-            availableNames.firstOrNull { it == preferredModel }
-              ?: availableNames.firstOrNull { it.startsWith("gemini-2.5-flash") }
-              ?: availableNames.firstOrNull { it.startsWith("gemini-") }
-              ?: preferredModel
+            availableNames.firstOrNull { it == cleanPreferred }
+              ?: cleanPreferred
           GeminiKeyTestResult(
             status = AiKeyStatus.CONNECTED,
             message = "Connected to Gemini Developer API (model: $resolved).",
@@ -115,7 +116,7 @@ class GeminiAgentClient(
       runCatching {
         val cleanKey = apiKey.trim()
         require(cleanKey.isNotEmpty()) { "Gemini API key is missing." }
-        val cleanModel = model.trim().ifEmpty { AiAssistantUiState.DEFAULT_GEMINI_MODEL }
+        val cleanModel = AiAssistantUiState.normalizeModelId(model)
         val encodedKey = URLEncoder.encode(cleanKey, "UTF-8")
         val endpoint = "$baseUrl/v1beta/models/$cleanModel:generateContent?key=$encodedKey"
 
@@ -173,7 +174,13 @@ class GeminiAgentClient(
               val body = resp.body?.string().orEmpty()
               if (!resp.isSuccessful) {
                 val msg = extractErrorMessage(body, resp.message)
-                throw GeminiHttpException(resp.code, "Gemini HTTP ${resp.code}: $msg")
+                val friendly =
+                  if (resp.code == 404) {
+                    "Gemini HTTP 404 for model '$cleanModel': $msg"
+                  } else {
+                    "Gemini HTTP ${resp.code}: $msg"
+                  }
+                throw GeminiHttpException(resp.code, friendly)
               }
               JSONObject(body)
             }
@@ -591,6 +598,35 @@ class GeminiAgentClient(
               .put("status", prop("string", "New status", listOf("active", "paused", "halted", "rolled_back", "eol", "scheduled")))
               .put("reason", prop("string", "Reason for halt/pause/change")),
           required = listOf("path", "release_id", "status"),
+        )
+      )
+      put(
+        fn(
+          name = "release_and_commit_rom",
+          description =
+            "REQUIRES USER CONFIRMATION: Single release action that prepares, validates, and directly commits BOTH the Management Control manifest (releases/{device}/{region}.json) and the clean User Download feed (releases/downloads/{device}/{region}.json) directly to branch main with no GitHub Actions workflows.",
+          properties =
+            JSONObject()
+              .put("device", prop("string", "Target device codename"))
+              .put("selected_regions", prop("string", "Comma-separated target region codes, e.g. 'in,global'"))
+              .put("package_type", prop("string", "OTA package type", listOf("incremental", "full")))
+              .put("from_incremental", prop("string", "Source incremental or '*' for Full ROM"))
+              .put("to_incremental", prop("string", "Target incremental build number"))
+              .put("build_id", prop("string", "Android build ID, e.g. AP3A.261205.001"))
+              .put("rom_version", prop("string", "ROM version string, e.g. ForgeOS 3.3"))
+              .put("android_version", prop("string", "Android OS version, e.g. 15"))
+              .put("security_patch", prop("string", "Security patch YYYY-MM-DD"))
+              .put("channel", prop("string", "Release channel", listOf("canary", "beta", "staged", "stable", "hotfix")))
+              .put("slab_start", prop("integer", "Rollout window start percent (0-100)"))
+              .put("slab_end", prop("integer", "Rollout window end percent (0-100)"))
+              .put("url", prop("string", "Direct HTTPS download URL for the ROM ZIP"))
+              .put("mirrors", prop("string", "Comma-separated mirror HTTPS URLs"))
+              .put("size_bytes", prop("integer", "Exact artifact size in bytes"))
+              .put("sha256", prop("string", "64-character SHA-256 checksum hex"))
+              .put("changelog", prop("string", "Release changelog notes"))
+              .put("mandatory_update", prop("boolean", "Mark update as mandatory"))
+              .put("commit_message", prop("string", "Optional custom Git commit message")),
+          required = listOf("device", "selected_regions", "package_type", "from_incremental", "to_incremental", "url", "size_bytes", "sha256"),
         )
       )
       put(

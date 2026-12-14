@@ -31,8 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
@@ -68,6 +70,7 @@ import com.example.data.download.DownloadStatus
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
+import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.CollapsibleSection
@@ -266,6 +269,123 @@ fun UserPortalScreen(
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onBackground,
         )
+
+        if (updater.userDownloadPackages.isNotEmpty()) {
+          val isHaltedResolution = updater.resolution is UpdateResolution.BuildHalted
+          SectionCard(
+            title = "Direct User Downloads",
+            subtitle =
+              "Verified package links from ${config.dataRoot}/downloads/${updater.device.ifBlank { "device" }}/${updater.region}.json",
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              if (isHaltedResolution) {
+                Text(
+                  text = "Downloads are paused while this release is halted by the maintainer.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = StatusCoral,
+                )
+              }
+              updater.userDownloadPackages.forEach { pkg ->
+                Surface(
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                  shape = RoundedCornerShape(12.dp),
+                  border =
+                    BorderStroke(
+                      1.dp,
+                      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    ),
+                ) {
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                          text = pkg.title,
+                          style = MaterialTheme.typography.titleSmall,
+                          fontWeight = FontWeight.SemiBold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                          text = pkg.fileName,
+                          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      ChannelBadge(channel = pkg.channel)
+                    }
+                    Text(
+                      text =
+                        "${pkg.packageType.badgeLabel} • ${Formatters.formatBytes(pkg.sizeBytes)} • SHA-256 ${pkg.sha256.take(12)}...",
+                      style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (pkg.changelog.isNotBlank()) {
+                      Text(
+                        text = pkg.changelog,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Button(
+                        onClick = { onStartDownload(pkg.toOtaRelease()) },
+                        enabled = !isHaltedResolution,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier =
+                          Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("user_direct_download_${pkg.releaseId}"),
+                      ) {
+                        Icon(
+                          Icons.Filled.Download,
+                          contentDescription = null,
+                          modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                          text = if (isHaltedResolution) "Halted" else "Download ROM",
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      }
+                      OutlinedButton(
+                        onClick = { openExternalUrl(context, pkg.downloadUrl, onShowMessage) },
+                        enabled = !isHaltedResolution,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.height(48.dp),
+                      ) {
+                        Icon(
+                          Icons.Filled.OpenInBrowser,
+                          contentDescription = "Open download in browser",
+                          modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Browser", maxLines = 1)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
 
         IndependentRomDownloadCard(
           slot = uiState.downloads.incrementalSlot,

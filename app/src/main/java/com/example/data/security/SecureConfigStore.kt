@@ -372,14 +372,18 @@ class SecureConfigStore(private val context: Context) {
   }
 
   suspend fun saveAiModel(model: String) {
-    val clean = model.trim().ifEmpty { AiAssistantUiState.DEFAULT_GEMINI_MODEL }
+    val clean = AiAssistantUiState.normalizeModelId(model)
     context.otaDataStore.edit { prefs -> prefs[Keys.AI_SELECTED_MODEL] = clean }
   }
 
-  suspend fun loadAiModel(): String =
-    context.otaDataStore.data.first()[Keys.AI_SELECTED_MODEL]
-      ?.ifBlank { null }
-      ?: AiAssistantUiState.DEFAULT_GEMINI_MODEL
+  suspend fun loadAiModel(): String {
+    val stored = context.otaDataStore.data.first()[Keys.AI_SELECTED_MODEL]
+    val normalized = AiAssistantUiState.normalizeModelId(stored)
+    if (!stored.isNullOrBlank() && stored.trim() != normalized) {
+      context.otaDataStore.edit { prefs -> prefs[Keys.AI_SELECTED_MODEL] = normalized }
+    }
+    return normalized
+  }
 
   suspend fun saveAiMemories(memories: List<AiMemoryItem>) {
     context.otaDataStore.edit { prefs ->

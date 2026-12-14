@@ -13,6 +13,7 @@ import com.example.data.model.OtaRelease
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.RemoteDigestProbeResult
 import com.example.data.model.RepoTreeScanResult
+import com.example.data.model.UserDownloadFeed
 import com.example.util.Formatters
 import java.io.IOException
 import java.io.InputStream
@@ -142,6 +143,54 @@ class GitHubOtaClient(
             )
           }
         body to parsed
+      }
+    }
+
+  suspend fun fetchUserDownloadFeed(
+    config: GitHubConfig,
+    device: String,
+    region: String,
+    cacheBust: Boolean,
+    readOnlyToken: String = "",
+  ): Result<UserDownloadFeed> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
+        val cleanDevice = device.trim().lowercase()
+        val cleanRegion = region.trim().lowercase()
+        require(cleanDevice.isNotBlank() && cleanRegion.isNotBlank()) {
+          "Device codename and region code are required."
+        }
+        val feedPath = config.userDownloadsPath(cleanDevice, cleanRegion)
+        val notFoundMsg =
+          "No User Download feed found (HTTP 404) at '$feedPath' for $cleanDevice (${cleanRegion.uppercase()})."
+
+        val body =
+          if (readOnlyToken.isNotBlank()) {
+            fetchContentsJsonWithToken(
+              config = config,
+              path = feedPath,
+              token = readOnlyToken,
+              notFoundMessage = notFoundMsg,
+            )
+          } else {
+            val baseUrl = buildRawFileUrl(config, feedPath)
+            val url =
+              if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
+              else baseUrl
+            fetchRawTextWithEtagCache(
+              cacheKey = baseUrl,
+              url = url,
+              cacheBust = cacheBust,
+              notFoundMessage = notFoundMsg,
+              errorPrefix = "Fetching user download feed ($feedPath)",
+            )
+          }
+        OtaJsonCodec.parseUserDownloadFeed(body).getOrElse { parseErr ->
+          throw IOException(
+            "Invalid user download JSON at '$feedPath': ${parseErr.message ?: "Syntax error"}"
+          )
+        }
       }
     }
 
@@ -385,6 +434,13 @@ class GitHubOtaClient(
           httpCode = 400,
           message = "Target repository file path is empty.",
           hint = "Ensure device codename and region code are populated.",
+        )
+      }
+      if (!config.isDirectRepoWriteAllowed(normalizedPath)) {
+        return@withContext GitHubCommitResult.Failure(
+          httpCode = 400,
+          message = "Blocked write to '$normalizedPath': direct file commits are restricted to '${config.dataRoot.trim().trim('/').ifEmpty { "releases" }}/**' (GitHub Actions workflows are prohibited).",
+          hint = "All OTA manifests and user download feeds must be written directly under ${config.dataRoot}/** on ${config.branch}.",
         )
       }
 
@@ -763,6 +819,10 @@ class GitHubOtaClient(
 
             val rel = if (prefix.isEmpty()) path else path.removePrefix(prefix)
             val segments = rel.split('/').filter { it.isNotEmpty() }
+            if (segments.size == 3 && segments[0].equals("downloads", ignoreCase = true)) {
+              // Paired user download feed (releases/downloads/{device}/{region}.json): valid dual representation, not an orphan device folder.
+              continue
+            }
             totalManifestFiles++
             if (segments.size == 2) {
               val dev = segments[0].trim().lowercase(Locale.US)
@@ -811,6 +871,12 @@ class GitHubOtaClient(
           "GitHub Owner, Repository, and Branch are required."
         }
         require(writes.isNotEmpty()) { "No files supplied for atomic commit." }
+        for (write in writes) {
+          val normalized = write.path.trim().trimStart('/')
+          require(config.isDirectRepoWriteAllowed(normalized)) {
+            "Blocked atomic write to '$normalized': direct file commits are restricted to '${config.dataRoot.trim().trim('/').ifEmpty { "releases" }}/**' (GitHub Actions workflows are prohibited)."
+          }
+        }
 
         val owner = encodeSegment(config.owner.trim())
         val repo = encodeSegment(config.repo.trim())

@@ -23,6 +23,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,16 @@ class IndependentDownloadManager(
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val activeJobs = ConcurrentHashMap<PackageType, Job>()
+  private val downloadClient: OkHttpClient by lazy {
+    okHttpClient
+      .newBuilder()
+      .followRedirects(true)
+      .followSslRedirects(true)
+      .connectTimeout(25, TimeUnit.SECONDS)
+      .readTimeout(120, TimeUnit.SECONDS)
+      .writeTimeout(60, TimeUnit.SECONDS)
+      .build()
+  }
   @Volatile private var historyPersistListener = onHistoryPersisted
   @Volatile private var verificationOutcomeListener = onVerificationOutcome
 
@@ -326,6 +337,19 @@ class IndependentDownloadManager(
     }
 
     activeJobs[type]?.cancel()
+    updateSlot(type) {
+      it.copy(
+        release = release,
+        status = DownloadStatus.DOWNLOADING,
+        downloadedBytes = existingBytes,
+        totalBytes = release.sizeBytes,
+        speedBytesPerSec = 0L,
+        computedSha256 = null,
+        statusMessage =
+          if (existingBytes > 0L) "Resuming from ${Formatters.formatBytes(existingBytes)}..."
+          else "Preparing download...",
+      )
+    }
     OtaDownloadService.startForegroundMonitor(context, type)
 
     val job =
@@ -356,6 +380,7 @@ class IndependentDownloadManager(
                   Request.Builder()
                     .url(targetUrl)
                     .header("User-Agent", "OTA-Forge-Android/1.0")
+                    .header("Accept", "*/*")
                 if (existingOffset > 0L) {
                   requestBuilder.header("Range", "bytes=$existingOffset-")
                   val ifRangeValidator =
@@ -386,11 +411,17 @@ class IndependentDownloadManager(
                   )
                 }
 
-                okHttpClient.newCall(requestBuilder.build()).execute().use { response ->
+                downloadClient.newCall(requestBuilder.build()).execute().use { response ->
                   if (!response.isSuccessful && response.code != 206) {
-                    if (response.code == 416 && partFile.exists()) {
+                    if (response.code == 416) {
                       partFile.delete()
                       metaFile.delete()
+                      if (existingOffset > 0L) {
+                        throw IOException("HTTP 416 Range Not Satisfiable; retrying fresh download")
+                      }
+                    }
+                    if (response.code in 500..599 || response.code == 429) {
+                      throw IOException("HTTP ${response.code}: ${response.message}")
                     }
                     throw IllegalStateException("HTTP ${response.code}: ${response.message}")
                   }
@@ -826,8 +857,9 @@ class IndependentDownloadManager(
           Request.Builder()
             .url(url.trim())
             .header("User-Agent", "OTA-Forge-Android/1.0")
+            .header("Accept", "*/*")
             .build()
-        okHttpClient.newCall(request).execute().use { response ->
+        downloadClient.newCall(request).execute().use { response ->
           if (!response.isSuccessful) {
             throw IllegalStateException("HTTP ${response.code}: ${response.message}")
           }

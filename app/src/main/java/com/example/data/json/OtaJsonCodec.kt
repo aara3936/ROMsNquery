@@ -12,6 +12,8 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.UserDownloadFeed
+import com.example.data.model.UserDownloadPackage
 import com.example.domain.OtaResolver
 import com.example.util.Formatters
 import org.json.JSONArray
@@ -430,6 +432,25 @@ object OtaJsonCodec {
       }
       obj.put("download", download)
 
+      val userDownloadObj = JSONObject()
+      val isDownloadable =
+        !release.halted &&
+          (release.status == ReleaseStatus.ACTIVE || release.status == ReleaseStatus.SCHEDULED) &&
+          Formatters.isValidHttpUrl(release.url)
+      userDownloadObj.put("available", isDownloadable)
+      userDownloadObj.put("title", buildPackageDisplayTitle(release))
+      userDownloadObj.put("file_name", derivePackageFileName(release))
+      userDownloadObj.put("direct_url", if (isDownloadable) release.url else "")
+      userDownloadObj.put("size_bytes", release.sizeBytes)
+      userDownloadObj.put("sha256", release.sha256)
+      if (!isDownloadable) {
+        userDownloadObj.put(
+          "unavailable_reason",
+          release.haltReason.ifBlank { "Release status is ${release.status.label}" },
+        )
+      }
+      obj.put("user_download", userDownloadObj)
+
       if (release.changelogSections.hasStructuredEntries()) {
         val sec = JSONObject()
         val s = release.changelogSections
@@ -450,6 +471,150 @@ object OtaJsonCodec {
       array.put(obj)
     }
     return normalizePrettyJson(array.toString(2))
+  }
+
+  fun derivePackageFileName(release: OtaRelease): String {
+    val rawUrl = release.url.trim().substringBefore('?').substringBefore('#')
+    val urlFile = rawUrl.substringAfterLast('/', "")
+    val validExt =
+      urlFile.endsWith(".zip", ignoreCase = true) ||
+        urlFile.endsWith(".img", ignoreCase = true) ||
+        urlFile.endsWith(".tar.gz", ignoreCase = true)
+    if (urlFile.isNotBlank() && validExt && !urlFile.contains(' ')) {
+      return urlFile.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+    }
+    val dev = release.device.trim().lowercase().ifEmpty { "device" }
+    val reg = release.region.trim().lowercase().ifEmpty { "global" }
+    val from = release.fromIncremental.trim().replace("*", "full").replace(Regex("[^a-zA-Z0-9._-]"), "_")
+    val to = release.toIncremental.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_")
+    return "ota_${dev}_${reg}_${release.packageType.wireValue}_${from}_to_${to}.zip"
+  }
+
+  fun buildPackageDisplayTitle(release: OtaRelease): String {
+    val osPart = release.romVersion.ifBlank { "System Update" }
+    val buildPart = release.toIncremental.ifBlank { release.buildId }
+    return "$osPart • $buildPart (${release.packageType.badgeLabel})"
+  }
+
+  fun serializeUserDownloadFeed(
+    device: String,
+    region: String,
+    releases: List<OtaRelease>,
+    updatedAtIso: String = "",
+  ): String {
+    val cleanDev = device.trim().lowercase()
+    val cleanReg = region.trim().lowercase()
+    val activePackages =
+      releases
+        .filter { rel ->
+          !rel.halted &&
+            rel.status == ReleaseStatus.ACTIVE &&
+            Formatters.isValidHttpUrl(rel.url) &&
+            rel.sizeBytes > 0L &&
+            Formatters.isValidSha256(rel.sha256)
+        }
+        .sortedWith(
+          compareByDescending<OtaRelease> { it.toIncremental.toLongOrNull() ?: 0L }
+            .thenBy { it.packageType.ordinal }
+        )
+
+    val packagesArr = JSONArray()
+    activePackages.forEach { rel ->
+      packagesArr.put(
+        JSONObject().apply {
+          put("release_id", rel.releaseId)
+          put("title", buildPackageDisplayTitle(rel))
+          put("device", rel.device.trim().lowercase())
+          put("region", rel.region.trim().lowercase())
+          put("package_type", rel.packageType.wireValue)
+          put("from_incremental", rel.fromIncremental)
+          put("to_incremental", rel.toIncremental)
+          if (rel.romVersion.isNotBlank()) put("rom_version", rel.romVersion)
+          if (rel.androidVersion.isNotBlank()) put("android_version", rel.androidVersion)
+          if (rel.securityPatch.isNotBlank()) put("security_patch", rel.securityPatch)
+          put("channel", rel.channel.wireValue)
+          put("file_name", derivePackageFileName(rel))
+          put("url", rel.url)
+          if (rel.mirrorUrls.isNotEmpty()) {
+            put("mirrors", JSONArray(rel.mirrorUrls))
+          }
+          put("size_bytes", rel.sizeBytes)
+          put("sha256", rel.sha256.trim().lowercase())
+          if (rel.md5.isNotBlank()) put("md5", rel.md5)
+          put("mandatory_update", rel.mandatoryUpdate)
+          put("rollout_window", rel.rolloutSlab.formattedWindow())
+          put("network_policy", rel.networkPolicy.wireValue)
+          put("battery_min_percent", rel.batteryMinPercent)
+          if (rel.changelog.isNotBlank()) put("changelog", rel.changelog)
+        }
+      )
+    }
+
+    val root =
+      JSONObject().apply {
+        put("schema", UserDownloadFeed.USER_DOWNLOAD_SCHEMA_V1)
+        put("device", cleanDev)
+        put("region", cleanReg)
+        if (updatedAtIso.isNotBlank()) put("updated_at", updatedAtIso)
+        put("package_count", packagesArr.length())
+        put("packages", packagesArr)
+      }
+    return normalizePrettyJson(root.toString(2))
+  }
+
+  fun parseUserDownloadFeed(jsonString: String): Result<UserDownloadFeed> = runCatching {
+    val root = JSONObject(jsonString.trimStart('\uFEFF').trim())
+    val arr = root.optJSONArray("packages") ?: JSONArray()
+    val packages = buildList {
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val mirrorsArr = o.optJSONArray("mirrors")
+        val mirrors = buildList {
+          if (mirrorsArr != null) {
+            for (m in 0 until mirrorsArr.length()) {
+              val url = mirrorsArr.optString(m).trim()
+              if (url.isNotEmpty()) add(url)
+            }
+          }
+        }
+        val pkgType = PackageType.fromWire(o.optString("package_type"))
+        val relId = o.optString("release_id")
+        val downloadUrl = o.optString("url", o.optString("direct_url"))
+        add(
+          UserDownloadPackage(
+            releaseId = relId,
+            title = o.optString("title"),
+            device = o.optString("device", root.optString("device")),
+            region = o.optString("region", root.optString("region")),
+            packageType = pkgType,
+            fromIncremental = o.optString("from_incremental", "*"),
+            toIncremental = o.optString("to_incremental"),
+            romVersion = o.optString("rom_version"),
+            androidVersion = o.optString("android_version", "15"),
+            securityPatch = o.optString("security_patch"),
+            channel = ReleaseChannel.fromWire(o.optString("channel")),
+            fileName = o.optString("file_name"),
+            downloadUrl = downloadUrl,
+            mirrors = mirrors,
+            sizeBytes = o.optLong("size_bytes", o.optLong("size", 0L)).coerceAtLeast(0L),
+            sha256 = o.optString("sha256"),
+            md5 = o.optString("md5"),
+            changelog = o.optString("changelog"),
+            mandatoryUpdate = o.optBoolean("mandatory_update", false),
+            rolloutWindow = o.optString("rollout_window", "0–100%"),
+            networkPolicy = NetworkPolicy.fromWire(o.optString("network_policy")),
+            batteryMinPercent = o.optInt("battery_min_percent", 30).coerceIn(0, 100),
+          )
+        )
+      }
+    }
+    UserDownloadFeed(
+      schema = root.optString("schema", UserDownloadFeed.USER_DOWNLOAD_SCHEMA_V1),
+      device = root.optString("device"),
+      region = root.optString("region"),
+      updatedAt = root.optString("updated_at"),
+      packages = packages,
+    )
   }
 
   fun serializeRegistry(

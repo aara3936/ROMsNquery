@@ -1,7 +1,10 @@
 package com.example
 
+import com.example.data.ai.AiAssistantUiState
 import com.example.data.ai.AiMemoryCategory
 import com.example.data.ai.AiMemoryItem
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
 import com.example.data.model.GitHubReleaseAssetInfo
@@ -144,5 +147,21 @@ class OtaAuditEngineTest {
 
     assertTrue(reply.contains("Local Workspace Audit Summary"))
     assertTrue(reply.contains("aistudio.google.com"))
+  }
+
+  @Test
+  fun geminiModelConfig_defaultsTo35FlashLiteAndMigratesLegacy25Models() {
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.DEFAULT_GEMINI_MODEL)
+    assertEquals(listOf("gemini-3.5-flash-lite"), AiAssistantUiState.SUPPORTED_MODELS)
+    assertFalse(AiAssistantUiState.SUPPORTED_MODELS.any { it.contains("2.5") })
+
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId(null))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId(""))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-flash"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-flash-lite"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("models/gemini-2.5-flash-lite"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-pro"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("models/gemini-3.5-flash-lite"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-3.5-flash-lite"))
   }
 }

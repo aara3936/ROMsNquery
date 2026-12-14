@@ -117,6 +117,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           override fun pushRegistryToGitHub() = this@OtaForgeViewModel.pushRegistryToGitHub()
           override fun commitManifest(path: String) = this@OtaForgeViewModel.commitManifest(path)
           override fun commitAllStagedManifests() = this@OtaForgeViewModel.commitAllStagedManifests()
+          override fun releaseAndCommitFromBuilder(customCommitMessage: String?) =
+            this@OtaForgeViewModel.releaseAndCommitFromBuilder(customCommitMessage)
           override fun haltBuildAcrossAllRegions(targetIncrementalOrBuild: String, reason: String) =
             this@OtaForgeViewModel.haltBuildAcrossAllRegions(targetIncrementalOrBuild, reason)
           override fun setDeveloperSection(section: DeveloperSection) =
@@ -749,14 +751,50 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           readOnlyToken = roToken,
         )
 
+      val dedicatedUserFeed =
+        gitHubClient
+          .fetchUserDownloadFeed(
+            config = config,
+            device = effectiveDevice,
+            region = effectiveRegion,
+            cacheBust = latestUpdater.cacheBust,
+            readOnlyToken = roToken,
+          )
+          .getOrNull()
+
       result.fold(
         onSuccess = { (rawJson, releases) ->
+          val blockedIds =
+            releases
+              .filter {
+                it.halted ||
+                  it.status == ReleaseStatus.HALTED ||
+                  it.status == ReleaseStatus.PAUSED ||
+                  it.status == ReleaseStatus.ROLLED_BACK
+              }
+              .map { it.releaseId }
+              .toSet()
+
+          val resolvedPackages =
+            (dedicatedUserFeed?.packages?.filterNot { it.releaseId in blockedIds }.orEmpty())
+              .ifEmpty {
+                OtaJsonCodec.parseUserDownloadFeed(
+                  OtaJsonCodec.serializeUserDownloadFeed(
+                    device = effectiveDevice,
+                    region = effectiveRegion,
+                    releases = releases,
+                    updatedAtIso = currentUtcIso(),
+                  )
+                ).getOrNull()?.packages.orEmpty()
+              }
+
           _uiState.update {
             it.copy(
               updater =
                 it.updater.copy(
                   isChecking = false,
                   fetchedReleases = releases,
+                  userDownloadPackages = resolvedPackages,
                   rawManifestPreview = rawJson,
                   errorMessage = null,
                 )
@@ -765,18 +803,36 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           reEvaluateUpdater(releases)
         },
         onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              updater =
-                it.updater.copy(
-                  isChecking = false,
-                  fetchedReleases = emptyList(),
-                  resolution = null,
-                  errorMessage =
-                    err.message
-                      ?: "Failed to fetch OTA manifest ($manifestPath).",
-                )
-            )
+          if (dedicatedUserFeed != null && dedicatedUserFeed.packages.isNotEmpty()) {
+            val fallbackReleases = dedicatedUserFeed.packages.map { it.toOtaRelease() }
+            _uiState.update {
+              it.copy(
+                updater =
+                  it.updater.copy(
+                    isChecking = false,
+                    fetchedReleases = fallbackReleases,
+                    userDownloadPackages = dedicatedUserFeed.packages,
+                    rawManifestPreview = "",
+                    errorMessage = null,
+                  )
+              )
+            }
+            reEvaluateUpdater(fallbackReleases)
+          } else {
+            _uiState.update {
+              it.copy(
+                updater =
+                  it.updater.copy(
+                    isChecking = false,
+                    fetchedReleases = emptyList(),
+                    userDownloadPackages = emptyList(),
+                    resolution = null,
+                    errorMessage =
+                      err.message
+                        ?: "Failed to fetch OTA manifest ($manifestPath).",
+                  )
+              )
+            }
           }
         },
       )
@@ -1698,6 +1754,250 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     }
   }
 
+  /**
+   * Single Release Action -> Dual Representation:
+   * Builds and validates BOTH Management Control (releases/{device}/{region}.json)
+   * AND User Download Feed (releases/downloads/{device}/{region}.json),
+   * then pushes all affected files directly to branch `main` in one atomic commit.
+   */
+  fun releaseAndCommitFromBuilder(customCommitMessage: String? = null) {
+    touchDeveloperActivity()
+    val config = _uiState.value.gitHubConfig
+    val builder = _uiState.value.admin.builder
+    val targetRegions = builder.selectedRegions.toList().sorted()
+    if (!config.isValidRepoConfig()) {
+      emitMessage("Configure GitHub Owner, Repository, and Branch first")
+      return
+    }
+    if (builder.device.isBlank() || targetRegions.isEmpty() || builder.toIncremental.isBlank()) {
+      emitMessage("Device codename, at least one target region, and Target Build ID are required")
+      return
+    }
+
+    val tokenInput = _uiState.value.admin.tokenInput.trim()
+    val hasSavedTokenFlag = _uiState.value.admin.hasSavedToken
+
+    viewModelScope.launch {
+      val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
+      if ((!hasSavedTokenFlag && tokenInput.isBlank()) || token.isBlank()) {
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                syncErrorMessage = "Release & Commit blocked: save a Fine-Grained GitHub PAT first.",
+                syncErrorHint = "Direct file commits to releases/** require a saved PAT with Contents: Read and write.",
+              )
+          )
+        }
+        emitMessage("Save a GitHub PAT with Contents write permission in Setup first")
+        return@launch
+      }
+
+      _uiState.update {
+        it.copy(
+          admin =
+            it.admin.copy(
+              isSyncingGitHub = true,
+              syncBannerMessage = null,
+              syncErrorMessage = null,
+              syncErrorHint = null,
+            )
+        )
+      }
+
+      val normalizedDevice = resolveDeviceCodename(builder.device)
+      val normalizedBuilder =
+        if (normalizedDevice == builder.device.trim().lowercase(Locale.US)) builder
+        else builder.copy(device = normalizedDevice)
+
+      val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+      val atomicWrites = mutableListOf<AtomicFileWrite>()
+      val stagedPendingUpdate = mutableMapOf<String, Triple<StagedManifest, List<OtaRelease>, String>>()
+      val updatedIso = currentUtcIso()
+      var firstPath: String? = null
+      var prepError: String? = null
+      var prepHint: String? = null
+
+      for (region in targetRegions) {
+        val cleanRegion = region.trim().lowercase(Locale.US)
+        val path = config.manifestPath(normalizedDevice, cleanRegion)
+        val userFeedPath = config.userDownloadsPath(normalizedDevice, cleanRegion)
+        val newEntry = normalizedBuilder.buildReleaseForRegion(cleanRegion)
+
+        val remoteFetch = gitHubClient.fetchContentsFile(config, normalizedDevice, cleanRegion, token)
+        val remoteRes = remoteFetch.getOrNull()
+        if (remoteRes == null) {
+          prepError = remoteFetch.exceptionOrNull()?.message ?: "Failed syncing $path before release."
+          prepHint = "Release aborted safely before modifying GitHub."
+          break
+        }
+
+        val existingStaged = stagedMap[path]
+        val currentBase =
+          if (existingStaged != null && remoteRes.existedOnGitHub && remoteRes.sha != existingStaged.remoteSha) {
+            ManifestSyncMerger.mergeReleasesNonDestructive(
+              remoteReleases = remoteRes.releases,
+              stagedReleases = existingStaged.releases,
+              originalStagedReleases = existingStaged.originalReleases,
+              explicitlyDeletedIds = existingStaged.deletedReleaseIds,
+            )
+          } else {
+            existingStaged?.releases ?: remoteRes.releases
+          }
+
+        val updatedList =
+          currentBase
+            .filterNot {
+              it.releaseId == newEntry.releaseId ||
+                (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
+                  it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
+                  it.packageType == newEntry.packageType)
+            }
+            .plus(newEntry)
+
+        val finalJson = OtaJsonCodec.serializeReleases(updatedList)
+        val validation = OtaJsonSchemaValidator.validateManifest(finalJson)
+        if (!validation.isValid) {
+          prepError = "Pre-Release Validation failed on $path (${validation.errors.size} issue(s))"
+          prepHint = validation.errors.firstOrNull()
+          val failedStaged =
+            StagedManifest(
+              path = path,
+              device = normalizedDevice,
+              region = cleanRegion,
+              remoteSha = remoteRes.sha,
+              existedOnGitHub = remoteRes.existedOnGitHub,
+              originalJson = OtaJsonCodec.serializeReleases(remoteRes.releases),
+              originalReleases = remoteRes.releases,
+              releases = updatedList,
+              editableJson = finalJson,
+              schemaValidation = validation,
+              commitMessage = "Release $normalizedDevice $cleanRegion: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} [skip ci]",
+            )
+          stagedMap[path] = failedStaged
+          if (firstPath == null) firstPath = path
+          break
+        }
+
+        val userFeedJson =
+          OtaJsonCodec.serializeUserDownloadFeed(
+            device = normalizedDevice,
+            region = cleanRegion,
+            releases = updatedList,
+            updatedAtIso = updatedIso,
+          )
+        atomicWrites += AtomicFileWrite(path = path, utf8Content = finalJson)
+        atomicWrites += AtomicFileWrite(path = userFeedPath, utf8Content = userFeedJson)
+
+        val commitMsg =
+          "Release $normalizedDevice $cleanRegion: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} (${newEntry.packageType.wireValue}) [skip ci]"
+        val draftStaged =
+          StagedManifest(
+            path = path,
+            device = normalizedDevice,
+            region = cleanRegion,
+            remoteSha = remoteRes.sha,
+            existedOnGitHub = remoteRes.existedOnGitHub,
+            originalJson = finalJson,
+            originalReleases = updatedList,
+            releases = updatedList,
+            editableJson = finalJson,
+            schemaValidation = validation,
+            commitMessage = commitMsg,
+          )
+        stagedPendingUpdate[path] = Triple(draftStaged, updatedList, finalJson)
+        if (firstPath == null) firstPath = path
+      }
+
+      if (prepError != null) {
+        _uiState.update { state ->
+          state.copy(
+            admin =
+              state.admin.copy(
+                isSyncingGitHub = false,
+                stagedManifests = stagedMap,
+                activeManifestPath = firstPath ?: state.admin.activeManifestPath,
+                syncErrorMessage = prepError,
+                syncErrorHint = prepHint,
+              )
+          )
+        }
+        persistStagedDraftsAsync()
+        return@launch
+      }
+
+      val buildLabel = "${normalizedBuilder.fromIncremental} -> ${normalizedBuilder.toIncremental}"
+      val effectiveMsg =
+        customCommitMessage?.trim()?.takeIf { it.isNotEmpty() }
+          ?: "Release $normalizedDevice $buildLabel across ${targetRegions.joinToString(",")} (management + user downloads) [skip ci]"
+
+      val commitRes =
+        gitHubClient.commitFilesAtomically(
+          config = config,
+          writes = atomicWrites,
+          commitMessage = effectiveMsg,
+          token = token,
+        )
+
+      commitRes.fold(
+        onSuccess = { batch ->
+          for ((path, triple) in stagedPendingUpdate) {
+            val (draft, releasesList, jsonPayload) = triple
+            val freshBlobSha = runCatching { gitHubClient.fetchRemoteFileSha(config, path, token) }.getOrNull()
+            stagedMap[path] =
+              draft.copy(
+                remoteSha = freshBlobSha ?: batch.commitSha,
+                existedOnGitHub = true,
+                originalJson = jsonPayload,
+                originalReleases = releasesList,
+                deletedReleaseIds = emptySet(),
+                isExplicitSnapshotRevert = false,
+                hasShaConflict = false,
+                lastCommitUrl = batch.commitUrl,
+                lastSyncStatus = "Released dual format (${batch.commitSha.take(7)})",
+              )
+          }
+          _uiState.update { state ->
+            state.copy(
+              admin =
+                state.admin.copy(
+                  isSyncingGitHub = false,
+                  stagedManifests = stagedMap,
+                  activeManifestPath = firstPath ?: state.admin.activeManifestPath,
+                  syncErrorMessage = null,
+                  syncErrorHint = null,
+                  syncBannerMessage =
+                    "Released $normalizedDevice $buildLabel across ${targetRegions.size} region(s): wrote management manifests + user download feeds (${batch.commitSha.take(7)}).",
+                  inspector =
+                    state.admin.inspector.copy(
+                      device = normalizedDevice,
+                      region = targetRegions.first(),
+                    ),
+                )
+            )
+          }
+          persistStagedDraftsAsync()
+          runSimulator()
+          firstPath?.let { fetchCommitHistory(it) }
+          emitMessage("Released & committed ${targetRegions.size} region(s) (${batch.commitSha.take(7)})")
+        },
+        onFailure = { err ->
+          _uiState.update { state ->
+            state.copy(
+              admin =
+                state.admin.copy(
+                  isSyncingGitHub = false,
+                  stagedManifests = stagedMap,
+                  syncErrorMessage = "Release commit failed: ${err.message ?: "Error"}",
+                  syncErrorHint = "Verify GitHub PAT Contents: Read and write permission and network connectivity.",
+                )
+            )
+          }
+        },
+      )
+    }
+  }
+
   // -------------------- DEVELOPER: SLAB PROMOTION, KILL-SWITCH & SYNC --------------------
 
   fun promoteReleaseSlab(path: String, releaseId: String) {
@@ -2184,23 +2484,36 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    val targetSha = if (remote.existedOnGitHub) remote.sha else null
-    val commitRes =
-      gitHubClient.commitContentsFile(
+    val mgmtWrite = AtomicFileWrite(path = staged.path, utf8Content = finalJson)
+    val userFeedJson =
+      OtaJsonCodec.serializeUserDownloadFeed(
+        device = staged.device,
+        region = staged.region,
+        releases = finalReleases,
+        updatedAtIso = currentUtcIso(),
+      )
+    val userWrite =
+      AtomicFileWrite(
+        path = config.userDownloadsPath(staged.device, staged.region),
+        utf8Content = userFeedJson,
+      )
+    val commitMessage = staged.commitMessage.ifBlank { "Update ${staged.path} + user downloads [skip ci]" }
+
+    val atomicRes =
+      gitHubClient.commitFilesAtomically(
         config = config,
-        path = staged.path,
-        jsonContent = finalJson,
-        sha = targetSha,
-        commitMessage = staged.commitMessage.ifBlank { "Update ${staged.path}" },
+        writes = listOf(mgmtWrite, userWrite),
+        commitMessage = commitMessage,
         token = token,
-        autoResolveSha = false,
       )
 
-    return when (commitRes) {
-      is GitHubCommitResult.Success -> {
+    return atomicRes.fold(
+      onSuccess = { batch ->
+        val latestBlobSha =
+          runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, token) }.getOrNull()
         val nextStaged =
           staged.copy(
-            remoteSha = commitRes.newSha,
+            remoteSha = latestBlobSha ?: batch.commitSha,
             existedOnGitHub = true,
             originalJson = finalJson,
             originalReleases = finalReleases,
@@ -2211,20 +2524,36 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             isExplicitSnapshotRevert = false,
             schemaValidation = finalValidation,
             hasShaConflict = false,
-            lastCommitUrl = commitRes.commitUrl,
+            lastCommitUrl = batch.commitUrl,
             lastSyncStatus =
-              if (needsMerge) "Merged & committed (${commitRes.newSha?.take(7) ?: "ok"})"
-              else "Committed (${commitRes.newSha?.take(7) ?: "ok"})",
+              if (needsMerge) "Merged & committed dual files (${batch.commitSha.take(7)})"
+              else "Committed dual files (${batch.commitSha.take(7)})",
           )
-        nextStaged to commitRes
-      }
-      is GitHubCommitResult.ShaConflict -> {
-        staged.copy(hasShaConflict = true, lastSyncStatus = "SHA conflict (409)") to commitRes
-      }
-      is GitHubCommitResult.Failure -> {
-        staged to commitRes
-      }
-    }
+        nextStaged to
+          GitHubCommitResult.Success(
+            path = staged.path,
+            newSha = latestBlobSha ?: batch.commitSha,
+            commitUrl = batch.commitUrl,
+          )
+      },
+      onFailure = { err ->
+        val isConflict = err.message?.contains("409") == true
+        if (isConflict) {
+          staged.copy(hasShaConflict = true, lastSyncStatus = "SHA conflict (409)") to
+            GitHubCommitResult.ShaConflict(
+              path = staged.path,
+              message = err.message ?: "Concurrent remote change (409)",
+            )
+        } else {
+          staged to
+            GitHubCommitResult.Failure(
+              httpCode = 0,
+              message = err.message ?: "Failed direct dual-file commit for ${staged.path}",
+              hint = "Ensure Fine-Grained PAT grants Contents: Read and write and retry.",
+            )
+        }
+      },
+    )
   }
 
   fun commitManifest(path: String) {
@@ -2416,7 +2745,19 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           prepHint = finalValidation.errors.firstOrNull()
           break
         }
+        val userFeedJson =
+          OtaJsonCodec.serializeUserDownloadFeed(
+            device = staged.device,
+            region = staged.region,
+            releases = finalReleases,
+            updatedAtIso = currentUtcIso(),
+          )
         atomicWrites += AtomicFileWrite(path = staged.path, utf8Content = finalJson)
+        atomicWrites +=
+          AtomicFileWrite(
+            path = config.userDownloadsPath(staged.device, staged.region),
+            utf8Content = userFeedJson,
+          )
         mergedManifestPayloads[staged.path] = finalReleases to finalJson
       }
 
@@ -2436,7 +2777,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       }
 
       val batchMessage =
-        "Batch sync ${atomicWrites.size} OTA manifest(s): ${manifests.take(3).joinToString(", ") { "${it.device}/${it.region}" }} [skip ci]"
+        "Batch sync ${manifests.size} OTA target(s) (${atomicWrites.size} files): ${manifests.take(3).joinToString(", ") { "${it.device}/${it.region}" }} [skip ci]"
       val atomicRes =
         gitHubClient.commitFilesAtomically(
           config = config,
@@ -3150,7 +3491,19 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             val json = OtaJsonCodec.serializeReleases(updatedReleases)
             val validation = OtaJsonSchemaValidator.validateManifest(json)
             if (validation.isValid) {
+              val userFeedJson =
+                OtaJsonCodec.serializeUserDownloadFeed(
+                  device = targetDevice,
+                  region = reg.code,
+                  releases = updatedReleases,
+                  updatedAtIso = currentUtcIso(),
+                )
               writes += AtomicFileWrite(path = fetched.path, utf8Content = json)
+              writes +=
+                AtomicFileWrite(
+                  path = config.userDownloadsPath(targetDevice, reg.code),
+                  utf8Content = userFeedJson,
+                )
               stagedMap[fetched.path] =
                 StagedManifest(
                   path = fetched.path,

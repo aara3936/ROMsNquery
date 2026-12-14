@@ -7,8 +7,13 @@ import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
 import com.example.data.json.ConfigShareCodec
 import com.example.data.json.OtaJsonCodec
+import com.example.data.model.AtomicFileWrite
+import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
+import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
+import com.example.data.model.ReleaseChannel
+import com.example.data.model.ReleaseStatus
 import com.example.data.model.ShareableOtaConfig
 import com.example.data.network.GitHubCommitResult
 import com.example.data.network.GitHubOtaClient
@@ -246,5 +251,141 @@ class ExampleRobolectricTest {
 
     val noChannel = ConfigShareCodec.parse("""{"owner":"a","repo":"b"}""").getOrThrow()
     assertNull(noChannel.channel)
+  }
+
+  @Test
+  fun `blocks workflow commits and skips downloads subfolder during repo tree scan`() =
+    runTest {
+      var networkCalled = false
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor(
+            Interceptor { chain ->
+              val req = chain.request()
+              if (req.url.encodedPath.contains("/git/trees/")) {
+                val treeJson =
+                  """
+                  {
+                    "tree": [
+                      {"path": "releases/registry.json", "type": "blob"},
+                      {"path": "releases/lava/in.json", "type": "blob"},
+                      {"path": "releases/downloads/lava/in.json", "type": "blob"}
+                    ]
+                  }
+                  """.trimIndent()
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(treeJson.toResponseBody("application/json".toMediaType()))
+                  .build()
+              } else {
+                networkCalled = true
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body("{}".toResponseBody("application/json".toMediaType()))
+                  .build()
+              }
+            }
+          )
+          .build()
+
+      val client = GitHubOtaClient(okHttpClient = mockClient)
+      val cfg = GitHubConfig()
+
+      val blockedWorkflow =
+        client.commitContentsFile(
+          config = cfg,
+          path = ".github/workflows/release.yml",
+          jsonContent = "name: bad\n",
+          sha = null,
+          commitMessage = "Attempt workflow write",
+          token = "pat_test",
+        )
+      assertTrue(blockedWorkflow is GitHubCommitResult.Failure)
+      assertFalse(networkCalled)
+
+      val blockedAtomic =
+        client.commitFilesAtomically(
+          config = cfg,
+          writes = listOf(AtomicFileWrite(path = ".github/workflows/release.yml", utf8Content = "name: bad\n")),
+          commitMessage = "Attempt atomic workflow write",
+          token = "pat_test",
+        )
+      assertTrue(blockedAtomic.isFailure)
+      assertFalse(networkCalled)
+
+      val scanResult =
+        client
+          .scanReleaseTree(
+            config = cfg,
+            token = "pat_test",
+            registeredDevices = listOf(DeviceRegistryEntry(codename = "lava", displayName = "Lava")),
+          )
+          .getOrThrow()
+      assertEquals(1, scanResult.totalManifestFiles)
+      assertEquals(listOf("lava"), scanResult.discoveredDevices)
+      assertEquals(listOf("in"), scanResult.deviceRegionsMap["lava"])
+      assertFalse(scanResult.discoveredDevices.contains("downloads"))
+      assertTrue(scanResult.unlistedDevices.isEmpty())
+      assertTrue(scanResult.orphanManifests.isEmpty())
+    }
+
+  @Test
+  fun `serializes dual-format management manifest and direct user download feed`() {
+    val activeFull =
+      OtaRelease(
+        releaseId = "rel-full-106",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.STABLE,
+        fromIncremental = "*",
+        toIncremental = "106",
+        packageType = PackageType.FULL,
+        status = ReleaseStatus.ACTIVE,
+        url = "https://cdn.example.org/full_106.zip",
+        sizeBytes = 2_400_000_000L,
+        sha256 = "b".repeat(64),
+      )
+    val haltedInc =
+      OtaRelease(
+        releaseId = "rel-inc-100-105",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.STABLE,
+        fromIncremental = "100",
+        toIncremental = "105",
+        packageType = PackageType.INCREMENTAL,
+        halted = true,
+        url = "https://cdn.example.org/inc_100-105.zip",
+        sizeBytes = 120_000_000L,
+        sha256 = "a".repeat(64),
+      )
+    val pausedFull =
+      activeFull.copy(releaseId = "rel-full-107", toIncremental = "107", status = ReleaseStatus.PAUSED)
+
+    val managementJson = OtaJsonCodec.serializeReleases(listOf(activeFull, haltedInc, pausedFull))
+    assertTrue(managementJson.contains("\"user_download\""))
+    assertTrue(managementJson.contains("\"rollout_slab\""))
+    assertEquals(3, OtaJsonCodec.parseReleases(managementJson).getOrThrow().size)
+
+    val userFeedJson =
+      OtaJsonCodec.serializeUserDownloadFeed(
+        device = "lava",
+        region = "in",
+        releases = listOf(activeFull, haltedInc, pausedFull),
+        updatedAtIso = "2026-12-13T12:00:00Z",
+      )
+    val parsedFeed = OtaJsonCodec.parseUserDownloadFeed(userFeedJson).getOrThrow()
+    assertEquals("otaforge.user_downloads.v1", parsedFeed.schema)
+    assertEquals("lava", parsedFeed.device)
+    assertEquals("in", parsedFeed.region)
+    assertEquals(1, parsedFeed.packages.size)
+    assertEquals("rel-full-106", parsedFeed.packages.first().releaseId)
+    assertEquals(activeFull.url, parsedFeed.packages.first().downloadUrl)
   }
 }

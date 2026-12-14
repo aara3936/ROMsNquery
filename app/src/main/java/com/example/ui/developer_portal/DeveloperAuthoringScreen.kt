@@ -109,6 +109,7 @@ fun DeveloperAuthoringScreen(
   onSaveLocalDraft: () -> Unit = {},
   onContinueToRollout: () -> Unit,
   onStageAndOpenRollout: () -> Unit,
+  onReleaseAndCommitNow: () -> Unit = {},
   onNavigateSection: (DeveloperSection) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -903,6 +904,43 @@ fun DeveloperAuthoringScreen(
               }
             }
           }
+          Spacer(modifier = Modifier.height(8.dp))
+          Button(
+            onClick = onReleaseAndCommitNow,
+            enabled = !admin.isSyncingGitHub && isConnected,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("release_and_commit_now_button"),
+          ) {
+            if (admin.isSyncingGitHub) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary,
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Committing Dual Manifests...", maxLines = 1)
+            } else {
+              Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                "Release & Commit Now (${b.selectedRegions.size})",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text =
+              "Single action writes both management controls (${config.dataRoot}/{device}/{region}.json) and User Portal downloads (${config.dataRoot}/downloads/{device}/{region}.json) directly to branch ${config.branch} with zero GitHub Actions workflows.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
           Spacer(modifier = Modifier.height(8.dp))
           OutlinedButton(
             onClick = onContinueToRollout,

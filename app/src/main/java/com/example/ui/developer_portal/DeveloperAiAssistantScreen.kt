@@ -271,17 +271,18 @@ fun DeveloperAiAssistantScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                  text = "Model",
+                  text = "Model (Active Default: models/${AiAssistantUiState.DEFAULT_GEMINI_MODEL})",
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val normalizedModel = AiAssistantUiState.normalizeModelId(ai.selectedModel)
                 FlowRow(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                   AiAssistantUiState.SUPPORTED_MODELS.forEach { modelId ->
                     FilterChip(
-                      selected = ai.selectedModel == modelId,
+                      selected = normalizedModel == modelId,
                       onClick = { onSelectModel(modelId) },
                       label = { Text(modelId, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily)) },
                     )
