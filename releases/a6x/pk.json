@@ -1,1 +1,41 @@
-[]
+[
+  {
+    "release_id": "a6x-pk-full-full-to-105",
+    "build_id": "AP3A.261205.001",
+    "device": "a6x",
+    "region": "pk",
+    "channel": "stable",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "105",
+    "android_version": "15",
+    "security_patch": "2026-12-05",
+    "rom_version": "ForgeOS 3.2",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://canary.candyOS102.B019",
+    "size": 3620199,
+    "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+    "download": {
+      "url": "https://canary.candyOS102.B019",
+      "size": 3620199,
+      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b"
+    },
+    "user_download": {
+      "available": true,
+      "title": "ForgeOS 3.2 • 105 (FULL ROM)",
+      "file_name": "ota_a6x_pk_full_full_to_105.zip",
+      "direct_url": "https://canary.candyOS102.B019",
+      "size_bytes": 3620199,
+      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b"
+    }
+  }
+]
