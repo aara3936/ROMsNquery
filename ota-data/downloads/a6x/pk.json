@@ -1,0 +1,31 @@
+{
+  "schema": "otaforge.user_downloads.v1",
+  "device": "a6x",
+  "region": "pk",
+  "updated_at": "2026-12-14T02:33:02Z",
+  "package_count": 1,
+  "packages": [
+    {
+      "release_id": "a6x-pk-full-full-to-100",
+      "title": "ForgeOS 3.3 • 100 (FULL ROM)",
+      "device": "a6x",
+      "region": "pk",
+      "package_type": "full",
+      "from_incremental": "*",
+      "to_incremental": "100",
+      "rom_version": "ForgeOS 3.3",
+      "android_version": "15",
+      "security_patch": "2025-02-05",
+      "channel": "stable",
+      "file_name": "ota_a6x_pk_full_full_to_100.zip",
+      "url": "https://qoiw1092.22333.GLnPK",
+      "size_bytes": 1850000000,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "mandatory_update": false,
+      "rollout_window": "0–100%",
+      "network_policy": "wifi_and_cellular",
+      "battery_min_percent": 30,
+      "changelog": "Initial stable Full ROM release for A6x in PK region."
+    }
+  ]
+}
