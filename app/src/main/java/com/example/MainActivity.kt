@@ -7,11 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,15 +16,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -57,16 +49,16 @@ import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeViewModel
 import com.example.ui.PortalRoute
 import com.example.ui.components.FloatingGlassBarSurface
+import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.OtaGuideDialog
 import com.example.ui.developer_portal.DeveloperPortalShell
 import com.example.ui.entry.PortalEntryScreen
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.OtaForgeTheme
-import com.example.ui.theme.forgeSnappySpring
-import com.example.ui.theme.forgeSpring
-import com.example.ui.theme.forgeTween
+import com.example.ui.theme.forgeScreenTransition
 import com.example.ui.user_portal.UserPortalScreen
 import kotlinx.coroutines.launch
 
@@ -149,19 +141,8 @@ fun OtaForgeRootScreen(
     AnimatedContent(
       targetState = uiState.portalRoute,
       transitionSpec = {
-        if (reducedMotion) {
-          fadeIn(forgeTween(0, true)) togetherWith fadeOut(forgeTween(0, true))
-        } else {
-          val forward = targetState.ordinal >= initialState.ordinal
-          (fadeIn(forgeSnappySpring()) +
-            slideInHorizontally(forgeSpring()) { w ->
-              if (forward) w / 8 else -w / 8
-            }) togetherWith
-            (fadeOut(forgeSnappySpring()) +
-              slideOutHorizontally(forgeSnappySpring()) { w ->
-                if (forward) -w / 10 else w / 10
-              })
-        }
+        val forward = targetState.ordinal >= initialState.ordinal
+        forgeScreenTransition(forward = forward, reducedMotion = reducedMotion)
       },
       label = "portal_route_transition",
     ) { route ->
@@ -201,7 +182,7 @@ fun OtaForgeRootScreen(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
               ) {
                 FloatingGlassBarSurface(
-                  shape = RoundedCornerShape(18.dp),
+                  shape = ForgeShapeTokens.Medium,
                   glowColor = MaterialTheme.colorScheme.primary,
                   modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -236,18 +217,20 @@ fun OtaForgeRootScreen(
                       }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                      IconButton(
+                      ForgeIconButton(
                         onClick = viewModel::toggleDarkTheme,
-                        modifier = Modifier.size(48.dp).testTag("user_toggle_theme"),
+                        glowColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("user_toggle_theme"),
                       ) {
                         Icon(
                           imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                           contentDescription = "Toggle theme",
                         )
                       }
-                      IconButton(
+                      ForgeIconButton(
                         onClick = { viewModel.navigateToPortal(PortalRoute.ENTRY) },
-                        modifier = Modifier.size(48.dp).testTag("user_switch_portal_button"),
+                        glowColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("user_switch_portal_button"),
                       ) {
                         Icon(
                           imageVector = Icons.AutoMirrored.Filled.ExitToApp,

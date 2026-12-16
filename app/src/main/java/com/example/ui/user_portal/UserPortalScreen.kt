@@ -7,11 +7,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Inventory2
@@ -36,18 +30,9 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,16 +56,27 @@ import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeGlassAlertDialog
+import com.example.ui.components.ForgeGlassBanner
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextField
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgeSnappySpring
-import com.example.ui.theme.forgeSpatialSpring
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
+import com.example.ui.theme.forgeItemMotion
 import com.example.util.Formatters
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -125,31 +121,17 @@ fun UserPortalScreen(
   }
 
   updater.pendingMismatchExportType?.let { mismatchType ->
-    AlertDialog(
+    ForgeGlassAlertDialog(
       onDismissRequest = onDismissMismatchExport,
-      title = { Text("SHA-256 Verification Mismatch") },
-      text = {
-        Text(
-          "The downloaded ${mismatchType.badgeLabel} ZIP failed its SHA-256 checksum check. Flashing a corrupted package can fail or brick a partition. Do you still want to export it?",
-        )
-      },
-      confirmButton = {
-        Button(
-          onClick = onConfirmMismatchExport,
-          colors = ButtonDefaults.buttonColors(containerColor = StatusCoral),
-          modifier = Modifier.testTag("confirm_mismatch_export_button"),
-        ) {
-          Text("Export Anyway")
-        }
-      },
-      dismissButton = {
-        TextButton(
-          onClick = onDismissMismatchExport,
-          modifier = Modifier.testTag("cancel_mismatch_export_button"),
-        ) {
-          Text("Cancel")
-        }
-      },
+      title = "SHA-256 Verification Mismatch",
+      message =
+        "The downloaded ${mismatchType.badgeLabel} ZIP failed its SHA-256 checksum check. Flashing a corrupted package can fail or brick a partition. Do you still want to export it?",
+      confirmLabel = "Export Anyway",
+      onConfirm = onConfirmMismatchExport,
+      dismissLabel = "Cancel",
+      accentColor = StatusCoral,
+      confirmTestTag = "confirm_mismatch_export_button",
+      dismissTestTag = "cancel_mismatch_export_button",
     )
   }
 
@@ -216,8 +198,8 @@ fun UserPortalScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     // 1. Primary System Update Hero Card
-    item {
-      Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+    item(key = "user_hero") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth()) {
         SystemUpdateHeroCard(
           uiState = uiState,
           onCheckUpdates = onCheckUpdates,
@@ -228,15 +210,12 @@ fun UserPortalScreen(
     }
 
     // 2. Clean Device & Region Selector
-    item {
+    item(key = "user_settings") {
       AnimatedVisibility(
         visible = showFeedConfig,
-        enter =
-          fadeIn(forgeSnappySpring(reducedMotion)) +
-            expandVertically(forgeSpatialSpring(reducedMotion)),
-        exit =
-          fadeOut(forgeSnappySpring(reducedMotion)) +
-            shrinkVertically(forgeSpatialSpring(reducedMotion)),
+        enter = forgeExpandEnter(reducedMotion),
+        exit = forgeCollapseExit(reducedMotion),
+        modifier = forgeItemMotion(reducedMotion),
       ) {
         Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
           UserFeedAndDeviceSettingsCard(
@@ -251,15 +230,12 @@ fun UserPortalScreen(
     }
 
     if (updater.errorMessage != null) {
-      item {
-        Surface(
-          modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-          shape = RoundedCornerShape(14.dp),
-          color = StatusCoral.copy(alpha = 0.14f),
-          border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.50f)),
+      item(key = "user_error_banner") {
+        ForgeGlassBanner(
+          accentColor = StatusCoral,
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp),
         ) {
           Row(
-            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -276,17 +252,17 @@ fun UserPortalScreen(
 
     // 3. Resolution Outcome & Changelog
     if (updater.resolution != null) {
-      item {
-        Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+      item(key = "user_resolution") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth()) {
           UserResolutionCard(resolution = updater.resolution)
         }
       }
     }
 
     // 4. Direct User Downloads, Download Manager Slots, Released Builds & Local Storage
-    item {
+    item(key = "user_packages_section") {
       Column(
-        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Text(
@@ -328,19 +304,17 @@ fun UserPortalScreen(
                     else -> "Unavailable"
                   }
 
-                Surface(
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                  shape = RoundedCornerShape(12.dp),
-                  border =
-                    BorderStroke(
-                      1.dp,
-                      MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f),
-                    ),
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Medium,
+                  cornerRadius = ForgeCornerRadius.Medium,
+                  glowColor =
+                    if (canDownload) MaterialTheme.colorScheme.primary
+                    else StatusAmber,
+                  accentHighlighted = canDownload,
+                  contentPadding = 14.dp,
+                  modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Column(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.SpaceBetween,
@@ -394,15 +368,13 @@ fun UserPortalScreen(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                      Button(
+                      ForgeButton(
                         onClick = { onStartDownload(backedRelease) },
                         enabled = canDownload,
-                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier =
                           Modifier
                             .weight(1f)
-                            .height(48.dp)
                             .testTag("user_direct_download_${pkg.releaseId}"),
                       ) {
                         Icon(
@@ -417,12 +389,10 @@ fun UserPortalScreen(
                           overflow = TextOverflow.Ellipsis,
                         )
                       }
-                      OutlinedButton(
+                      ForgeOutlinedButton(
                         onClick = { openExternalUrl(context, backedRelease.url, onShowMessage) },
                         enabled = canDownload,
-                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.height(48.dp),
                       ) {
                         Icon(
                           Icons.Filled.OpenInBrowser,
@@ -515,16 +485,14 @@ fun UserPortalScreen(
                     rel.status == ReleaseStatus.ACTIVE &&
                     Formatters.isValidHttpUrl(rel.url) &&
                     portalDownloadEligible
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.36f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Medium,
+                  cornerRadius = ForgeCornerRadius.Medium,
+                  glowColor = if (releaseActive) MaterialTheme.colorScheme.primary else StatusCoral,
+                  contentPadding = 14.dp,
                   modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(
                       horizontalArrangement = Arrangement.spacedBy(6.dp),
                       verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -570,15 +538,13 @@ fun UserPortalScreen(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                      Button(
+                      ForgeButton(
                         onClick = { onStartDownload(rel) },
                         enabled = releaseActive,
-                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         modifier =
                           Modifier
                             .weight(1f)
-                            .height(48.dp)
                             .testTag("user_release_download_${rel.releaseId}"),
                       ) {
                         Icon(
@@ -600,12 +566,10 @@ fun UserPortalScreen(
                           overflow = TextOverflow.Ellipsis,
                         )
                       }
-                      OutlinedButton(
+                      ForgeOutlinedButton(
                         onClick = { openExternalUrl(context, rel.url, onShowMessage) },
                         enabled = releaseActive,
-                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.height(48.dp),
                       ) {
                         Icon(
                           Icons.Filled.OpenInBrowser,
@@ -669,11 +633,10 @@ private fun UserFeedAndDeviceSettingsCard(
           )
         }
       }
-      OutlinedButton(
+      ForgeOutlinedButton(
         onClick = onSyncLiveTelemetry,
-        shape = RoundedCornerShape(10.dp),
         contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = Modifier.height(48.dp).testTag("sync_live_hardware_button"),
+        modifier = Modifier.testTag("sync_live_hardware_button"),
       ) {
         Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
@@ -682,14 +645,14 @@ private fun UserFeedAndDeviceSettingsCard(
     }
     Spacer(modifier = Modifier.height(8.dp))
     FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       uiState.admin.devices.forEach { dev ->
         val isMatch =
           updater.device.equals(dev.codename, ignoreCase = true) ||
             dev.aliases.any { it.equals(updater.device.trim(), ignoreCase = true) }
-        FilterChip(
+        ForgeFilterChip(
           selected = isMatch,
           onClick = {
             onUpdateContext(
@@ -704,12 +667,12 @@ private fun UserFeedAndDeviceSettingsCard(
       }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(10.dp))
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = updater.device,
         onValueChange = {
           onUpdateContext(
@@ -724,7 +687,7 @@ private fun UserFeedAndDeviceSettingsCard(
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.weight(1f).testTag("updater_device_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = updater.region,
         onValueChange = {
           onUpdateContext(
@@ -741,13 +704,13 @@ private fun UserFeedAndDeviceSettingsCard(
       )
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(10.dp))
     FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       uiState.admin.regions.forEach { reg ->
-        FilterChip(
+        ForgeFilterChip(
           selected = updater.region.equals(reg.code, ignoreCase = true),
           onClick = {
             onUpdateContext(
@@ -762,7 +725,7 @@ private fun UserFeedAndDeviceSettingsCard(
       }
     }
 
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     Text(
       text = "Preferred Channel",
       style = MaterialTheme.typography.labelLarge,
@@ -770,10 +733,10 @@ private fun UserFeedAndDeviceSettingsCard(
     )
     Spacer(modifier = Modifier.height(6.dp))
     FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      FilterChip(
+      ForgeFilterChip(
         selected = updater.channelFilter == null,
         onClick = {
           onUpdateContext(
@@ -786,7 +749,7 @@ private fun UserFeedAndDeviceSettingsCard(
         label = { Text("Any") },
       )
       ReleaseChannel.entries.forEach { ch ->
-        FilterChip(
+        ForgeFilterChip(
           selected = updater.channelFilter == ch,
           onClick = {
             onUpdateContext(
@@ -801,7 +764,7 @@ private fun UserFeedAndDeviceSettingsCard(
       }
     }
 
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(12.dp))
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -819,7 +782,7 @@ private fun UserFeedAndDeviceSettingsCard(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      Switch(
+      ForgeSwitch(
         checked = updater.backgroundAlertsEnabled,
         onCheckedChange = onToggleBackgroundAlerts,
         modifier = Modifier.testTag("background_ota_alerts_switch"),
@@ -827,10 +790,9 @@ private fun UserFeedAndDeviceSettingsCard(
     }
     if (updater.backgroundAlertsEnabled) {
       Spacer(modifier = Modifier.height(8.dp))
-      OutlinedButton(
+      ForgeOutlinedButton(
         onClick = onTestNotification,
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_ota_notification_button"),
+        modifier = Modifier.fillMaxWidth().testTag("test_ota_notification_button"),
       ) {
         Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))

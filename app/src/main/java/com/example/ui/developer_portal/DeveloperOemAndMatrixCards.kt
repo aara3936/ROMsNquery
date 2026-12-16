@@ -1,6 +1,5 @@
 package com.example.ui.developer_portal
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
@@ -23,13 +21,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -45,8 +38,15 @@ import com.example.domain.DeviceRegionPathMatrix
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextField
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
@@ -68,11 +68,10 @@ fun CloneReleasePickerCard(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       stagedReleases.forEach { rel ->
-        OutlinedButton(
+        ForgeOutlinedButton(
           onClick = { onCloneRelease(rel) },
-          shape = RoundedCornerShape(10.dp),
           contentPadding = PaddingValues(horizontal = 12.dp),
-          modifier = Modifier.height(48.dp).testTag("clone_build_${rel.releaseId}"),
+          modifier = Modifier.testTag("clone_build_${rel.releaseId}"),
         ) {
           Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(6.dp))
@@ -99,7 +98,7 @@ fun OemTargetingRulesCollapsible(
     initiallyExpanded = false,
     testTag = "author_oem_rules_toggle",
   ) {
-    OutlinedTextField(
+    ForgeTextField(
       value = builder.targetAndroidVersionsInput,
       onValueChange = { v -> onUpdateBuilder { it.copy(targetAndroidVersionsInput = v) } },
       label = { Text("Allowed Android Versions (e.g. 14, 15)") },
@@ -112,14 +111,14 @@ fun OemTargetingRulesCollapsible(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = builder.minOsVersion,
         onValueChange = { v -> onUpdateBuilder { it.copy(minOsVersion = v) } },
         label = { Text("Min Android OS") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_min_os_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = builder.maxOsVersion,
         onValueChange = { v -> onUpdateBuilder { it.copy(maxOsVersion = v) } },
         label = { Text("Max Android OS") },
@@ -133,14 +132,14 @@ fun OemTargetingRulesCollapsible(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = builder.carrierSku,
         onValueChange = { v -> onUpdateBuilder { it.copy(carrierSku = v) } },
         label = { Text("Carrier / SKU Tag (e.g. OPEN, JIO)") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_carrier_sku_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = builder.regionLock,
         onValueChange = { v -> onUpdateBuilder { it.copy(regionLock = v) } },
         label = { Text("Restrict to Region (e.g. PK, IN)") },
@@ -154,14 +153,14 @@ fun OemTargetingRulesCollapsible(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = builder.hardwareRevision,
         onValueChange = { v -> onUpdateBuilder { it.copy(hardwareRevision = v) } },
         label = { Text("Hardware Revision (e.g. EVT2)") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("builder_hw_rev_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = builder.nvId,
         onValueChange = { v -> onUpdateBuilder { it.copy(nvId = v) } },
         label = { Text("Modem / Board NV ID (Optional)") },
@@ -171,7 +170,7 @@ fun OemTargetingRulesCollapsible(
     }
     Spacer(modifier = Modifier.height(8.dp))
 
-    OutlinedTextField(
+    ForgeTextField(
       value = builder.batteryMinPercentInput,
       onValueChange = { v -> onUpdateBuilder { it.copy(batteryMinPercentInput = v) } },
       label = { Text("Minimum Battery % Required (e.g. 30)") },
@@ -190,10 +189,10 @@ fun OemTargetingRulesCollapsible(
     Spacer(modifier = Modifier.height(6.dp))
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       BootloaderRequirement.entries.forEach { req ->
-        FilterChip(
+        ForgeFilterChip(
           selected = builder.bootloaderStatus == req,
           onClick = { onUpdateBuilder { it.copy(bootloaderStatus = req) } },
           label = { Text(req.label) },
@@ -206,10 +205,10 @@ fun OemTargetingRulesCollapsible(
     Spacer(modifier = Modifier.height(6.dp))
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       NetworkPolicy.entries.forEach { np ->
-        FilterChip(
+        ForgeFilterChip(
           selected = builder.networkPolicy == np,
           onClick = { onUpdateBuilder { it.copy(networkPolicy = np) } },
           label = { Text(np.label) },
@@ -234,9 +233,10 @@ fun OemTargetingRulesCollapsible(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      Switch(
+      ForgeSwitch(
         checked = builder.mandatoryUpdate,
         onCheckedChange = { checked -> onUpdateBuilder { it.copy(mandatoryUpdate = checked) } },
+        glowColor = StatusCoral,
         modifier = Modifier.testTag("builder_mandatory_switch"),
       )
     }
@@ -267,16 +267,15 @@ fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         matrices.forEach { matrix ->
           val accent = if (matrix.hasBrokenChains) StatusCoral else StatusEmerald
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = accent.copy(alpha = 0.08f),
-            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+          LiquidGlassSurface(
+            shape = ForgeShapeTokens.Medium,
+            cornerRadius = ForgeCornerRadius.Medium,
+            glowColor = accent,
+            accentHighlighted = true,
+            contentPadding = 12.dp,
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column(
-              modifier = Modifier.padding(12.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,15 +297,15 @@ fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 matrix.orderedChainStrings.forEach { chain ->
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                  LiquidGlassSurface(
+                    shape = ForgeShapeTokens.ExtraSmall,
+                    cornerRadius = ForgeCornerRadius.ExtraSmall,
+                    glowColor = MaterialTheme.colorScheme.primary,
+                    contentPadding = 8.dp,
                   ) {
                     Text(
                       text = chain,
                       style = MaterialTheme.typography.labelMedium.copy(fontFamily = MonoFontFamily),
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                   }
                 }

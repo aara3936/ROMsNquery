@@ -1,11 +1,8 @@
 package com.example.ui.entry
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -14,15 +11,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CloudDone
@@ -33,7 +27,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,17 +49,21 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.GitHubConfig
 import com.example.ui.PortalRoute
 import com.example.ui.components.FloatingGlassBarSurface
+import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.glowyInteractive
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgePressScale
-import com.example.ui.theme.forgeSnappySpring
-import com.example.ui.theme.forgeSpring
+import com.example.ui.theme.forgeExpandEnter
+import com.example.ui.theme.forgeListPlacementSpring
+import com.example.ui.theme.forgeTween
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -90,16 +87,25 @@ fun PortalEntryScreen(
     verticalArrangement = Arrangement.spacedBy(18.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item {
+    item(key = "entry_header") {
       Column(
-        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        modifier =
+          Modifier
+            .animateItem(
+              fadeInSpec = forgeTween(reducedMotion = reducedMotion),
+              placementSpec = forgeListPlacementSpring(reducedMotion),
+              fadeOutSpec = forgeTween(reducedMotion = reducedMotion),
+            )
+            .widthIn(max = 720.dp)
+            .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         FloatingGlassBarSurface(
-          shape = RoundedCornerShape(20.dp),
+          shape = ForgeShapeTokens.Medium,
           glowColor = MaterialTheme.colorScheme.primary,
           modifier = Modifier.fillMaxWidth(),
         ) {
+          val headerInteraction = remember { MutableInteractionSource() }
           Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -111,11 +117,20 @@ fun PortalEntryScreen(
               modifier =
                 Modifier
                   .weight(1f)
-                  .clip(RoundedCornerShape(12.dp))
+                  .clip(ForgeShapeTokens.ExtraSmall)
+                  .glowyInteractive(
+                    interactionSource = headerInteraction,
+                    shape = ForgeShapeTokens.ExtraSmall,
+                    cornerRadius = ForgeCornerRadius.ExtraSmall,
+                    glowColor = MaterialTheme.colorScheme.primary,
+                  )
                   .combinedClickable(
+                    interactionSource = headerInteraction,
+                    indication = null,
                     onClick = {},
                     onLongClick = { onSelectPortal(PortalRoute.DEVELOPER) },
                   )
+                  .padding(vertical = 2.dp, horizontal = 4.dp)
                   .testTag("entry_brand_header"),
             ) {
               OtaForgeBrandMark(size = 44.dp)
@@ -134,9 +149,10 @@ fun PortalEntryScreen(
                 )
               }
             }
-            IconButton(
+            ForgeIconButton(
               onClick = onToggleTheme,
-              modifier = Modifier.size(48.dp).testTag("entry_toggle_theme"),
+              glowColor = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.testTag("entry_toggle_theme"),
             ) {
               Icon(
                 imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
@@ -149,8 +165,8 @@ fun PortalEntryScreen(
         val serverReady = config.isValidRepoConfig()
         val statusColor = if (serverReady) StatusEmerald else MaterialTheme.colorScheme.primary
         LiquidGlassSurface(
-          shape = RoundedCornerShape(16.dp),
-          cornerRadius = 16.dp,
+          shape = ForgeShapeTokens.Medium,
+          cornerRadius = ForgeCornerRadius.Medium,
           glowColor = statusColor,
           accentHighlighted = serverReady,
           contentPadding = 14.dp,
@@ -200,12 +216,16 @@ fun PortalEntryScreen(
       }
     }
 
-    item {
+    item(key = "entry_portals") {
       AnimatedVisibility(
         visible = visible,
-        enter =
-          fadeIn(forgeSnappySpring(reducedMotion)) +
-            slideInVertically(forgeSpring(reducedMotion = reducedMotion)) { it / 12 },
+        enter = forgeExpandEnter(reducedMotion),
+        modifier =
+          Modifier.animateItem(
+            fadeInSpec = forgeTween(reducedMotion = reducedMotion),
+            placementSpec = forgeListPlacementSpring(reducedMotion),
+            fadeOutSpec = forgeTween(reducedMotion = reducedMotion),
+          ),
       ) {
         Column(
           modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
@@ -244,7 +264,7 @@ fun PortalEntryScreen(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun PortalChoiceCard(
   routeLabel: String,
@@ -258,22 +278,26 @@ private fun PortalChoiceCard(
   onClick: () -> Unit,
   testTag: String,
 ) {
-  val shape = RoundedCornerShape(20.dp)
   val interactionSource = remember { MutableInteractionSource() }
   LiquidGlassSurface(
     modifier =
       Modifier
         .fillMaxWidth()
-        .forgePressScale(interactionSource)
-        .clip(shape)
-        .clickable(
+        .glowyInteractive(
+          interactionSource = interactionSource,
+          shape = ForgeShapeTokens.Large,
+          cornerRadius = ForgeCornerRadius.Large,
+          glowColor = accent,
+          isPrimaryAction = true,
+        )
+        .combinedClickable(
           interactionSource = interactionSource,
           indication = null,
           onClick = onClick,
         )
         .testTag(testTag),
-    shape = shape,
-    cornerRadius = 20.dp,
+    shape = ForgeShapeTokens.Large,
+    cornerRadius = ForgeCornerRadius.Large,
     glowColor = accent,
     accentHighlighted = true,
     contentPadding = 18.dp,
@@ -315,7 +339,7 @@ private fun PortalChoiceCard(
               modifier = Modifier.align(Alignment.CenterVertically),
             )
             Surface(
-              shape = RoundedCornerShape(8.dp),
+              shape = ForgeShapeTokens.ExtraSmall,
               color = accent.copy(alpha = 0.14f),
               border = BorderStroke(1.dp, accent.copy(alpha = 0.36f)),
             ) {
@@ -343,7 +367,7 @@ private fun PortalChoiceCard(
       )
 
       Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = ForgeShapeTokens.Small,
         color = accent.copy(alpha = 0.14f),
         border =
           BorderStroke(

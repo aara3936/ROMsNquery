@@ -34,6 +34,7 @@ object OtaNotificationHelper {
   }
 
   fun ensureChannels(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     val updateChannel =
       NotificationChannel(
@@ -90,7 +91,15 @@ object OtaNotificationHelper {
         .setContentIntent(launchIntent(context))
         .build()
 
-    runCatching { NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATE, notif) }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED) {
+      try {
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_UPDATE, notif)
+      } catch (_: SecurityException) {
+        // Ignored when notification permission is revoked at runtime
+      }
+    }
   }
 
   fun showDownloadStatusNotification(
@@ -114,7 +123,15 @@ object OtaNotificationHelper {
         .setContentIntent(launchIntent(context))
         .build()
 
-    runCatching { NotificationManagerCompat.from(context).notify(NOTIF_ID_DOWNLOAD, notif) }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+          PackageManager.PERMISSION_GRANTED) {
+      try {
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_DOWNLOAD, notif)
+      } catch (_: SecurityException) {
+        // Ignored when notification permission is revoked at runtime
+      }
+    }
   }
 
   fun buildForegroundDownloadNotification(

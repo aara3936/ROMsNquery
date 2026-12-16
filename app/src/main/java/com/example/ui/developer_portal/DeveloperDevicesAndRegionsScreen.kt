@@ -1,8 +1,6 @@
 package com.example.ui.developer_portal
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,9 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -31,18 +28,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,15 +52,27 @@ import com.example.ui.RegionBatchOverride
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeIconButton
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextButton
+import com.example.ui.components.ForgeTextField
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.NextStepActionBar
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WorkflowStepBanner
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
+import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeItemMotion
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,6 +101,7 @@ fun DeveloperDevicesAndRegionsScreen(
   val admin = uiState.admin
   val config = uiState.gitHubConfig
   val b = admin.builder
+  val reducedMotion = LocalPrefersReducedMotion.current
   val isConnected =
     admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
 
@@ -148,8 +150,8 @@ fun DeveloperDevicesAndRegionsScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "devices_banner") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         WorkflowStepBanner(
           currentSection = DeveloperSection.DEVICES,
           isConnected = isConnected,
@@ -161,8 +163,8 @@ fun DeveloperDevicesAndRegionsScreen(
     }
 
     // 1. GitHub registry.json Sync & Tree Drift Discovery
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "devices_registry_sync") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "1. Sync Device & Region Catalog",
           subtitle = "Pull or push ${config.registryPath()} and scan repository folders for drift",
@@ -177,23 +179,21 @@ fun DeveloperDevicesAndRegionsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onPullRegistry,
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("pull_registry_button"),
+              modifier = Modifier.weight(1f).testTag("pull_registry_button"),
             ) {
               Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Pull Registry", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Button(
+            ForgeButton(
               onClick = onPushRegistry,
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("push_registry_button"),
+              modifier = Modifier.weight(1f).testTag("push_registry_button"),
             ) {
               Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -201,11 +201,10 @@ fun DeveloperDevicesAndRegionsScreen(
             }
           }
           Spacer(modifier = Modifier.height(8.dp))
-          OutlinedButton(
+          ForgeOutlinedButton(
             onClick = onScanRepoTree,
             enabled = !admin.isScanningTree && !admin.isSyncingGitHub,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("scan_repo_tree_button"),
+            modifier = Modifier.fillMaxWidth().testTag("scan_repo_tree_button"),
           ) {
             if (admin.isScanningTree) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -221,13 +220,15 @@ fun DeveloperDevicesAndRegionsScreen(
             Spacer(modifier = Modifier.height(10.dp))
             val hasDrift = scan.unlistedDevices.isNotEmpty() || scan.orphanManifests.isNotEmpty()
             val scanColor = if (hasDrift) StatusAmber else StatusEmerald
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = scanColor.copy(alpha = 0.10f),
-              border = BorderStroke(1.dp, scanColor.copy(alpha = 0.38f)),
+            LiquidGlassSurface(
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
+              glowColor = scanColor,
+              accentHighlighted = true,
+              contentPadding = 12.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                   text =
                     "Branch '${scan.scannedBranch}': ${scan.totalManifestFiles} manifest(s) across ${scan.discoveredDevices.size} device folder(s)",
@@ -239,10 +240,10 @@ fun DeveloperDevicesAndRegionsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = StatusAmber,
                   )
-                  Button(
+                  ForgeButton(
                     onClick = onSyncUnlistedDevices,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sync_unlisted_devices_button"),
+                    glowColor = StatusAmber,
+                    modifier = Modifier.fillMaxWidth().testTag("sync_unlisted_devices_button"),
                   ) {
                     Text("Add All Unlisted to Registry (${scan.unlistedDevices.size})")
                   }
@@ -256,16 +257,16 @@ fun DeveloperDevicesAndRegionsScreen(
                 }
                 if (scan.discoveredDevices.isNotEmpty()) {
                   FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
                     scan.discoveredDevices.forEach { dev ->
                       val regions = scan.deviceRegionsMap[dev].orEmpty()
-                      OutlinedButton(
+                      ForgeOutlinedButton(
                         onClick = { onPullDiscoveredDevice(dev) },
-                        shape = RoundedCornerShape(10.dp),
+                        glowColor = scanColor,
                         contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.height(44.dp).testTag("pull_discovered_$dev"),
+                        modifier = Modifier.testTag("pull_discovered_$dev"),
                       ) {
                         Text("Pull $dev (${regions.size})")
                       }
@@ -280,8 +281,8 @@ fun DeveloperDevicesAndRegionsScreen(
     }
 
     // 2. Device Profiles (with Aliases & Default OEM Rules)
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "devices_profile_form") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "2. Device Profiles (${admin.devices.size})",
           subtitle = "Hardware codenames, build aliases, partition specs, and default OEM targeting rules",
@@ -297,7 +298,7 @@ fun DeveloperDevicesAndRegionsScreen(
             testTag = "toggle_device_form",
           ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = devCodename,
                 onValueChange = { devCodename = it },
                 label = { Text("Codename") },
@@ -305,7 +306,7 @@ fun DeveloperDevicesAndRegionsScreen(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
                 modifier = Modifier.weight(1f).testTag("registry_device_codename"),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = devName,
                 onValueChange = { devName = it },
                 label = { Text("Marketing Name") },
@@ -314,7 +315,7 @@ fun DeveloperDevicesAndRegionsScreen(
               )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = devAliasesInput,
               onValueChange = { devAliasesInput = it },
               label = { Text("Device Aliases (comma-separated, e.g. OP5D0BL1, CPH2653)") },
@@ -324,14 +325,14 @@ fun DeveloperDevicesAndRegionsScreen(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = devSoc,
                 onValueChange = { devSoc = it },
                 label = { Text("SoC") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = devPartition,
                 onValueChange = { devPartition = it },
                 label = { Text("Partition Scheme") },
@@ -342,10 +343,10 @@ fun DeveloperDevicesAndRegionsScreen(
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               listOf("A/B Virtual", "A-only").forEach { scheme ->
-                FilterChip(
+                ForgeFilterChip(
                   selected = devPartition.equals(scheme, ignoreCase = true),
                   onClick = { devPartition = scheme },
                   label = { Text(scheme) },
@@ -354,14 +355,14 @@ fun DeveloperDevicesAndRegionsScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = devBuildTags,
                 onValueChange = { devBuildTags = it },
                 label = { Text("Build Tags") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = devProps,
                 onValueChange = { devProps = it },
                 label = { Text("Default ROM Props") },
@@ -377,14 +378,14 @@ fun DeveloperDevicesAndRegionsScreen(
               testTag = "device_default_oem_toggle",
             ) {
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                ForgeTextField(
                   value = devDefaultCarrierSku,
                   onValueChange = { devDefaultCarrierSku = it },
                   label = { Text("Default Carrier SKU") },
                   singleLine = true,
                   modifier = Modifier.weight(1f).testTag("registry_device_default_sku"),
                 )
-                OutlinedTextField(
+                ForgeTextField(
                   value = devDefaultHwRev,
                   onValueChange = { devDefaultHwRev = it },
                   label = { Text("Default HW Rev") },
@@ -393,7 +394,7 @@ fun DeveloperDevicesAndRegionsScreen(
                 )
               }
               Spacer(modifier = Modifier.height(8.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = devDefaultNvId,
                 onValueChange = { devDefaultNvId = it },
                 label = { Text("Default Modem / NV ID") },
@@ -405,10 +406,10 @@ fun DeveloperDevicesAndRegionsScreen(
               Spacer(modifier = Modifier.height(4.dp))
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 BootloaderRequirement.entries.forEach { req ->
-                  FilterChip(
+                  ForgeFilterChip(
                     selected = devDefaultBootloader == req,
                     onClick = { devDefaultBootloader = req },
                     label = { Text(req.label) },
@@ -423,7 +424,7 @@ fun DeveloperDevicesAndRegionsScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text("Dynamic Partitions Support", style = MaterialTheme.typography.bodySmall)
-              Switch(checked = devDynamic, onCheckedChange = { devDynamic = it })
+              ForgeSwitch(checked = devDynamic, onCheckedChange = { devDynamic = it })
             }
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -431,27 +432,26 @@ fun DeveloperDevicesAndRegionsScreen(
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text("Allow Full ROM (*) Fallback", style = MaterialTheme.typography.bodySmall)
-              Switch(checked = devFallbackFull, onCheckedChange = { devFallbackFull = it })
+              ForgeSwitch(checked = devFallbackFull, onCheckedChange = { devFallbackFull = it })
             }
             Spacer(modifier = Modifier.height(8.dp))
-            val saveDeviceInteraction = remember { MutableInteractionSource() }
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               if (isEditingDevice) {
-                OutlinedButton(
+                ForgeOutlinedButton(
                   onClick = {
                     resetDeviceForm()
                     isDeviceFormExpanded = false
                   },
-                  shape = RoundedCornerShape(10.dp),
-                  modifier = Modifier.weight(0.9f).height(48.dp).testTag("cancel_edit_device_button"),
+                  glowColor = StatusCoral,
+                  modifier = Modifier.weight(0.9f).testTag("cancel_edit_device_button"),
                 ) {
                   Text("Cancel Edit", maxLines = 1)
                 }
               }
-              Button(
+              ForgeButton(
                 onClick = {
                   if (devCodename.isNotBlank()) {
                     val parsedAliases =
@@ -481,14 +481,7 @@ fun DeveloperDevicesAndRegionsScreen(
                     if (isEditingDevice) isDeviceFormExpanded = false
                   }
                 },
-                shape = RoundedCornerShape(10.dp),
-                interactionSource = saveDeviceInteraction,
-                modifier =
-                  Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .forgePressScale(saveDeviceInteraction)
-                    .testTag("add_device_button"),
+                modifier = Modifier.weight(1f).testTag("add_device_button"),
               ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -509,14 +502,15 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
-    items(admin.devices, key = { "dev-${it.codename}" }) { device ->
-      Surface(
-        modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    itemsIndexed(admin.devices, key = { index, device -> "dev-$index-${device.codename}" }) { _, device ->
+      LiquidGlassSurface(
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth(),
+        shape = ForgeShapeTokens.Medium,
+        cornerRadius = ForgeCornerRadius.Medium,
+        glowColor = MaterialTheme.colorScheme.primary,
+        contentPadding = 12.dp,
       ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
               text = "${device.displayName} (${device.codename})",
@@ -544,7 +538,7 @@ fun DeveloperDevicesAndRegionsScreen(
               }
             }
           }
-          IconButton(
+          ForgeIconButton(
             onClick = {
               devCodename = device.codename
               devName = device.displayName
@@ -562,20 +556,23 @@ fun DeveloperDevicesAndRegionsScreen(
               isEditingDevice = true
               isDeviceFormExpanded = true
             },
-            modifier = Modifier.size(48.dp).testTag("edit_device_${device.codename}"),
+            modifier = Modifier.testTag("edit_device_${device.codename}"),
           ) {
             Icon(Icons.Filled.Edit, contentDescription = "Edit ${device.codename}")
           }
-          IconButton(onClick = { onRemoveDevice(device.codename) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Delete, contentDescription = "Remove ${device.codename}")
+          ForgeIconButton(
+            onClick = { onRemoveDevice(device.codename) },
+            glowColor = StatusCoral,
+          ) {
+            Icon(Icons.Filled.Delete, contentDescription = "Remove ${device.codename}", tint = StatusCoral)
           }
         }
       }
     }
 
     // 3. Region & SKU Registry
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "devices_region_form") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "3. Region & Carrier Variants (${admin.regions.size})",
           subtitle = "Manage country/carrier codes, regional notes, and active release feeds",
@@ -587,7 +584,7 @@ fun DeveloperDevicesAndRegionsScreen(
             testTag = "toggle_region_form",
           ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = regCode,
                 onValueChange = { regCode = it },
                 label = { Text("Region Code (e.g. eea)") },
@@ -595,7 +592,7 @@ fun DeveloperDevicesAndRegionsScreen(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
                 modifier = Modifier.weight(1f).testTag("registry_region_code"),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = regCarrier,
                 onValueChange = { regCarrier = it },
                 label = { Text("Carrier / SKU Tag") },
@@ -604,7 +601,7 @@ fun DeveloperDevicesAndRegionsScreen(
               )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = regPropOverrides,
               onValueChange = { regPropOverrides = it },
               label = { Text("Regional build.prop Overrides") },
@@ -612,7 +609,7 @@ fun DeveloperDevicesAndRegionsScreen(
               modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = regNotes,
               onValueChange = { regNotes = it },
               label = { Text("Regional Notes") },
@@ -620,7 +617,7 @@ fun DeveloperDevicesAndRegionsScreen(
               modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
+            ForgeButton(
               onClick = {
                 if (regCode.isNotBlank()) {
                   onUpsertRegion(
@@ -637,8 +634,7 @@ fun DeveloperDevicesAndRegionsScreen(
                   regPropOverrides = ""
                 }
               },
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_region_button"),
+              modifier = Modifier.fillMaxWidth().testTag("add_region_button"),
             ) {
               Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -649,14 +645,15 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
-    items(admin.regions, key = { "reg-${it.code}" }) { region ->
-      Surface(
-        modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    itemsIndexed(admin.regions, key = { index, region -> "reg-$index-${region.code}" }) { _, region ->
+      LiquidGlassSurface(
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth(),
+        shape = ForgeShapeTokens.Medium,
+        cornerRadius = ForgeCornerRadius.Medium,
+        glowColor = if (region.isActive) StatusEmerald else StatusAmber,
+        contentPadding = 12.dp,
       ) {
-        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -686,18 +683,24 @@ fun DeveloperDevicesAndRegionsScreen(
               )
             }
           }
-          Switch(checked = region.isActive, onCheckedChange = { onToggleRegionActive(region.code) })
-          IconButton(onClick = { onRemoveRegion(region.code) }, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Delete, contentDescription = "Delete region ${region.code}")
+          ForgeSwitch(
+            checked = region.isActive,
+            onCheckedChange = { onToggleRegionActive(region.code) },
+            glowColor = StatusEmerald,
+          )
+          ForgeIconButton(
+            onClick = { onRemoveRegion(region.code) },
+            glowColor = StatusCoral,
+          ) {
+            Icon(Icons.Filled.Delete, contentDescription = "Delete region ${region.code}", tint = StatusCoral)
           }
         }
       }
     }
 
     // 4. Multi-Region Selection & Batch Clone
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
-        val batchCloneInteraction = remember { MutableInteractionSource() }
+    item(key = "devices_multi_region") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "4. Target Selection & Multi-Region Clone",
           subtitle = "Select active device & regions for release authoring or batch cloning",
@@ -709,10 +712,10 @@ fun DeveloperDevicesAndRegionsScreen(
           Spacer(modifier = Modifier.height(6.dp))
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             admin.devices.forEach { dev ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = b.device.equals(dev.codename, ignoreCase = true),
                 onClick = { onSelectBuilderDevice(dev.codename) },
                 label = { Text("${dev.displayName} (${dev.codename})") },
@@ -732,16 +735,16 @@ fun DeveloperDevicesAndRegionsScreen(
               modifier = Modifier.align(Alignment.CenterVertically),
             )
             Row {
-              TextButton(onClick = onSelectAllActiveRegions) { Text("Select All Active") }
-              TextButton(onClick = onClearRegions) { Text("Clear") }
+              ForgeTextButton(onClick = onSelectAllActiveRegions) { Text("Select All Active") }
+              ForgeTextButton(onClick = onClearRegions) { Text("Clear") }
             }
           }
           FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             admin.regions.forEach { reg ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = reg.code in b.selectedRegions,
                 onClick = { onToggleBuilderRegion(reg.code) },
                 label = {
@@ -765,7 +768,7 @@ fun DeveloperDevicesAndRegionsScreen(
               style = MaterialTheme.typography.bodySmall,
               modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
-            Switch(
+            ForgeSwitch(
               checked = b.usePerRegionOverrides,
               onCheckedChange = { enabled ->
                 onUpdateBuilder { it.copy(usePerRegionOverrides = enabled) }
@@ -779,22 +782,20 @@ fun DeveloperDevicesAndRegionsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               b.selectedRegions.sorted().forEach { regionCode ->
                 val ov = b.regionOverrides[regionCode] ?: RegionBatchOverride(regionCode)
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Medium,
+                  cornerRadius = ForgeCornerRadius.Medium,
+                  glowColor = MaterialTheme.colorScheme.primary,
+                  contentPadding = 12.dp,
                   modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                       text = "Override for ${regionCode.uppercase()}",
                       style = MaterialTheme.typography.labelLarge,
                       color = MaterialTheme.colorScheme.primary,
                     )
-                    OutlinedTextField(
+                    ForgeTextField(
                       value = ov.url,
                       onValueChange = { v -> onUpdateRegionOverride(regionCode) { it.copy(url = v) } },
                       label = { Text("Region URL (blank = shared)") },
@@ -802,7 +803,7 @@ fun DeveloperDevicesAndRegionsScreen(
                       modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                      OutlinedTextField(
+                      ForgeTextField(
                         value = ov.sizeBytesInput,
                         onValueChange = { v ->
                           onUpdateRegionOverride(regionCode) { it.copy(sizeBytesInput = v) }
@@ -817,7 +818,7 @@ fun DeveloperDevicesAndRegionsScreen(
                           ),
                         modifier = Modifier.weight(0.9f),
                       )
-                      OutlinedTextField(
+                      ForgeTextField(
                         value = ov.sha256,
                         onValueChange = { v ->
                           onUpdateRegionOverride(regionCode) { it.copy(sha256 = v) }
@@ -832,7 +833,7 @@ fun DeveloperDevicesAndRegionsScreen(
                         modifier = Modifier.weight(1.1f),
                       )
                     }
-                    OutlinedTextField(
+                    ForgeTextField(
                       value = ov.regionalNote,
                       onValueChange = { v ->
                         onUpdateRegionOverride(regionCode) { it.copy(regionalNote = v) }
@@ -848,17 +849,10 @@ fun DeveloperDevicesAndRegionsScreen(
           }
 
           Spacer(modifier = Modifier.height(12.dp))
-          Button(
+          ForgeButton(
             onClick = { onBulkCloneStage(DeveloperSection.ROLLOUT) },
             enabled = !admin.isSyncingGitHub && b.selectedRegions.isNotEmpty(),
-            shape = RoundedCornerShape(10.dp),
-            interactionSource = batchCloneInteraction,
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .forgePressScale(batchCloneInteraction, enabled = !admin.isSyncingGitHub && b.selectedRegions.isNotEmpty())
-                .testTag("bulk_clone_stage_button"),
+            modifier = Modifier.fillMaxWidth().testTag("bulk_clone_stage_button"),
           ) {
             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -873,8 +867,8 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "devices_next") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         NextStepActionBar(
           stepHint = "Ready to build release metadata, package URL, SHA-256 digest & changelog?",
           buttonLabel = "Continue to Author Releases",

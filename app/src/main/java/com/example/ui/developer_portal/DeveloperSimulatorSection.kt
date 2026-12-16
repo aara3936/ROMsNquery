@@ -1,7 +1,5 @@
 package com.example.ui.developer_portal
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,21 +7,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -35,8 +25,15 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
 import com.example.ui.InspectorSimulatorState
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeTextField
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TraceStepRow
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
@@ -58,21 +55,21 @@ fun DeveloperSimulatorContent(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.device,
         onValueChange = { v -> onUpdateInspector { it.copy(device = v) } },
         label = { Text("Device") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("sim_device_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.region,
         onValueChange = { v -> onUpdateInspector { it.copy(region = v) } },
         label = { Text("Region") },
         singleLine = true,
         modifier = Modifier.weight(0.75f).testTag("sim_region_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.currentIncremental,
         onValueChange = { v -> onUpdateInspector { it.copy(currentIncremental = v) } },
         label = { Text("Build ID") },
@@ -85,21 +82,21 @@ fun DeveloperSimulatorContent(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.currentOsVersion,
         onValueChange = { v -> onUpdateInspector { it.copy(currentOsVersion = v) } },
         label = { Text("Android OS") },
         singleLine = true,
         modifier = Modifier.weight(0.7f).testTag("sim_os_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.carrierSku,
         onValueChange = { v -> onUpdateInspector { it.copy(carrierSku = v) } },
         label = { Text("Carrier SKU") },
         singleLine = true,
         modifier = Modifier.weight(1f).testTag("sim_carrier_input"),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.hardwareRevision,
         onValueChange = { v -> onUpdateInspector { it.copy(hardwareRevision = v) } },
         label = { Text("HW Rev") },
@@ -112,14 +109,14 @@ fun DeveloperSimulatorContent(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.nvId,
         onValueChange = { v -> onUpdateInspector { it.copy(nvId = v) } },
         label = { Text("NV ID") },
         singleLine = true,
         modifier = Modifier.weight(1f),
       )
-      OutlinedTextField(
+      ForgeTextField(
         value = sim.batteryPercent.toString(),
         onValueChange = { v ->
           val parsed = v.toIntOrNull()?.coerceIn(0, 100) ?: 0
@@ -134,14 +131,14 @@ fun DeveloperSimulatorContent(
 
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      FilterChip(
+      ForgeFilterChip(
         selected = sim.isBootloaderLocked,
         onClick = { onUpdateInspector { it.copy(isBootloaderLocked = !it.isBootloaderLocked) } },
         label = { Text(if (sim.isBootloaderLocked) "Bootloader: Locked" else "Bootloader: Unlocked") },
       )
-      FilterChip(
+      ForgeFilterChip(
         selected = sim.isWifiConnected,
         onClick = { onUpdateInspector { it.copy(isWifiConnected = !it.isWifiConnected) } },
         label = { Text(if (sim.isWifiConnected) "Network: Wi-Fi" else "Network: Cellular") },
@@ -153,13 +150,13 @@ fun DeveloperSimulatorContent(
       style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
     )
     Slider(
-      value = sim.bucket.toFloat(),
-      onValueChange = { v -> onUpdateInspector { it.copy(bucket = v.roundToInt()) } },
+      value = sim.bucket.coerceIn(0, 99).toFloat(),
+      onValueChange = { v -> onUpdateInspector { it.copy(bucket = v.roundToInt().coerceIn(0, 99)) } },
       valueRange = 0f..99f,
       modifier = Modifier.testTag("sim_bucket_slider"),
     )
 
-    OutlinedTextField(
+    ForgeTextField(
       value = sim.simulatedTimeIso,
       onValueChange = { v -> onUpdateInspector { it.copy(simulatedTimeIso = v) } },
       label = { Text("Simulated Time (UTC ISO-8601)") },
@@ -167,24 +164,20 @@ fun DeveloperSimulatorContent(
       modifier = Modifier.fillMaxWidth(),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      OutlinedButton(
-        shape = RoundedCornerShape(10.dp),
+      ForgeOutlinedButton(
         onClick = { onUpdateInspector { it.copy(simulatedTimeIso = currentUtcIso(0L)) } },
       ) { Text("Now") }
-      OutlinedButton(
-        shape = RoundedCornerShape(10.dp),
+      ForgeOutlinedButton(
         onClick = { onUpdateInspector { it.copy(simulatedTimeIso = currentUtcIso(24L)) } },
       ) { Text("+24h") }
-      OutlinedButton(
-        shape = RoundedCornerShape(10.dp),
+      ForgeOutlinedButton(
         onClick = { onUpdateInspector { it.copy(simulatedTimeIso = currentUtcIso(168L)) } },
       ) { Text("+7d") }
     }
 
-    Button(
+    ForgeButton(
       onClick = onRunSimulator,
-      shape = RoundedCornerShape(10.dp),
-      modifier = Modifier.fillMaxWidth().height(48.dp).testTag("run_simulator_button"),
+      modifier = Modifier.fillMaxWidth().testTag("run_simulator_button"),
     ) {
       Icon(Icons.Filled.PlayArrow, contentDescription = null)
       Spacer(modifier = Modifier.width(6.dp))
@@ -252,13 +245,15 @@ private fun SimulatorOutcomeBox(resolution: UpdateResolution) {
         )
     }
 
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = outcome.color.copy(alpha = 0.1f),
-    border = BorderStroke(1.dp, outcome.color.copy(alpha = 0.4f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = outcome.color,
+    accentHighlighted = true,
+    contentPadding = 12.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       StatusBadge(text = outcome.label, color = outcome.color)
       Text(text = outcome.summary, style = MaterialTheme.typography.bodySmall)
       outcome.trace.forEach { step -> TraceStepRow(step) }

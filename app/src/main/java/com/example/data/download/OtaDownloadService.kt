@@ -1,9 +1,11 @@
 package com.example.data.download
 
+import android.Manifest
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -88,9 +90,7 @@ class OtaDownloadService : Service() {
       )
       isForegroundStarted = true
     } else {
-      runCatching {
-        NotificationManagerCompat.from(this).notify(OtaNotificationHelper.NOTIF_ID_FOREGROUND, notif)
-      }
+      notifyForegroundSafely(notif)
     }
   }
 
@@ -99,9 +99,20 @@ class OtaDownloadService : Service() {
     if (!isForegroundStarted) {
       promoteToForegroundIfNeeded(DownloadManagerState(incrementalSlot = slot))
     } else {
-      runCatching {
-        NotificationManagerCompat.from(this).notify(OtaNotificationHelper.NOTIF_ID_FOREGROUND, notif)
-      }
+      notifyForegroundSafely(notif)
+    }
+  }
+
+  private fun notifyForegroundSafely(notif: android.app.Notification) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+          PackageManager.PERMISSION_GRANTED) {
+      return
+    }
+    try {
+      NotificationManagerCompat.from(this).notify(OtaNotificationHelper.NOTIF_ID_FOREGROUND, notif)
+    } catch (_: SecurityException) {
+      // Ignored if notification permission was revoked
     }
   }
 

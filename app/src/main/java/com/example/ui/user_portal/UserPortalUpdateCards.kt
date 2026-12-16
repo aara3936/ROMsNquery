@@ -3,13 +3,9 @@ package com.example.ui.user_portal
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
@@ -32,14 +27,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,13 +48,18 @@ import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeTextButton
 import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.KeyValueChip
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TraceStepRow
-import com.example.ui.theme.ForgeMotionTokens
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
+import java.util.Locale
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
@@ -71,9 +67,9 @@ import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeSnappySpring
-import com.example.ui.theme.forgeSpatialSpring
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -119,11 +115,10 @@ internal fun SystemUpdateHeroCard(
       animationSpec = forgeSnappySpring(reducedMotion),
       label = "hero_accent_color",
     )
-  val checkInteraction = remember { MutableInteractionSource() }
 
   LiquidGlassSurface(
-    shape = RoundedCornerShape(18.dp),
-    cornerRadius = 18.dp,
+    shape = ForgeShapeTokens.Large,
+    cornerRadius = ForgeCornerRadius.Large,
     glowColor = animatedAccent,
     accentHighlighted = true,
     contentPadding = 18.dp,
@@ -193,18 +188,12 @@ internal fun SystemUpdateHeroCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Button(
+        ForgeButton(
           onClick = onCheckUpdates,
           enabled = !updater.isChecking,
-          shape = RoundedCornerShape(10.dp),
-          interactionSource = checkInteraction,
+          glowColor = animatedAccent,
           contentPadding = PaddingValues(horizontal = 12.dp),
-          modifier =
-            Modifier
-              .weight(1f)
-              .height(50.dp)
-              .forgePressScale(checkInteraction, enabled = !updater.isChecking)
-              .testTag("updater_check_button"),
+          modifier = Modifier.weight(1f).testTag("updater_check_button"),
         ) {
           if (updater.isChecking) {
             CircularProgressIndicator(
@@ -221,11 +210,11 @@ internal fun SystemUpdateHeroCard(
           }
         }
 
-        OutlinedButton(
+        ForgeOutlinedButton(
           onClick = onToggleSettings,
-          shape = RoundedCornerShape(10.dp),
+          glowColor = animatedAccent,
           contentPadding = PaddingValues(horizontal = 12.dp),
-          modifier = Modifier.height(50.dp).testTag("toggle_user_settings_button"),
+          modifier = Modifier.testTag("toggle_user_settings_button"),
         ) {
           Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
@@ -313,7 +302,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         trailing = { Icon(Icons.Filled.Schedule, contentDescription = null, tint = StatusAmber) },
       ) {
         Text(
-          text = String.format("%02dh : %02dm : %02ds until rollout opens", hours, mins, secs),
+          text = String.format(Locale.US, "%02dh : %02dm : %02ds until rollout opens", hours, mins, secs),
           style =
             MaterialTheme.typography.titleMedium.copy(
               fontFamily = MonoFontFamily,
@@ -418,13 +407,14 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
 
 @Composable
 private fun OemChecksBox(checks: List<String>) {
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Small,
+    cornerRadius = ForgeCornerRadius.Small,
+    glowColor = MaterialTheme.colorScheme.primary,
+    contentPadding = 12.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(
         text = "OEM Compatibility Diagnostics",
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -450,7 +440,7 @@ private fun ExpandableEvaluationTrace(trace: List<TraceStep>) {
   val reducedMotion = LocalPrefersReducedMotion.current
   var expanded by remember { mutableStateOf(false) }
   Spacer(modifier = Modifier.height(6.dp))
-  TextButton(
+  ForgeTextButton(
     onClick = { expanded = !expanded },
     modifier = Modifier.testTag("toggle_user_diagnostics_trace"),
   ) {
@@ -462,12 +452,8 @@ private fun ExpandableEvaluationTrace(trace: List<TraceStep>) {
   }
   AnimatedVisibility(
     visible = expanded,
-    enter =
-      fadeIn(forgeSnappySpring(reducedMotion)) +
-        expandVertically(forgeSpatialSpring(reducedMotion)),
-    exit =
-      fadeOut(forgeSnappySpring(reducedMotion)) +
-        shrinkVertically(forgeSpatialSpring(reducedMotion)),
+    enter = forgeExpandEnter(reducedMotion),
+    exit = forgeCollapseExit(reducedMotion),
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       trace.forEach { step -> TraceStepRow(step) }

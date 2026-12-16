@@ -1,7 +1,6 @@
 package com.example.ui.developer_portal
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,9 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -38,21 +36,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,18 +71,33 @@ import com.example.ui.ReleaseFilterState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeGlassAlertDialog
+import com.example.ui.components.ForgeGlassBanner
+import com.example.ui.components.ForgeIconButton
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextButton
+import com.example.ui.components.ForgeTextField
 import com.example.ui.components.KpiMetricTile
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WorkflowStepBanner
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
+import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
+import com.example.ui.theme.forgeItemMotion
 import com.example.util.Formatters
 import kotlin.math.roundToInt
 
@@ -136,6 +141,7 @@ fun DeveloperRolloutAndPublishScreen(
   onNavigateSection: (DeveloperSection) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val reducedMotion = LocalPrefersReducedMotion.current
   val admin = uiState.admin
   val config = uiState.gitHubConfig
   val b = admin.builder
@@ -186,7 +192,7 @@ fun DeveloperRolloutAndPublishScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         WorkflowStepBanner(
           currentSection = DeveloperSection.ROLLOUT,
           isConnected = isConnected,
@@ -197,9 +203,9 @@ fun DeveloperRolloutAndPublishScreen(
       }
     }
 
-    // 1. Fleet Summary & Opt-In Telemetry (moved cleanly to Rollout & Publish)
+    // 1. Fleet Summary & Opt-In Telemetry
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "1. Fleet Summary & Rollout Telemetry",
           subtitle = "Live rollout counts across staged feeds plus optional zero-PII webhook analytics",
@@ -249,10 +255,8 @@ fun DeveloperRolloutAndPublishScreen(
             ) {
               val defaultRegion = admin.regions.firstOrNull()?.code ?: "in"
               admin.devices.take(3).forEach { dev ->
-                OutlinedButton(
-                  shape = RoundedCornerShape(10.dp),
+                ForgeOutlinedButton(
                   onClick = { onQuickPullRegion(dev.codename, defaultRegion) },
-                  modifier = Modifier.height(44.dp),
                 ) {
                   Text("Pull ${dev.codename}/$defaultRegion")
                 }
@@ -334,14 +338,14 @@ fun DeveloperRolloutAndPublishScreen(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              Switch(
+              ForgeSwitch(
                 checked = telemetryOptIn,
                 onCheckedChange = { telemetryOptIn = it },
                 modifier = Modifier.testTag("telemetry_optin_switch"),
               )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = telemetryWebhookInput,
               onValueChange = { telemetryWebhookInput = it },
               label = { Text("Webhook Endpoint (https://...)") },
@@ -350,10 +354,9 @@ fun DeveloperRolloutAndPublishScreen(
               modifier = Modifier.fillMaxWidth().testTag("telemetry_webhook_input"),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
+            ForgeButton(
               onClick = { onSaveTelemetrySettings(telemetryOptIn, telemetryWebhookInput) },
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("save_telemetry_button"),
+              modifier = Modifier.fillMaxWidth().testTag("save_telemetry_button"),
             ) {
               Text("Save Telemetry Settings")
             }
@@ -364,7 +367,7 @@ fun DeveloperRolloutAndPublishScreen(
 
     // 2. Channel, Status, Rollout Wave & Staging
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         val stageInteraction = remember { MutableInteractionSource() }
         SectionCard(
           title = "2. Channel, Rollout Wave & Stage",
@@ -378,11 +381,11 @@ fun DeveloperRolloutAndPublishScreen(
           Text("Release Channel", style = MaterialTheme.typography.labelLarge)
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             ReleaseChannel.entries.forEach { ch ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = b.channel == ch,
                 onClick = { onUpdateBuilder { it.copy(channel = ch) } },
                 label = { Text(ch.label) },
@@ -394,11 +397,11 @@ fun DeveloperRolloutAndPublishScreen(
           Text("Initial Release Status", style = MaterialTheme.typography.labelLarge)
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             ReleaseStatus.entries.forEach { st ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = b.status == st,
                 onClick = {
                   onUpdateBuilder { it.copy(status = st, halted = st == ReleaseStatus.HALTED) }
@@ -413,8 +416,10 @@ fun DeveloperRolloutAndPublishScreen(
             text = "Rollout Wave Window: ${b.slabStart}% – ${b.slabEnd}%",
             style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
           )
+          val safeSlabStart = b.slabStart.coerceIn(0, 100)
+          val safeSlabEnd = b.slabEnd.coerceIn(safeSlabStart, 100)
           RangeSlider(
-            value = b.slabStart.toFloat()..b.slabEnd.toFloat(),
+            value = safeSlabStart.toFloat()..safeSlabEnd.toFloat(),
             onValueChange = { range ->
               onUpdateBuilder {
                 it.copy(
@@ -427,11 +432,11 @@ fun DeveloperRolloutAndPublishScreen(
             modifier = Modifier.testTag("builder_slab_slider"),
           )
           FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             RolloutSlab.PRESETS.forEach { (label, preset) ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = b.slabStart == preset.startPercent && b.slabEnd == preset.endPercent,
                 onClick = { onApplySlabPreset(preset) },
                 label = { Text(label) },
@@ -441,16 +446,17 @@ fun DeveloperRolloutAndPublishScreen(
 
           if (b.scheduleMode == ScheduleMode.SCHEDULED || b.expiresAt.isNotBlank() || b.forceFullRom) {
             Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+            LiquidGlassSurface(
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
+              glowColor = StatusAmber,
+              contentPadding = 12.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
               Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
               ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -476,7 +482,7 @@ fun DeveloperRolloutAndPublishScreen(
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                   )
                 }
-                TextButton(onClick = { onNavigateSection(DeveloperSection.AUTHORING) }) {
+                ForgeTextButton(onClick = { onNavigateSection(DeveloperSection.AUTHORING) }) {
                   Text("Edit Rules")
                 }
               }
@@ -489,16 +495,11 @@ fun DeveloperRolloutAndPublishScreen(
           }
 
           Spacer(modifier = Modifier.height(12.dp))
-          Button(
+          ForgeButton(
             onClick = { onStageRelease(DeveloperSection.ROLLOUT) },
             enabled = !admin.isSyncingGitHub,
-            shape = RoundedCornerShape(10.dp),
             interactionSource = stageInteraction,
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .forgePressScale(stageInteraction, enabled = !admin.isSyncingGitHub),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
           ) {
             Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -515,7 +516,7 @@ fun DeveloperRolloutAndPublishScreen(
 
     // 3. GitHub Pull, Safety Check, Diff Preview & Commit
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "3. GitHub Sync, Safety Check & Publish",
           subtitle = "Pull live JSON, inspect diff & schema validation, and publish commits to GitHub",
@@ -524,7 +525,7 @@ fun DeveloperRolloutAndPublishScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = fetchDevice,
               onValueChange = { fetchDevice = it },
               label = { Text("Device") },
@@ -532,7 +533,7 @@ fun DeveloperRolloutAndPublishScreen(
               textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
               modifier = Modifier.weight(1f).testTag("sync_fetch_device"),
             )
-            OutlinedTextField(
+            ForgeTextField(
               value = fetchRegion,
               onValueChange = { fetchRegion = it },
               label = { Text("Region") },
@@ -546,23 +547,21 @@ fun DeveloperRolloutAndPublishScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { onFetchManifest(fetchDevice, fetchRegion) },
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("fetch_remote_manifest_button"),
+              modifier = Modifier.weight(1f).testTag("fetch_remote_manifest_button"),
             ) {
               Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Pull JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { onPullAllActiveRegions(fetchDevice) },
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("pull_all_active_regions_button"),
+              modifier = Modifier.weight(1f).testTag("pull_all_active_regions_button"),
             ) {
               Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -571,11 +570,10 @@ fun DeveloperRolloutAndPublishScreen(
           }
           if (stagedList.size > 1) {
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
+            ForgeButton(
               onClick = onCommitAll,
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("commit_all_button"),
+              modifier = Modifier.fillMaxWidth().testTag("commit_all_button"),
             ) {
               Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -583,7 +581,11 @@ fun DeveloperRolloutAndPublishScreen(
             }
           }
 
-          AnimatedVisibility(visible = admin.isSyncingGitHub) {
+          AnimatedVisibility(
+            visible = admin.isSyncingGitHub,
+            enter = forgeExpandEnter(reducedMotion),
+            exit = forgeCollapseExit(reducedMotion),
+          ) {
             Column {
               Spacer(modifier = Modifier.height(10.dp))
               Row(
@@ -596,7 +598,11 @@ fun DeveloperRolloutAndPublishScreen(
             }
           }
 
-          AnimatedVisibility(visible = admin.syncBannerMessage != null) {
+          AnimatedVisibility(
+            visible = admin.syncBannerMessage != null,
+            enter = forgeExpandEnter(reducedMotion),
+            exit = forgeCollapseExit(reducedMotion),
+          ) {
             admin.syncBannerMessage?.let { msg ->
               Column {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -604,7 +610,11 @@ fun DeveloperRolloutAndPublishScreen(
               }
             }
           }
-          AnimatedVisibility(visible = admin.syncErrorMessage != null) {
+          AnimatedVisibility(
+            visible = admin.syncErrorMessage != null,
+            enter = forgeExpandEnter(reducedMotion),
+            exit = forgeCollapseExit(reducedMotion),
+          ) {
             admin.syncErrorMessage?.let { errMsg ->
               Column {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -626,10 +636,10 @@ fun DeveloperRolloutAndPublishScreen(
             if (stagedList.size > 1) {
               Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 stagedList.forEach { m ->
-                  FilterChip(
+                  ForgeFilterChip(
                     selected = m.path == activeManifest.path,
                     onClick = { onSelectActivePath(m.path) },
                     label = { Text("${m.device}/${m.region}") },
@@ -663,13 +673,15 @@ fun DeveloperRolloutAndPublishScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
             val schemaColor = if (schemaValidation.isValid) StatusEmerald else StatusCoral
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = schemaColor.copy(alpha = 0.12f),
-              border = BorderStroke(1.dp, schemaColor.copy(alpha = 0.4f)),
+            LiquidGlassSurface(
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
+              glowColor = schemaColor,
+              accentHighlighted = !schemaValidation.isValid,
+              contentPadding = 12.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -728,20 +740,18 @@ fun DeveloperRolloutAndPublishScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                OutlinedButton(
+                ForgeOutlinedButton(
                   onClick = { onFormatStagedJson(activeManifest.path) },
-                  shape = RoundedCornerShape(10.dp),
                   contentPadding = PaddingValues(horizontal = 10.dp),
-                  modifier = Modifier.weight(1f).height(44.dp).testTag("format_staged_json_button"),
+                  modifier = Modifier.weight(1f).testTag("format_staged_json_button"),
                 ) {
                   Text("Format JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(
+                ForgeOutlinedButton(
                   onClick = { onDiscardStagedJson(activeManifest.path) },
                   enabled = activeManifest.hasUnsavedChanges,
-                  shape = RoundedCornerShape(10.dp),
                   contentPadding = PaddingValues(horizontal = 10.dp),
-                  modifier = Modifier.weight(1f).height(44.dp).testTag("discard_staged_json_button"),
+                  modifier = Modifier.weight(1f).testTag("discard_staged_json_button"),
                 ) {
                   Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(6.dp))
@@ -749,7 +759,7 @@ fun DeveloperRolloutAndPublishScreen(
                 }
               }
               Spacer(modifier = Modifier.height(8.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = activeManifest.editableJson,
                 onValueChange = { onUpdateJson(activeManifest.path, it) },
                 label = { Text("Editable JSON Array") },
@@ -768,7 +778,7 @@ fun DeveloperRolloutAndPublishScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = activeManifest.commitMessage,
               onValueChange = { onUpdateCommitMessage(activeManifest.path, it) },
               label = { Text("Git Commit Message") },
@@ -782,12 +792,11 @@ fun DeveloperRolloutAndPublishScreen(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               if (activeManifest.hasShaConflict) {
-                OutlinedButton(
+                ForgeOutlinedButton(
                   onClick = { onRefreshSha(activeManifest.path) },
                   enabled = !admin.isSyncingGitHub,
-                  shape = RoundedCornerShape(10.dp),
                   contentPadding = PaddingValues(horizontal = 10.dp),
-                  modifier = Modifier.weight(1f).height(48.dp).testTag("refresh_sha_button"),
+                  modifier = Modifier.weight(1f).testTag("refresh_sha_button"),
                 ) {
                   Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
@@ -799,18 +808,12 @@ fun DeveloperRolloutAndPublishScreen(
                 !admin.isSyncingGitHub &&
                   activeManifest.jsonParseError == null &&
                   schemaValidation.isValid
-              Button(
+              ForgeButton(
                 onClick = { onCommitManifest(activeManifest.path) },
                 enabled = canCommit,
-                shape = RoundedCornerShape(10.dp),
                 interactionSource = commitInteraction,
                 contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier =
-                  Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .forgePressScale(commitInteraction, enabled = canCommit)
-                    .testTag("commit_manifest_button"),
+                modifier = Modifier.weight(1f).testTag("commit_manifest_button"),
               ) {
                 Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -824,13 +827,13 @@ fun DeveloperRolloutAndPublishScreen(
 
     // 4. Emergency Kill-Switch & Live Release Controls
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "4. Rollout Controls & Emergency Stop",
           subtitle = "Expand waves, pause/rollback builds, or stop User Portal downloads immediately",
           accentColor = StatusCoral,
         ) {
-          OutlinedTextField(
+          ForgeTextField(
             value = globalHaltReason,
             onValueChange = { globalHaltReason = it },
             label = { Text("Pause Reason (shown to users when stopped)") },
@@ -845,12 +848,11 @@ fun DeveloperRolloutAndPublishScreen(
               message = "Pull a regional JSON above or stage a new build to expand rollouts or stop downloads.",
             )
           } else {
-            Button(
+            ForgeButton(
               onClick = onPromoteAllWaves,
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusEmerald,
               colors = ButtonDefaults.buttonColors(containerColor = StatusEmerald),
-              modifier =
-                Modifier.fillMaxWidth().height(48.dp).testTag("promote_all_waves_button"),
+              modifier = Modifier.fillMaxWidth().testTag("promote_all_waves_button"),
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -858,12 +860,11 @@ fun DeveloperRolloutAndPublishScreen(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
+            ForgeButton(
               onClick = { onActivateKillSwitchAllActive(globalHaltReason) },
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusCoral,
               colors = ButtonDefaults.buttonColors(containerColor = StatusCoral),
-              modifier =
-                Modifier.fillMaxWidth().height(48.dp).testTag("global_kill_switch_all_button"),
+              modifier = Modifier.fillMaxWidth().testTag("global_kill_switch_all_button"),
             ) {
               Icon(Icons.Filled.Dangerous, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -871,7 +872,7 @@ fun DeveloperRolloutAndPublishScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = targetBuildHaltInput,
               onValueChange = { targetBuildHaltInput = it },
               label = { Text("Target Build / Incremental to Halt Across GitHub Regions") },
@@ -880,11 +881,11 @@ fun DeveloperRolloutAndPublishScreen(
               modifier = Modifier.fillMaxWidth().testTag("halt_all_regions_build_input"),
             )
             Spacer(modifier = Modifier.height(6.dp))
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { showHaltAllConfirmDialog = true },
               enabled = !admin.isSyncingGitHub && b.device.isNotBlank(),
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("halt_build_all_regions_button"),
+              glowColor = StatusCoral,
+              modifier = Modifier.fillMaxWidth().testTag("halt_build_all_regions_button"),
             ) {
               Icon(Icons.Filled.Dangerous, contentDescription = null, tint = StatusCoral, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -904,16 +905,16 @@ fun DeveloperRolloutAndPublishScreen(
               testTag = "rollout_filters_toggle",
             ) {
               FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                FilterChip(
+                ForgeFilterChip(
                   selected = admin.filters.channelFilter == null,
                   onClick = { onUpdateFilters { it.copy(channelFilter = null) } },
                   label = { Text("All Cycles") },
                 )
                 ReleaseChannel.entries.forEach { ch ->
-                  FilterChip(
+                  ForgeFilterChip(
                     selected = admin.filters.channelFilter == ch,
                     onClick = { onUpdateFilters { it.copy(channelFilter = ch) } },
                     label = { Text(ch.label) },
@@ -922,16 +923,16 @@ fun DeveloperRolloutAndPublishScreen(
               }
               Spacer(modifier = Modifier.height(6.dp))
               FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                FilterChip(
+                ForgeFilterChip(
                   selected = admin.filters.statusFilter == null,
                   onClick = { onUpdateFilters { it.copy(statusFilter = null) } },
                   label = { Text("All Statuses") },
                 )
                 ReleaseStatus.entries.forEach { st ->
-                  FilterChip(
+                  ForgeFilterChip(
                     selected = admin.filters.statusFilter == st,
                     onClick = { onUpdateFilters { it.copy(statusFilter = st) } },
                     label = { Text(st.label) },
@@ -939,7 +940,7 @@ fun DeveloperRolloutAndPublishScreen(
                 }
               }
               Spacer(modifier = Modifier.height(8.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = admin.filters.slabQuery,
                 onValueChange = { q -> onUpdateFilters { it.copy(slabQuery = q) } },
                 label = { Text("Filter by Slab (e.g. 0–25)") },
@@ -952,21 +953,17 @@ fun DeveloperRolloutAndPublishScreen(
       }
     }
 
-    items(filteredReleases, key = { (path, rel) -> "roll-$path-${rel.releaseId}" }) { (path, rel) ->
+    itemsIndexed(filteredReleases, key = { index, (path, rel) -> "roll-$index-$path-${rel.releaseId}" }) { _, (path, rel) ->
       val isHalted = rel.halted || rel.status == ReleaseStatus.HALTED
-      Surface(
-        modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
-        border =
-          BorderStroke(
-            width = 1.dp,
-            color =
-              if (isHalted) StatusCoral.copy(alpha = 0.65f)
-              else MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
-          ),
+      LiquidGlassSurface(
+        shape = ForgeShapeTokens.Medium,
+        cornerRadius = ForgeCornerRadius.Medium,
+        glowColor = if (isHalted) StatusCoral else MaterialTheme.colorScheme.primary,
+        accentHighlighted = isHalted,
+        contentPadding = 16.dp,
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth(),
       ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
@@ -984,20 +981,20 @@ fun DeveloperRolloutAndPublishScreen(
               if (rel.mandatoryUpdate) StatusBadge("MANDATORY", StatusCoral)
             }
             Row {
-              IconButton(
+              ForgeIconButton(
                 onClick = { onCloneRelease(rel) },
-                modifier = Modifier.size(48.dp).testTag("clone_rel_${rel.releaseId}"),
+                modifier = Modifier.testTag("clone_rel_${rel.releaseId}"),
               ) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = "Clone ${rel.releaseId}")
               }
-              IconButton(onClick = { onEditRelease(rel) }, modifier = Modifier.size(48.dp)) {
+              ForgeIconButton(onClick = { onEditRelease(rel) }) {
                 Icon(Icons.Filled.Edit, contentDescription = "Edit ${rel.releaseId}")
               }
-              IconButton(
+              ForgeIconButton(
                 onClick = { onDeleteRelease(path, rel.releaseId) },
-                modifier = Modifier.size(48.dp),
+                glowColor = StatusCoral,
               ) {
-                Icon(Icons.Filled.Delete, contentDescription = "Delete ${rel.releaseId}")
+                Icon(Icons.Filled.Delete, contentDescription = "Delete ${rel.releaseId}", tint = StatusCoral)
               }
             }
           }
@@ -1027,26 +1024,24 @@ fun DeveloperRolloutAndPublishScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Button(
+            ForgeButton(
               onClick = { onPromoteSlab(path, rel.releaseId) },
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusEmerald,
               colors = ButtonDefaults.buttonColors(containerColor = StatusEmerald),
               contentPadding = PaddingValues(horizontal = 12.dp),
-              modifier = Modifier.height(48.dp).testTag("promote_slab_${rel.releaseId}"),
+              modifier = Modifier.testTag("promote_slab_${rel.releaseId}"),
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Promote -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}", maxLines = 1)
             }
-            Button(
+            val switchColor = if (isHalted) StatusEmerald else StatusCoral
+            ForgeButton(
               onClick = { onToggleKillSwitch(path, rel.releaseId, globalHaltReason) },
-              shape = RoundedCornerShape(10.dp),
-              colors =
-                ButtonDefaults.buttonColors(
-                  containerColor = if (isHalted) StatusEmerald else StatusCoral
-                ),
+              glowColor = switchColor,
+              colors = ButtonDefaults.buttonColors(containerColor = switchColor),
               contentPadding = PaddingValues(horizontal = 12.dp),
-              modifier = Modifier.height(48.dp).testTag("kill_switch_${rel.releaseId}"),
+              modifier = Modifier.testTag("kill_switch_${rel.releaseId}"),
             ) {
               Icon(
                 imageVector = if (isHalted) Icons.Filled.CheckCircle else Icons.Filled.Dangerous,
@@ -1056,19 +1051,18 @@ fun DeveloperRolloutAndPublishScreen(
               Spacer(modifier = Modifier.width(6.dp))
               Text(if (isHalted) "Resume" else "Kill-Switch", maxLines = 1)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { onSetReleaseStatus(path, rel.releaseId, ReleaseStatus.PAUSED) },
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusAmber,
               contentPadding = PaddingValues(horizontal = 12.dp),
-              modifier = Modifier.height(48.dp),
             ) {
               Text("Pause", color = StatusAmber, maxLines = 1)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { onSetReleaseStatus(path, rel.releaseId, ReleaseStatus.ROLLED_BACK) },
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusCoral,
               contentPadding = PaddingValues(horizontal = 12.dp),
-              modifier = Modifier.height(48.dp).testTag("rollback_${rel.releaseId}"),
+              modifier = Modifier.testTag("rollback_${rel.releaseId}"),
             ) {
               Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, tint = StatusCoral, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(4.dp))
@@ -1081,7 +1075,7 @@ fun DeveloperRolloutAndPublishScreen(
 
     // 5. Collapsible Enterprise OEM Query Simulator
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         CollapsibleSection(
           title = "5. Update Eligibility Simulator",
           subtitle = "Test how a phone matches your staged updates by OS, carrier, battery & rollout group",
@@ -1102,7 +1096,7 @@ fun DeveloperRolloutAndPublishScreen(
 
     // 6. Collapsible GitHub Commit History & Rollback
     item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         CollapsibleSection(
           title = "6. GitHub Commit History & Rollback",
           subtitle = "Browse past GitHub commits and restore an earlier manifest snapshot",
@@ -1127,31 +1121,18 @@ fun DeveloperRolloutAndPublishScreen(
   if (showHaltAllConfirmDialog) {
     val activeRegionCount = admin.regions.count { it.isActive }
     val targetBuildLabel = targetBuildHaltInput.trim().ifBlank { "ALL active builds" }
-    AlertDialog(
+    ForgeGlassAlertDialog(
       onDismissRequest = { showHaltAllConfirmDialog = false },
-      title = { Text("Halt Build Across All Regions?") },
-      text = {
-        Text(
-          "This will fetch all $activeRegionCount active regional manifests for '${b.device}', set matching releases ($targetBuildLabel) to HALTED with reason '$globalHaltReason', and commit them atomically to GitHub.",
-        )
+      title = "Halt Build Across All Regions?",
+      message =
+        "This will fetch all $activeRegionCount active regional manifests for '${b.device}', set matching releases ($targetBuildLabel) to HALTED with reason '$globalHaltReason', and commit them atomically to GitHub.",
+      confirmLabel = "Halt & Commit",
+      onConfirm = {
+        showHaltAllConfirmDialog = false
+        onHaltBuildAllRegions(targetBuildHaltInput, globalHaltReason)
       },
-      confirmButton = {
-        Button(
-          onClick = {
-            showHaltAllConfirmDialog = false
-            onHaltBuildAllRegions(targetBuildHaltInput, globalHaltReason)
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = StatusCoral),
-          modifier = Modifier.testTag("confirm_halt_all_regions_button"),
-        ) {
-          Text("Halt & Commit")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showHaltAllConfirmDialog = false }) {
-          Text("Cancel")
-        }
-      },
+      accentColor = StatusCoral,
+      confirmTestTag = "confirm_halt_all_regions_button",
     )
   }
 }
@@ -1160,16 +1141,17 @@ fun DeveloperRolloutAndPublishScreen(
 private fun DiffJsonPane(
   title: String,
   jsonText: String,
-  accent: androidx.compose.ui.graphics.Color,
+  accent: Color,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = accent.copy(alpha = 0.08f),
-    border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Small,
+    cornerRadius = ForgeCornerRadius.Small,
+    glowColor = accent,
+    contentPadding = 12.dp,
     modifier = modifier,
   ) {
-    Column(modifier = Modifier.padding(10.dp)) {
+    Column {
       Text(title, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = accent)
       Spacer(modifier = Modifier.height(4.dp))
       Text(
@@ -1183,14 +1165,8 @@ private fun DiffJsonPane(
 @Composable
 private fun RolloutStatusBanner(message: String, hint: String?, isError: Boolean) {
   val color = if (isError) StatusCoral else StatusEmerald
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = color.copy(alpha = 0.12f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
-    modifier = Modifier.fillMaxWidth(),
-  ) {
+  ForgeGlassBanner(accentColor = color) {
     Row(
-      modifier = Modifier.padding(12.dp),
       verticalAlignment = Alignment.Top,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

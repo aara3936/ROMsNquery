@@ -1,8 +1,6 @@
 package com.example.ui.developer_portal
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -35,16 +32,9 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,16 +55,28 @@ import com.example.data.security.DeveloperAccessConfig
 import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.CollapsibleSection
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeIconButton
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextField
 import com.example.ui.components.KeyValueChip
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.NextStepActionBar
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WorkflowStepBanner
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
+import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
+import com.example.ui.theme.forgeItemMotion
 import com.example.util.Formatters
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -114,9 +115,9 @@ fun DeveloperSetupScreen(
   val clipboard = LocalClipboardManager.current
   val admin = uiState.admin
   val config = uiState.gitHubConfig
+  val reducedMotion = LocalPrefersReducedMotion.current
   val isConnected =
     admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
-  val savePatInteraction = remember { MutableInteractionSource() }
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
@@ -124,8 +125,8 @@ fun DeveloperSetupScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "setup_banner") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         WorkflowStepBanner(
           currentSection = DeveloperSection.SETUP,
           isConnected = isConnected,
@@ -137,8 +138,8 @@ fun DeveloperSetupScreen(
     }
 
     // 1. GitHub Repository, Tokens & Live Rate-Limit Diagnostics
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "setup_github") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "1. GitHub Connection & Access Token",
           subtitle = "Configure OTA repository (${config.owner}/${config.repo}) and Keystore-encrypted PAT",
@@ -153,7 +154,7 @@ fun DeveloperSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = config.owner,
               onValueChange = { onUpdateConfig(it, config.repo, config.branch, config.dataRoot) },
               label = { Text("GitHub Owner") },
@@ -161,7 +162,7 @@ fun DeveloperSetupScreen(
               textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
               modifier = Modifier.weight(1f).testTag("admin_owner_input"),
             )
-            OutlinedTextField(
+            ForgeTextField(
               value = config.repo,
               onValueChange = { onUpdateConfig(config.owner, it, config.branch, config.dataRoot) },
               label = { Text("Repository Name") },
@@ -175,7 +176,7 @@ fun DeveloperSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = config.branch,
               onValueChange = { onUpdateConfig(config.owner, config.repo, it, config.dataRoot) },
               label = { Text("Branch (e.g. main)") },
@@ -183,7 +184,7 @@ fun DeveloperSetupScreen(
               textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
               modifier = Modifier.weight(0.9f).testTag("admin_branch_input"),
             )
-            OutlinedTextField(
+            ForgeTextField(
               value = config.dataRoot,
               onValueChange = { onUpdateConfig(config.owner, config.repo, config.branch, it) },
               label = { Text("OTA Data Folder") },
@@ -195,10 +196,10 @@ fun DeveloperSetupScreen(
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             listOf("releases").forEach { folder ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = config.dataRoot.equals(folder, ignoreCase = true),
                 onClick = { onUpdateConfig(config.owner, config.repo, config.branch, folder) },
                 label = { Text(folder, style = MaterialTheme.typography.labelMedium) },
@@ -207,7 +208,7 @@ fun DeveloperSetupScreen(
           }
 
           Spacer(modifier = Modifier.height(12.dp))
-          OutlinedTextField(
+          ForgeTextField(
             value = admin.tokenInput,
             onValueChange = onTokenChange,
             label = { Text("GitHub Personal Access Token (PAT)") },
@@ -216,9 +217,9 @@ fun DeveloperSetupScreen(
             visualTransformation =
               if (admin.showToken) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
-              IconButton(
+              ForgeIconButton(
                 onClick = onToggleShowToken,
-                modifier = Modifier.size(48.dp).testTag("toggle_token_visibility"),
+                modifier = Modifier.testTag("toggle_token_visibility"),
               ) {
                 Icon(
                   imageVector =
@@ -235,27 +236,20 @@ fun DeveloperSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Button(
+            ForgeButton(
               onClick = onSaveToken,
-              shape = RoundedCornerShape(10.dp),
-              interactionSource = savePatInteraction,
               contentPadding = PaddingValues(horizontal = 12.dp),
-              modifier =
-                Modifier
-                  .weight(1f)
-                  .height(48.dp)
-                  .forgePressScale(savePatInteraction)
-                  .testTag("save_token_button"),
+              modifier = Modifier.weight(1f).testTag("save_token_button"),
             ) {
               Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Save Token", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onClearToken,
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusCoral,
               contentPadding = PaddingValues(horizontal = 12.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("clear_token_button"),
+              modifier = Modifier.weight(1f).testTag("clear_token_button"),
             ) {
               Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -263,11 +257,10 @@ fun DeveloperSetupScreen(
             }
           }
           Spacer(modifier = Modifier.height(8.dp))
-          OutlinedButton(
+          ForgeOutlinedButton(
             onClick = onTestConnection,
             enabled = !admin.isTestingConnection,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("test_connection_button"),
+            modifier = Modifier.fillMaxWidth().testTag("test_connection_button"),
           ) {
             if (admin.isTestingConnection) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -280,21 +273,24 @@ fun DeveloperSetupScreen(
             }
           }
 
-          AnimatedVisibility(visible = admin.connectionStatus != null) {
+          AnimatedVisibility(
+            visible = admin.connectionStatus != null,
+            enter = forgeExpandEnter(reducedMotion),
+            exit = forgeCollapseExit(reducedMotion),
+          ) {
             admin.connectionStatus?.let { status ->
               val color = if (status.ok) StatusEmerald else StatusCoral
               Column {
                 Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = color.copy(alpha = 0.12f),
-                  border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Medium,
+                  cornerRadius = ForgeCornerRadius.Medium,
+                  glowColor = color,
+                  accentHighlighted = true,
+                  contentPadding = 12.dp,
                   modifier = Modifier.fillMaxWidth().testTag("connection_health_banner"),
                 ) {
-                  Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -355,7 +351,7 @@ fun DeveloperSetupScreen(
             initiallyExpanded = false,
             testTag = "setup_readonly_token_toggle",
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = roTokenDraft,
               onValueChange = { roTokenDraft = it },
               label = { Text("Read-Only Contents Token (Optional)") },
@@ -363,10 +359,7 @@ fun DeveloperSetupScreen(
               visualTransformation =
                 if (showRoToken) VisualTransformation.None else PasswordVisualTransformation(),
               trailingIcon = {
-                IconButton(
-                  onClick = { showRoToken = !showRoToken },
-                  modifier = Modifier.size(48.dp),
-                ) {
+                ForgeIconButton(onClick = { showRoToken = !showRoToken }) {
                   Icon(
                     imageVector =
                       if (showRoToken) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
@@ -381,20 +374,19 @@ fun DeveloperSetupScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Button(
+              ForgeButton(
                 onClick = { onSaveReadOnlyToken(roTokenDraft) },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("save_readonly_token_button"),
+                modifier = Modifier.weight(1f).testTag("save_readonly_token_button"),
               ) {
                 Text("Save Read-Only", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              OutlinedButton(
+              ForgeOutlinedButton(
                 onClick = {
                   roTokenDraft = ""
                   onSaveReadOnlyToken("")
                 },
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(0.8f).height(48.dp).testTag("clear_readonly_token_button"),
+                glowColor = StatusCoral,
+                modifier = Modifier.weight(0.8f).testTag("clear_readonly_token_button"),
               ) {
                 Text("Clear", maxLines = 1)
               }
@@ -405,8 +397,8 @@ fun DeveloperSetupScreen(
     }
 
     // 2. Developer Mode PIN, Auto-Lock & Visibility
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "setup_pin") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "2. Developer PIN & Auto-Lock",
           subtitle = "Rotate Developer Mode PIN, configure inactivity auto-lock, or hide the entry card",
@@ -426,10 +418,10 @@ fun DeveloperSetupScreen(
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             DeveloperAccessConfig.AUTO_LOCK_TIMEOUT_OPTIONS_MINUTES.forEach { minutes ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = admin.autoLockMinutes == minutes,
                 onClick = { onSetAutoLockMinutes(minutes) },
                 label = { Text(DeveloperAccessConfig.formatTimeoutLabel(minutes)) },
@@ -454,7 +446,7 @@ fun DeveloperSetupScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-            Switch(
+            ForgeSwitch(
               checked = admin.hideDeveloperEntry,
               onCheckedChange = onSetHideDeveloperEntry,
               modifier = Modifier.testTag("hide_dev_entry_switch"),
@@ -475,7 +467,7 @@ fun DeveloperSetupScreen(
             initiallyExpanded = false,
             testTag = "setup_pin_rotation_toggle",
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = currentPinInput,
               onValueChange = { currentPinInput = it },
               label = { Text("Current Developer PIN") },
@@ -488,7 +480,7 @@ fun DeveloperSetupScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = newPinInput,
                 onValueChange = { newPinInput = it },
                 label = { Text("New PIN (4+ chars)") },
@@ -496,7 +488,7 @@ fun DeveloperSetupScreen(
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.weight(1f).testTag("rotate_new_pin_input"),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = confirmPinInput,
                 onValueChange = { confirmPinInput = it },
                 label = { Text("Confirm New PIN") },
@@ -510,7 +502,7 @@ fun DeveloperSetupScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Button(
+              ForgeButton(
                 onClick = {
                   if (onRotatePin(currentPinInput, newPinInput, confirmPinInput)) {
                     currentPinInput = ""
@@ -518,14 +510,13 @@ fun DeveloperSetupScreen(
                     confirmPinInput = ""
                   }
                 },
-                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("rotate_pin_submit_button"),
+                modifier = Modifier.weight(1f).testTag("rotate_pin_submit_button"),
               ) {
                 Text("Save Custom PIN", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               if (admin.hasCustomPin) {
-                OutlinedButton(
+                ForgeOutlinedButton(
                   onClick = {
                     if (onResetPin(currentPinInput)) {
                       currentPinInput = ""
@@ -533,9 +524,9 @@ fun DeveloperSetupScreen(
                       confirmPinInput = ""
                     }
                   },
-                  shape = RoundedCornerShape(10.dp),
+                  glowColor = StatusAmber,
                   contentPadding = PaddingValues(horizontal = 12.dp),
-                  modifier = Modifier.weight(1f).height(48.dp).testTag("reset_pin_default_button"),
+                  modifier = Modifier.weight(1f).testTag("reset_pin_default_button"),
                 ) {
                   Text("Reset Default", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -544,10 +535,10 @@ fun DeveloperSetupScreen(
           }
 
           Spacer(modifier = Modifier.height(10.dp))
-          OutlinedButton(
+          ForgeOutlinedButton(
             onClick = onLockPortalNow,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("overview_lock_portal_button"),
+            glowColor = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.fillMaxWidth().testTag("overview_lock_portal_button"),
           ) {
             Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -558,8 +549,8 @@ fun DeveloperSetupScreen(
     }
 
     // 3. App Self-Update & Config Portability
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "setup_app_updates") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "3. App Updates & Config Sharing",
           subtitle = "Check OTA Forge self-updates (latest-apk) and export or import sanitized feed links",
@@ -577,11 +568,10 @@ fun DeveloperSetupScreen(
             initiallyExpanded = false,
             testTag = "setup_app_update_toggle",
           ) {
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onCheckSelfUpdate,
               enabled = !admin.isCheckingSelfUpdate,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("check_self_update_button"),
+              modifier = Modifier.fillMaxWidth().testTag("check_self_update_button"),
             ) {
               if (admin.isCheckingSelfUpdate) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -616,10 +606,9 @@ fun DeveloperSetupScreen(
               val targetUrl = info.apkDownloadUrl.ifBlank { info.releaseHtmlUrl }
               if (targetUrl.isNotBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(
+                ForgeButton(
                   onClick = { onOpenExternalUrl(targetUrl) },
-                  shape = RoundedCornerShape(10.dp),
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_self_update_browser_button"),
+                  modifier = Modifier.fillMaxWidth().testTag("open_self_update_browser_button"),
                 ) {
                   Text("Open Release / APK in Browser")
                 }
@@ -639,27 +628,25 @@ fun DeveloperSetupScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedButton(
+              ForgeOutlinedButton(
                 onClick = {
                   clipboard.setText(AnnotatedString(onExportShareJson()))
                   onCopied("Sanitized feed JSON copied")
                 },
-                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("copy_share_json_button"),
+                modifier = Modifier.weight(1f).testTag("copy_share_json_button"),
               ) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Copy JSON", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              OutlinedButton(
+              ForgeOutlinedButton(
                 onClick = {
                   clipboard.setText(AnnotatedString(onExportShareLink()))
                   onCopied("Copied otaforge:// deep link")
                 },
-                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("copy_share_link_button"),
+                modifier = Modifier.weight(1f).testTag("copy_share_link_button"),
               ) {
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -667,7 +654,7 @@ fun DeveloperSetupScreen(
               }
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = shareImportInput,
               onValueChange = { shareImportInput = it },
               label = { Text("Paste Shared JSON or otaforge://config?... Link") },
@@ -677,15 +664,14 @@ fun DeveloperSetupScreen(
               modifier = Modifier.fillMaxWidth().testTag("import_share_config_input"),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
+            ForgeButton(
               onClick = {
                 if (onImportShareConfig(shareImportInput)) {
                   shareImportInput = ""
                 }
               },
               enabled = shareImportInput.isNotBlank(),
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("import_share_config_button"),
+              modifier = Modifier.fillMaxWidth().testTag("import_share_config_button"),
             ) {
               Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
@@ -697,7 +683,7 @@ fun DeveloperSetupScreen(
     }
 
     // 4. Developer AI Assistant & Gemini API Key
-    item {
+    item(key = "setup_ai") {
       val ai = admin.aiAssistant
       val aiStatusColor =
         when (ai.keyStatus) {
@@ -705,10 +691,11 @@ fun DeveloperSetupScreen(
           AiKeyStatus.SAVED_UNVERIFIED -> StatusAmber
           AiKeyStatus.MISSING, AiKeyStatus.INVALID -> StatusCoral
         }
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "4. AI Assistant & Gemini API Key",
           subtitle = "Get a free key at aistudio.google.com -> Get API key, paste here, and tap Save & Test",
+          accentColor = aiStatusColor,
           trailing = {
             StatusBadge(text = ai.keyStatus.label, color = aiStatusColor)
           },
@@ -719,7 +706,7 @@ fun DeveloperSetupScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(modifier = Modifier.height(8.dp))
-          OutlinedTextField(
+          ForgeTextField(
             value = ai.apiKeyInput,
             onValueChange = onAiApiKeyChange,
             label = { Text("Gemini API Key (Encrypted Locally)") },
@@ -729,9 +716,10 @@ fun DeveloperSetupScreen(
             visualTransformation =
               if (ai.showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
-              IconButton(
+              ForgeIconButton(
                 onClick = onToggleShowAiApiKey,
-                modifier = Modifier.size(48.dp).testTag("setup_ai_toggle_key"),
+                glowColor = aiStatusColor,
+                modifier = Modifier.testTag("setup_ai_toggle_key"),
               ) {
                 Icon(
                   imageVector =
@@ -741,6 +729,7 @@ fun DeveloperSetupScreen(
               }
             },
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+            glowColor = aiStatusColor,
             modifier = Modifier.fillMaxWidth().testTag("setup_ai_key_input"),
           )
           Spacer(modifier = Modifier.height(8.dp))
@@ -748,21 +737,21 @@ fun DeveloperSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Button(
+            ForgeButton(
               onClick = onSaveAndTestAiApiKey,
               enabled = !ai.isTestingKey,
-              shape = RoundedCornerShape(10.dp),
+              glowColor = aiStatusColor,
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1.1f).height(48.dp).testTag("setup_ai_save_test_button"),
+              modifier = Modifier.weight(1.1f).testTag("setup_ai_save_test_button"),
             ) {
               Text(if (ai.isTestingKey) "Testing..." else "Save & Test", maxLines = 1)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onClearAiApiKey,
               enabled = !ai.isTestingKey && (ai.hasSavedApiKey || ai.apiKeyInput.isNotBlank()),
-              shape = RoundedCornerShape(10.dp),
+              glowColor = StatusCoral,
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(0.75f).height(48.dp).testTag("setup_ai_clear_button"),
+              modifier = Modifier.weight(0.75f).testTag("setup_ai_clear_button"),
             ) {
               Text("Clear", maxLines = 1)
             }
@@ -772,21 +761,20 @@ fun DeveloperSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { onOpenExternalUrl("https://aistudio.google.com/apikey") },
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(44.dp).testTag("setup_open_aistudio_button"),
+              modifier = Modifier.weight(1f).testTag("setup_open_aistudio_button"),
             ) {
               Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Google AI Studio", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { onNavigateSection(DeveloperSection.ASSISTANT) },
-              shape = RoundedCornerShape(10.dp),
+              glowColor = MaterialTheme.colorScheme.secondary,
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(44.dp).testTag("setup_open_ai_tab_button"),
+              modifier = Modifier.weight(1f).testTag("setup_open_ai_tab_button"),
             ) {
               Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -797,8 +785,8 @@ fun DeveloperSetupScreen(
       }
     }
 
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "setup_next") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         NextStepActionBar(
           stepHint = "Next step: Sync registry.json and select target devices & regions.",
           buttonLabel = "Continue to Devices & Regions",

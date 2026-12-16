@@ -2,10 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,12 +27,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +61,8 @@ import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.ui.DeveloperSection
-import com.example.ui.theme.ForgeMotionTokens
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
@@ -79,10 +72,9 @@ import com.example.ui.theme.StatusSlate
 import com.example.ui.theme.StatusViolet
 import com.example.ui.theme.TABULAR_NUMBERS
 import com.example.ui.theme.forgeAnimateSize
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeSnappySpring
-import com.example.ui.theme.forgeSpatialSpring
-import com.example.ui.theme.forgeTween
 
 /**
  * Crisp scalable vector brand emblem for OTA Forge headers and lock screens,
@@ -93,7 +85,7 @@ fun OtaForgeBrandMark(
   modifier: Modifier = Modifier,
   size: Dp = 40.dp,
 ) {
-  val corner = size * 0.24f
+  val corner = size * 0.28f
   Surface(
     modifier = modifier.size(size),
     shape = RoundedCornerShape(corner),
@@ -103,24 +95,25 @@ fun OtaForgeBrandMark(
         width = 1.dp,
         brush =
           Brush.linearGradient(
-            colors = listOf(Color(0xFF94A3B8).copy(alpha = 0.65f), Color(0xFF38BDF8).copy(alpha = 0.50f))
+            colors = listOf(Color.White.copy(alpha = 0.36f), Color(0xFF38BDF8).copy(alpha = 0.45f)),
           ),
       ),
-    tonalElevation = 2.dp,
+    tonalElevation = 0.dp,
   ) {
     Canvas(modifier = Modifier.size(size).padding(size * 0.16f)) {
       val w = this.size.width
       val h = this.size.height
+      if (w <= 1f || h <= 1f) return@Canvas
       val cx = w / 2f
 
       drawRoundRect(
         brush =
           Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
           ),
         topLeft = Offset.Zero,
         size = Size(w, h * 0.5f),
-        cornerRadius = CornerRadius(w * 0.18f, w * 0.18f),
+        cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
       )
 
       val outerStroke = (w * 0.105f).coerceAtLeast(1.8f)
@@ -190,19 +183,26 @@ fun StatusBadge(
 ) {
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(7.dp),
-    color = color.copy(alpha = 0.14f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.36f)),
+    shape = ForgeShapeTokens.ExtraSmall,
+    color = color.copy(alpha = 0.15f),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        brush =
+          Brush.linearGradient(
+            colors = listOf(Color.White.copy(alpha = 0.30f), color.copy(alpha = 0.36f)),
+          ),
+      ),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(5.dp),
-      modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
       Box(
         modifier =
           Modifier
-            .size(5.dp)
+            .size(6.dp)
             .clip(CircleShape)
             .background(color),
       )
@@ -271,11 +271,11 @@ fun SectionCard(
 
   LiquidGlassSurface(
     modifier = modifier.fillMaxWidth().forgeAnimateSize(),
-    shape = RoundedCornerShape(18.dp),
-    cornerRadius = 18.dp,
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
     glowColor = effectiveGlow,
     accentHighlighted = isUrgentAccent,
-    contentPadding = 16.dp,
+    contentPadding = 18.dp,
   ) {
     Column {
       Row(
@@ -304,7 +304,7 @@ fun SectionCard(
         }
       }
       if (badges != null) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -339,30 +339,34 @@ fun CollapsibleSection(
     internalExpanded = next
     onExpandedChange?.invoke(next)
   }
-  val shape = RoundedCornerShape(14.dp)
-  val borderColor by
-    animateColorAsState(
-      targetValue =
-        if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
-        else MaterialTheme.colorScheme.outline.copy(alpha = 0.34f),
-      animationSpec = forgeSnappySpring(reducedMotion),
-      label = "collapsible_border",
-    )
+  val headerInteraction = remember { MutableInteractionSource() }
 
-  Surface(
-    shape = shape,
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
-    border = BorderStroke(if (expanded) 1.25.dp else 1.dp, borderColor),
-    modifier = Modifier.fillMaxWidth().clip(shape),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = if (expanded) badgeColor else MaterialTheme.colorScheme.primary,
+    accentHighlighted = expanded,
+    modifier = Modifier.fillMaxWidth().forgeAnimateSize(),
   ) {
     Column {
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .clickable { toggleExpanded() }
+            .glowyInteractive(
+              interactionSource = headerInteraction,
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
+              glowColor = if (expanded) badgeColor else MaterialTheme.colorScheme.primary,
+              isSelected = expanded,
+            )
+            .clickable(
+              interactionSource = headerInteraction,
+              indication = null,
+              onClick = toggleExpanded,
+            )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
@@ -399,14 +403,10 @@ fun CollapsibleSection(
 
       AnimatedVisibility(
         visible = expanded,
-        enter =
-          fadeIn(forgeSnappySpring(reducedMotion)) +
-            expandVertically(forgeSpatialSpring(reducedMotion)),
-        exit =
-          fadeOut(forgeTween(ForgeMotionTokens.FAST_MS, reducedMotion)) +
-            shrinkVertically(forgeSpatialSpring(reducedMotion)),
+        enter = forgeExpandEnter(reducedMotion),
+        exit = forgeCollapseExit(reducedMotion),
       ) {
-        Column(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
           content()
         }
       }
@@ -423,29 +423,23 @@ fun EmptyStatePanel(
   onAction: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  LiquidGlassSurface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-    border =
-      BorderStroke(
-        width = 1.dp,
-        brush =
-          Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.20f), MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-          ),
-      ),
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = MaterialTheme.colorScheme.primary,
+    contentPadding = 18.dp,
   ) {
     Column(
-      modifier = Modifier.padding(18.dp),
+      modifier = Modifier.fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.26f)),
-        modifier = Modifier.size(44.dp),
+        shape = ForgeShapeTokens.ExtraSmall,
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+        modifier = Modifier.size(46.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(
@@ -470,7 +464,7 @@ fun EmptyStatePanel(
       )
       if (!actionLabel.isNullOrBlank() && onAction != null) {
         Spacer(modifier = Modifier.height(2.dp))
-        OutlinedButton(onClick = onAction, modifier = Modifier.height(48.dp)) {
+        ForgeOutlinedButton(onClick = onAction) {
           Text(actionLabel)
         }
       }
@@ -485,23 +479,21 @@ fun KpiMetricTile(
   accent: Color,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  LiquidGlassSurface(
     modifier = modifier,
-    shape = RoundedCornerShape(12.dp),
-    color = accent.copy(alpha = 0.12f),
-    border =
-      BorderStroke(
-        width = 1.dp,
-        brush = Brush.linearGradient(colors = listOf(accent.copy(alpha = 0.45f), accent.copy(alpha = 0.18f))),
-      ),
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = accent,
+    accentHighlighted = true,
+    contentPadding = 14.dp,
   ) {
-    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    Column {
       Box(
         modifier =
           Modifier
-            .width(24.dp)
-            .height(2.5.dp)
-            .clip(RoundedCornerShape(2.dp))
+            .width(26.dp)
+            .height(3.dp)
+            .clip(CircleShape)
             .background(accent),
       )
       Spacer(modifier = Modifier.height(6.dp))
@@ -534,21 +526,14 @@ fun CopyableShaRow(
   testTag: String = "copy_sha_button",
 ) {
   val clipboard = LocalClipboardManager.current
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
-    border =
-      BorderStroke(
-        width = 1.dp,
-        brush =
-          Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.22f), MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-          ),
-      ),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Small,
+    cornerRadius = ForgeCornerRadius.Small,
+    glowColor = MaterialTheme.colorScheme.primary,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
-      modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+      modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Column(modifier = Modifier.weight(1f)) {
@@ -569,14 +554,14 @@ fun CopyableShaRow(
           overflow = TextOverflow.Ellipsis,
         )
       }
-      IconButton(
+      ForgeIconButton(
         onClick = {
           if (sha256.isNotBlank()) {
             clipboard.setText(AnnotatedString(sha256))
             onCopied("SHA-256 copied to clipboard")
           }
         },
-        modifier = Modifier.size(48.dp).testTag(testTag),
+        modifier = Modifier.testTag(testTag),
       ) {
         Icon(
           imageVector = Icons.Filled.ContentCopy,
@@ -595,13 +580,14 @@ fun KeyValueChip(
   value: String,
   modifier: Modifier = Modifier,
 ) {
-  Surface(
+  LiquidGlassSurface(
     modifier = modifier,
-    shape = RoundedCornerShape(10.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.30f)),
+    shape = ForgeShapeTokens.ExtraSmall,
+    cornerRadius = ForgeCornerRadius.ExtraSmall,
+    glowColor = MaterialTheme.colorScheme.primary,
+    contentPadding = 10.dp,
   ) {
-    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+    Column {
       Text(
         text = label,
         style = MaterialTheme.typography.labelSmall,
@@ -632,13 +618,15 @@ fun TraceStepRow(step: com.example.domain.TraceStep) {
       isBlocked -> StatusCoral
       else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-  Surface(
-    shape = RoundedCornerShape(10.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.25f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Small,
+    cornerRadius = ForgeCornerRadius.Small,
+    glowColor = color,
+    accentHighlighted = isBlocked || step.passed,
+    contentPadding = 12.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
       Text(
         text = step.routeLabel,
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -695,8 +683,8 @@ fun WorkflowStepBanner(
 
   LiquidGlassSurface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(14.dp),
-    cornerRadius = 14.dp,
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
     glowColor = MaterialTheme.colorScheme.primary,
     accentHighlighted = false,
     contentPadding = 10.dp,
@@ -720,30 +708,35 @@ fun WorkflowStepBanner(
             targetValue =
               when {
                 selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
-                done -> StatusEmerald.copy(alpha = 0.12f)
-                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.30f)
+                done -> StatusEmerald.copy(alpha = 0.13f)
+                else -> Color.White.copy(alpha = 0.05f)
               },
             animationSpec = forgeSnappySpring(reducedMotion),
             label = "workflow_step_bg_${sec.name}",
           )
         val interactionSource = remember { MutableInteractionSource() }
         Surface(
-          shape = RoundedCornerShape(10.dp),
+          shape = ForgeShapeTokens.ExtraSmall,
           color = bg,
           border =
             BorderStroke(
               width = if (selected) 1.25.dp else 1.dp,
               color =
                 if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                else if (done) StatusEmerald.copy(alpha = 0.38f)
-                else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                else if (done) StatusEmerald.copy(alpha = 0.40f)
+                else Color.White.copy(alpha = 0.16f),
             ),
           modifier =
             Modifier
               .weight(1f)
               .height(48.dp)
-              .forgePressScale(interactionSource)
-              .clip(RoundedCornerShape(10.dp))
+              .glowyInteractive(
+                interactionSource = interactionSource,
+                shape = ForgeShapeTokens.ExtraSmall,
+                cornerRadius = ForgeCornerRadius.ExtraSmall,
+                glowColor = accent,
+                isSelected = selected,
+              )
               .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -757,7 +750,7 @@ fun WorkflowStepBanner(
             horizontalArrangement = Arrangement.Center,
           ) {
             Surface(
-              shape = RoundedCornerShape(6.dp),
+              shape = RoundedCornerShape(8.dp),
               color = accent.copy(alpha = if (selected || done) 0.22f else 0.12f),
               modifier = Modifier.size(20.dp),
             ) {
@@ -807,14 +800,13 @@ fun NextStepActionBar(
   modifier: Modifier = Modifier,
   testTag: String? = null,
 ) {
-  val interactionSource = remember { MutableInteractionSource() }
   LiquidGlassSurface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(14.dp),
-    cornerRadius = 14.dp,
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
     glowColor = MaterialTheme.colorScheme.primary,
     accentHighlighted = true,
-    contentPadding = 14.dp,
+    contentPadding = 16.dp,
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(
@@ -822,16 +814,11 @@ fun NextStepActionBar(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      Button(
+      ForgeButton(
         onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-        interactionSource = interactionSource,
         modifier =
           Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .forgePressScale(interactionSource)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
       ) {
         Text(

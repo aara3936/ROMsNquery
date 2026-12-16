@@ -4,6 +4,9 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -12,8 +15,17 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -25,12 +37,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
 object ForgeMotionTokens {
-  const val FAST_MS = 160
-  const val STANDARD_MS = 220
-  const val EMPHASIZED_MS = 270
+  const val SCREEN_ENTER_FADE_MS = 240
+  const val SCREEN_EXIT_FADE_MS = 180
+  const val RELEASE_GLOW_MS = 220
+  const val EXPAND_DAMPING = 0.78f
+  const val EXPAND_STIFFNESS = 360f
+  const val SCREEN_SCALE_DAMPING = 0.80f
+  const val SCREEN_SCALE_STIFFNESS = 380f
+  const val PRESS_DAMPING = 0.65f
+  const val PRESS_STIFFNESS = 500f
 }
 
 val LocalPrefersReducedMotion = compositionLocalOf { false }
@@ -82,15 +101,15 @@ fun rememberPrefersReducedMotion(): Boolean {
 }
 
 fun <T> forgeTween(
-  durationMillis: Int = ForgeMotionTokens.STANDARD_MS,
+  durationMillis: Int = ForgeMotionTokens.RELEASE_GLOW_MS,
   reducedMotion: Boolean = false,
 ): FiniteAnimationSpec<T> =
   if (reducedMotion) snap()
   else tween(durationMillis = durationMillis, easing = FastOutSlowInEasing)
 
 fun <T> forgeSpring(
-  dampingRatio: Float = 0.78f,
-  stiffness: Float = Spring.StiffnessMediumLow,
+  dampingRatio: Float = ForgeMotionTokens.EXPAND_DAMPING,
+  stiffness: Float = ForgeMotionTokens.EXPAND_STIFFNESS,
   reducedMotion: Boolean = false,
   visibilityThreshold: T? = null,
 ): FiniteAnimationSpec<T> =
@@ -111,7 +130,68 @@ fun <T> forgeSnappySpring(
 
 fun forgeSpatialSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<IntSize> =
   if (reducedMotion) snap()
-  else spring(dampingRatio = 0.84f, stiffness = 420f)
+  else
+    spring(
+      dampingRatio = ForgeMotionTokens.EXPAND_DAMPING,
+      stiffness = ForgeMotionTokens.EXPAND_STIFFNESS,
+    )
+
+fun forgeListPlacementSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<IntOffset> =
+  if (reducedMotion) snap()
+  else
+    spring(
+      dampingRatio = ForgeMotionTokens.EXPAND_DAMPING,
+      stiffness = ForgeMotionTokens.EXPAND_STIFFNESS,
+    )
+
+fun LazyItemScope.forgeItemMotion(reducedMotion: Boolean = false): Modifier =
+  Modifier.animateItem(
+    fadeInSpec = forgeTween<Float>(reducedMotion = reducedMotion),
+    placementSpec = forgeListPlacementSpring(reducedMotion),
+    fadeOutSpec = forgeTween<Float>(reducedMotion = reducedMotion),
+  )
+
+fun forgeExpandEnter(reducedMotion: Boolean = false): EnterTransition =
+  fadeIn(forgeTween(ForgeMotionTokens.SCREEN_ENTER_FADE_MS, reducedMotion)) +
+    expandVertically(forgeSpatialSpring(reducedMotion))
+
+fun forgeCollapseExit(reducedMotion: Boolean = false): ExitTransition =
+  fadeOut(forgeTween(ForgeMotionTokens.SCREEN_EXIT_FADE_MS, reducedMotion)) +
+    shrinkVertically(forgeSpatialSpring(reducedMotion))
+
+fun forgeScreenTransition(
+  forward: Boolean = true,
+  reducedMotion: Boolean = false,
+): ContentTransform =
+  if (reducedMotion) {
+    fadeIn(snap()) togetherWith fadeOut(snap())
+  } else {
+    val enter =
+      fadeIn(tween(ForgeMotionTokens.SCREEN_ENTER_FADE_MS, easing = FastOutSlowInEasing)) +
+        scaleIn(
+          initialScale = 0.96f,
+          animationSpec =
+            spring(
+              dampingRatio = ForgeMotionTokens.SCREEN_SCALE_DAMPING,
+              stiffness = ForgeMotionTokens.SCREEN_SCALE_STIFFNESS,
+            ),
+        ) +
+        slideInHorizontally(
+          animationSpec =
+            spring(
+              dampingRatio = ForgeMotionTokens.SCREEN_SCALE_DAMPING,
+              stiffness = ForgeMotionTokens.SCREEN_SCALE_STIFFNESS,
+            ),
+        ) { w -> if (forward) w / 16 else -w / 16 }
+
+    val exit =
+      fadeOut(tween(ForgeMotionTokens.SCREEN_EXIT_FADE_MS, easing = FastOutSlowInEasing)) +
+        slideOutHorizontally(
+          animationSpec = tween(ForgeMotionTokens.SCREEN_EXIT_FADE_MS, easing = FastOutSlowInEasing),
+        ) { w -> if (forward) -w / 20 else w / 20 }
+
+    enter togetherWith exit
+  }
 
 fun Modifier.forgeAnimateSize(): Modifier = composed {
   val reducedMotion = LocalPrefersReducedMotion.current
@@ -121,7 +201,7 @@ fun Modifier.forgeAnimateSize(): Modifier = composed {
 fun Modifier.forgePressScale(
   interactionSource: MutableInteractionSource,
   enabled: Boolean = true,
-  pressedScale: Float = 0.978f,
+  pressedScale: Float = 0.97f,
 ): Modifier = composed {
   val reducedMotion = LocalPrefersReducedMotion.current
   val isPressed by interactionSource.collectIsPressedAsState()
@@ -130,8 +210,8 @@ fun Modifier.forgePressScale(
       targetValue = if (enabled && isPressed && !reducedMotion) pressedScale else 1f,
       animationSpec =
         forgeSpring(
-          dampingRatio = 0.68f,
-          stiffness = Spring.StiffnessMedium,
+          dampingRatio = ForgeMotionTokens.PRESS_DAMPING,
+          stiffness = ForgeMotionTokens.PRESS_STIFFNESS,
           reducedMotion = reducedMotion,
         ),
       label = "forge_press_scale",

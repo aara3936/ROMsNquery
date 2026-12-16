@@ -3,9 +3,7 @@ package com.example.ui.developer_portal
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -39,16 +36,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,15 +66,24 @@ import com.example.ui.OtaForgeUiState
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextField
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.WorkflowStepBanner
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
+import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeItemMotion
 import com.example.util.Formatters
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -116,11 +115,11 @@ fun DeveloperAuthoringScreen(
   val admin = uiState.admin
   val config = uiState.gitHubConfig
   val b = admin.builder
+  val reducedMotion = LocalPrefersReducedMotion.current
   val stagedReleases = admin.stagedManifests.values.flatMap { it.releases }
   val hasBrokenGraphs = pathMatrices.any { it.hasBrokenChains }
   val isConnected =
     admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
-  val stageInteraction = remember { MutableInteractionSource() }
 
   val pickLocalRomLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -142,8 +141,8 @@ fun DeveloperAuthoringScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "author_banner") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         WorkflowStepBanner(
           currentSection = DeveloperSection.AUTHORING,
           isConnected = isConnected,
@@ -155,8 +154,8 @@ fun DeveloperAuthoringScreen(
     }
 
     if (stagedReleases.isNotEmpty()) {
-      item {
-        Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+      item(key = "author_clone_picker") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
           CloneReleasePickerCard(
             stagedReleases = stagedReleases,
             onCloneRelease = onCloneRelease,
@@ -166,8 +165,8 @@ fun DeveloperAuthoringScreen(
     }
 
     // 1. ROM Metadata, Upgrade Gates & Release Schedule
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "author_metadata") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "1. Device, Regions, Versions & Schedule",
           subtitle = "Target device, regions, build numbers, minimum incremental gate, and publish timing",
@@ -178,19 +177,19 @@ fun DeveloperAuthoringScreen(
           if (admin.devices.isNotEmpty()) {
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               admin.devices.forEach { dev ->
-                FilterChip(
+                ForgeFilterChip(
                   selected = b.device.equals(dev.codename, ignoreCase = true),
                   onClick = { onSelectBuilderDevice(dev.codename) },
                   label = { Text("${dev.displayName} (${dev.codename})") },
                 )
               }
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
           }
-          OutlinedTextField(
+          ForgeTextField(
             value = b.device,
             onValueChange = { v -> onUpdateBuilder { it.copy(device = v) } },
             label = { Text("Device Codename or Alias") },
@@ -206,11 +205,11 @@ fun DeveloperAuthoringScreen(
           )
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             admin.regions.forEach { reg ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = reg.code in b.selectedRegions,
                 onClick = { onToggleBuilderRegion(reg.code) },
                 label = { Text(reg.code.uppercase(), style = MaterialTheme.typography.labelMedium) },
@@ -221,10 +220,10 @@ fun DeveloperAuthoringScreen(
           Spacer(modifier = Modifier.height(10.dp))
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             PackageType.entries.forEach { type ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = b.packageType == type,
                 onClick = {
                   onUpdateBuilder {
@@ -241,7 +240,7 @@ fun DeveloperAuthoringScreen(
               )
             }
             BuildType.entries.forEach { bt ->
-              FilterChip(
+              ForgeFilterChip(
                 selected = b.buildType == bt,
                 onClick = { onUpdateBuilder { it.copy(buildType = bt) } },
                 label = { Text(bt.wireValue) },
@@ -254,7 +253,7 @@ fun DeveloperAuthoringScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = b.fromIncremental,
               onValueChange = { v -> onUpdateBuilder { it.copy(fromIncremental = v) } },
               label = { Text("From Build (* = Full ROM)") },
@@ -266,7 +265,7 @@ fun DeveloperAuthoringScreen(
                 ),
               modifier = Modifier.weight(1f).testTag("builder_from_input"),
             )
-            OutlinedTextField(
+            ForgeTextField(
               value = b.toIncremental,
               onValueChange = { v -> onUpdateBuilder { it.copy(toIncremental = v) } },
               label = { Text("Target Build Number") },
@@ -285,7 +284,7 @@ fun DeveloperAuthoringScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = b.buildId,
               onValueChange = { v -> onUpdateBuilder { it.copy(buildId = v) } },
               label = { Text("System Build ID") },
@@ -297,7 +296,7 @@ fun DeveloperAuthoringScreen(
                 ),
               modifier = Modifier.weight(1f),
             )
-            OutlinedTextField(
+            ForgeTextField(
               value = b.romVersion,
               onValueChange = { v -> onUpdateBuilder { it.copy(romVersion = v) } },
               label = { Text("ROM Version Name") },
@@ -311,7 +310,7 @@ fun DeveloperAuthoringScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = b.androidVersion,
               onValueChange = { v -> onUpdateBuilder { it.copy(androidVersion = v) } },
               label = { Text("Android OS") },
@@ -323,7 +322,7 @@ fun DeveloperAuthoringScreen(
                 ),
               modifier = Modifier.weight(0.8f),
             )
-            OutlinedTextField(
+            ForgeTextField(
               value = b.securityPatch,
               onValueChange = { v -> onUpdateBuilder { it.copy(securityPatch = v) } },
               label = { Text("Security Patch") },
@@ -364,10 +363,10 @@ fun DeveloperAuthoringScreen(
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
-              verticalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               ScheduleMode.entries.forEach { mode ->
-                FilterChip(
+                ForgeFilterChip(
                   selected = b.scheduleMode == mode,
                   onClick = {
                     onUpdateBuilder {
@@ -386,7 +385,7 @@ fun DeveloperAuthoringScreen(
             }
             if (b.scheduleMode == ScheduleMode.SCHEDULED) {
               Spacer(modifier = Modifier.height(8.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.publishAt,
                 onValueChange = { v -> onUpdateBuilder { it.copy(publishAt = v) } },
                 label = { Text("Scheduled Publish Time (UTC ISO-8601)") },
@@ -401,27 +400,24 @@ fun DeveloperAuthoringScreen(
               )
               Spacer(modifier = Modifier.height(6.dp))
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                  shape = RoundedCornerShape(10.dp),
+                ForgeOutlinedButton(
                   onClick = { onUpdateBuilder { it.copy(publishAt = currentUtcIso(0L)) } },
                 ) { Text("Now") }
-                OutlinedButton(
-                  shape = RoundedCornerShape(10.dp),
+                ForgeOutlinedButton(
                   onClick = { onUpdateBuilder { it.copy(publishAt = currentUtcIso(1L)) } },
                 ) {
                   Icon(Icons.Filled.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(4.dp))
                   Text("+1h")
                 }
-                OutlinedButton(
-                  shape = RoundedCornerShape(10.dp),
+                ForgeOutlinedButton(
                   onClick = { onUpdateBuilder { it.copy(publishAt = currentUtcIso(24L)) } },
                 ) { Text("+24h") }
               }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = b.minRequiredIncremental,
               onValueChange = { v -> onUpdateBuilder { it.copy(minRequiredIncremental = v) } },
               label = { Text("Minimum Required Build (Optional)") },
@@ -429,7 +425,7 @@ fun DeveloperAuthoringScreen(
               modifier = Modifier.fillMaxWidth().testTag("builder_min_required_input"),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
+            ForgeTextField(
               value = b.expiresAt,
               onValueChange = { v -> onUpdateBuilder { it.copy(expiresAt = v) } },
               label = { Text("Expiry Time (Optional, UTC ISO-8601)") },
@@ -458,7 +454,7 @@ fun DeveloperAuthoringScreen(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
               )
-              Switch(
+              ForgeSwitch(
                 checked = b.forceFullRom,
                 onCheckedChange = { checked -> onUpdateBuilder { it.copy(forceFullRom = checked) } },
                 modifier = Modifier.testTag("builder_force_full_switch"),
@@ -470,13 +466,13 @@ fun DeveloperAuthoringScreen(
     }
 
     // 2. URL, Byte Size & SHA-256 Checksum
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "author_artifacts") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "2. Download Link, Size & SHA-256",
           subtitle = "Paste ZIP URL or pick a local ROM file to auto-fill exact byte size & SHA-256",
         ) {
-          OutlinedTextField(
+          ForgeTextField(
             value = b.url,
             onValueChange = { v -> onUpdateBuilder { it.copy(url = v) } },
             label = { Text("Direct ZIP Download Link (https://...)") },
@@ -489,12 +485,11 @@ fun DeveloperAuthoringScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onProbeRemoteDigest,
               enabled = !b.isProbingDigest,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("auto_digest_url_button"),
+              modifier = Modifier.weight(1f).testTag("auto_digest_url_button"),
             ) {
               if (b.isProbingDigest) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -504,12 +499,11 @@ fun DeveloperAuthoringScreen(
               Spacer(modifier = Modifier.width(6.dp))
               Text("Hash from URL", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = { pickLocalRomLauncher.launch(arrayOf("*/*")) },
               enabled = !b.isProbingDigest,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("auto_digest_local_button"),
+              modifier = Modifier.weight(1f).testTag("auto_digest_local_button"),
             ) {
               Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -522,18 +516,18 @@ fun DeveloperAuthoringScreen(
             if (total != null && total > 0L) {
               LinearProgressIndicator(
                 progress = { (b.digestDownloadedBytes.toFloat() / total.toFloat()).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(ForgeShapeTokens.ExtraSmall),
               )
             } else {
               LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(ForgeShapeTokens.ExtraSmall),
               )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onCancelRemoteDigestProbe,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(44.dp).testTag("cancel_digest_probe_button"),
+              glowColor = StatusCoral,
+              modifier = Modifier.fillMaxWidth().testTag("cancel_digest_probe_button"),
             ) {
               Icon(Icons.Filled.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -551,7 +545,7 @@ fun DeveloperAuthoringScreen(
 
           Spacer(modifier = Modifier.height(8.dp))
           val parsedBytes = b.sizeBytesInput.trim().toLongOrNull() ?: 0L
-          OutlinedTextField(
+          ForgeTextField(
             value = b.sizeBytesInput,
             onValueChange = { v -> onUpdateBuilder { it.copy(sizeBytesInput = v) } },
             label = {
@@ -570,7 +564,7 @@ fun DeveloperAuthoringScreen(
             modifier = Modifier.fillMaxWidth().testTag("builder_size_input"),
           )
           Spacer(modifier = Modifier.height(8.dp))
-          OutlinedTextField(
+          ForgeTextField(
             value = b.sha256,
             onValueChange = { v -> onUpdateBuilder { it.copy(sha256 = v) } },
             label = { Text("SHA-256 Digest (64 hex chars)") },
@@ -590,7 +584,7 @@ fun DeveloperAuthoringScreen(
             initiallyExpanded = false,
             testTag = "author_mirrors_optional_toggle",
           ) {
-            OutlinedTextField(
+            ForgeTextField(
               value = b.mirrorsInput,
               onValueChange = { v -> onUpdateBuilder { it.copy(mirrorsInput = v) } },
               label = { Text("Backup Mirror URLs (comma-separated)") },
@@ -602,7 +596,7 @@ fun DeveloperAuthoringScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.md5,
                 onValueChange = { v -> onUpdateBuilder { it.copy(md5 = v) } },
                 label = { Text("MD5 (optional)") },
@@ -610,7 +604,7 @@ fun DeveloperAuthoringScreen(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
                 modifier = Modifier.weight(1f),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.gpgSignature,
                 onValueChange = { v -> onUpdateBuilder { it.copy(gpgSignature = v) } },
                 label = { Text("GPG / Signature ID") },
@@ -641,12 +635,11 @@ fun DeveloperAuthoringScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedButton(
+              ForgeOutlinedButton(
                 onClick = onLoadGitHubReleases,
                 enabled = !admin.isLoadingReleases && !admin.isUploadingAsset,
-                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("refresh_github_releases_button"),
+                modifier = Modifier.weight(1f).testTag("refresh_github_releases_button"),
               ) {
                 if (admin.isLoadingReleases) {
                   CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -656,11 +649,10 @@ fun DeveloperAuthoringScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Refresh Releases", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              OutlinedButton(
+              ForgeOutlinedButton(
                 onClick = { showCreateReleaseForm = !showCreateReleaseForm },
-                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.weight(1f).height(48.dp).testTag("toggle_new_release_tag_button"),
+                modifier = Modifier.weight(1f).testTag("toggle_new_release_tag_button"),
               ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -674,7 +666,7 @@ fun DeveloperAuthoringScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                OutlinedTextField(
+                ForgeTextField(
                   value = newTagInput,
                   onValueChange = { newTagInput = it },
                   label = { Text("Tag (e.g. v3.2-${b.device.ifBlank { "rom" }})") },
@@ -682,7 +674,7 @@ fun DeveloperAuthoringScreen(
                   textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                   modifier = Modifier.weight(1f).testTag("new_release_tag_input"),
                 )
-                OutlinedTextField(
+                ForgeTextField(
                   value = newTitleInput,
                   onValueChange = { newTitleInput = it },
                   label = { Text("Release Title") },
@@ -691,7 +683,7 @@ fun DeveloperAuthoringScreen(
                 )
               }
               Spacer(modifier = Modifier.height(6.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = newNotesInput,
                 onValueChange = { newNotesInput = it },
                 label = { Text("Release Notes (optional)") },
@@ -699,7 +691,7 @@ fun DeveloperAuthoringScreen(
                 modifier = Modifier.fillMaxWidth(),
               )
               Spacer(modifier = Modifier.height(6.dp))
-              Button(
+              ForgeButton(
                 onClick = {
                   onCreateGitHubRelease(newTagInput, newTitleInput, newNotesInput)
                   newTagInput = ""
@@ -708,8 +700,7 @@ fun DeveloperAuthoringScreen(
                   showCreateReleaseForm = false
                 },
                 enabled = newTagInput.isNotBlank() && !admin.isLoadingReleases,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_release_tag_button"),
+                modifier = Modifier.fillMaxWidth().testTag("create_release_tag_button"),
               ) {
                 Text("Create Release Tag on GitHub")
               }
@@ -718,11 +709,11 @@ fun DeveloperAuthoringScreen(
             if (admin.gitHubReleases.isNotEmpty()) {
               Spacer(modifier = Modifier.height(8.dp))
               FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 admin.gitHubReleases.take(12).forEach { rel ->
-                  FilterChip(
+                  ForgeFilterChip(
                     selected = rel.tagName == admin.selectedReleaseTag,
                     onClick = { onSelectReleaseTag(rel.tagName) },
                     label = { Text("${rel.tagName} (${rel.assets.size})") },
@@ -732,11 +723,10 @@ fun DeveloperAuthoringScreen(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
+            ForgeButton(
               onClick = { pickReleaseAssetLauncher.launch(arrayOf("*/*")) },
               enabled = !admin.isUploadingAsset && admin.selectedReleaseTag.isNotBlank(),
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("upload_release_zip_button"),
+              modifier = Modifier.fillMaxWidth().testTag("upload_release_zip_button"),
             ) {
               if (admin.isUploadingAsset) {
                 CircularProgressIndicator(
@@ -773,13 +763,13 @@ fun DeveloperAuthoringScreen(
     }
 
     // 3. Changelog, Compatibility & Staging Drafts
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "author_changelog") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "3. Release Notes, Compatibility & Drafts",
           subtitle = "Changelog, OEM targeting gates, live preview & staging to drafts (never publishes live immediately)",
         ) {
-          OutlinedTextField(
+          ForgeTextField(
             value = b.changelog,
             onValueChange = { v -> onUpdateBuilder { it.copy(changelog = v) } },
             label = { Text("Summary Headline / What's New") },
@@ -798,13 +788,13 @@ fun DeveloperAuthoringScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.secSecurity,
                 onValueChange = { v -> onUpdateBuilder { it.copy(secSecurity = v) } },
                 label = { Text("Security") },
                 modifier = Modifier.weight(1f),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.secSystem,
                 onValueChange = { v -> onUpdateBuilder { it.copy(secSystem = v) } },
                 label = { Text("System") },
@@ -816,13 +806,13 @@ fun DeveloperAuthoringScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.secUi,
                 onValueChange = { v -> onUpdateBuilder { it.copy(secUi = v) } },
                 label = { Text("UI & Experience") },
                 modifier = Modifier.weight(1f),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.secCamera,
                 onValueChange = { v -> onUpdateBuilder { it.copy(secCamera = v) } },
                 label = { Text("Camera") },
@@ -834,13 +824,13 @@ fun DeveloperAuthoringScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.secPerformance,
                 onValueChange = { v -> onUpdateBuilder { it.copy(secPerformance = v) } },
                 label = { Text("Performance") },
                 modifier = Modifier.weight(1f),
               )
-              OutlinedTextField(
+              ForgeTextField(
                 value = b.secBugFixes,
                 onValueChange = { v -> onUpdateBuilder { it.copy(secBugFixes = v) } },
                 label = { Text("Bug Fixes") },
@@ -865,29 +855,21 @@ fun DeveloperAuthoringScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedButton(
+            ForgeOutlinedButton(
               onClick = onSaveLocalDraft,
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).height(48.dp).testTag("save_local_draft_button"),
+              modifier = Modifier.weight(1f).testTag("save_local_draft_button"),
             ) {
               Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Save Local Draft", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Button(
+            ForgeButton(
               onClick = onStageAndOpenRollout,
               enabled = !admin.isSyncingGitHub,
-              shape = RoundedCornerShape(10.dp),
-              interactionSource = stageInteraction,
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier =
-                Modifier
-                  .weight(1.15f)
-                  .height(48.dp)
-                  .forgePressScale(stageInteraction, enabled = !admin.isSyncingGitHub)
-                  .testTag("stage_release_button"),
+              modifier = Modifier.weight(1.15f).testTag("stage_release_button"),
             ) {
               if (admin.isSyncingGitHub) {
                 CircularProgressIndicator(
@@ -905,16 +887,12 @@ fun DeveloperAuthoringScreen(
             }
           }
           Spacer(modifier = Modifier.height(8.dp))
-          Button(
+          ForgeButton(
             onClick = onReleaseAndCommitNow,
             enabled = !admin.isSyncingGitHub && isConnected,
-            shape = RoundedCornerShape(10.dp),
+            glowColor = StatusEmerald,
             contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("release_and_commit_now_button"),
+            modifier = Modifier.fillMaxWidth().testTag("release_and_commit_now_button"),
           ) {
             if (admin.isSyncingGitHub) {
               CircularProgressIndicator(
@@ -942,10 +920,9 @@ fun DeveloperAuthoringScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(modifier = Modifier.height(8.dp))
-          OutlinedButton(
+          ForgeOutlinedButton(
             onClick = onContinueToRollout,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("continue_to_rollout_button"),
+            modifier = Modifier.fillMaxWidth().testTag("continue_to_rollout_button"),
           ) {
             Text("Go to Rollout & Publish Tab", maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.width(6.dp))
@@ -956,19 +933,19 @@ fun DeveloperAuthoringScreen(
     }
 
     // Upgrade Path Matrix & Delta Chain Validator
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "author_matrix") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         UpgradePathMatrixCard(matrices = pathMatrices)
       }
     }
 
-    item {
-      Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+    item(key = "author_chain_check") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "Upgrade Path & Delta Chain Check",
           subtitle = "Checks incremental build paths & Full ROM (*) fallback coverage",
           trailing = { Icon(Icons.Filled.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-          accentColor = if (hasBrokenGraphs) StatusCoral else MaterialTheme.colorScheme.outline,
+          accentColor = if (hasBrokenGraphs) StatusCoral else MaterialTheme.colorScheme.primary,
         ) {
           if (chainValidations.isEmpty()) {
             EmptyStatePanel(
@@ -981,14 +958,15 @@ fun DeveloperAuthoringScreen(
               chainValidations.forEach { item ->
                 val ok = item.hasFullFallback && item.hasBaseOrTargetValid
                 val color = if (ok) StatusEmerald else StatusAmber
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = color.copy(alpha = 0.12f),
-                  border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Medium,
+                  cornerRadius = ForgeCornerRadius.Medium,
+                  glowColor = color,
+                  accentHighlighted = true,
+                  contentPadding = 12.dp,
                   modifier = Modifier.fillMaxWidth(),
                 ) {
                   Row(
-                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                   ) {
@@ -1037,14 +1015,15 @@ internal fun BuilderLiveEligibilityBanner(resolution: UpdateResolution) {
         Triple("BLOCKED IN PREVIEW", resolution.reason, StatusCoral)
     }
 
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = color.copy(alpha = 0.10f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.40f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = color,
+    accentHighlighted = true,
+    contentPadding = 12.dp,
     modifier = Modifier.fillMaxWidth().testTag("live_eligibility_preview_banner"),
   ) {
     Row(
-      modifier = Modifier.padding(12.dp),
       verticalAlignment = Alignment.Top,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

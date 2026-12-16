@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -32,14 +31,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.DeveloperSection
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
@@ -82,7 +78,7 @@ private data class GuideItem(
 
 /**
  * Dedicated searchable Guide & Help center covering User Portal usage,
- * Developer Mode 4-tab workflow, and GitHub/OTA troubleshooting.
+ * Developer Mode 5-tab workflow, and GitHub/OTA troubleshooting.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -109,7 +105,7 @@ fun OtaGuideDialog(
         title = "Public User Portal vs. Developer Mode",
         body =
           "• User Portal (/user) is open and read-only for checking updates, downloading ROMs, and verifying SHA-256 checksums.\n" +
-            "• Developer Mode (/developer) is protected by your SHA-256 PIN (default 246810, or your custom rotated PIN) with configurable inactivity auto-lock.\n" +
+            "• Developer Mode (/developer) is protected by your SHA-256 Developer Access PIN with configurable inactivity auto-lock.\n" +
             "• If the Developer Mode card is hidden in Setup & Security, press and hold the OTA Forge brand header on the home screen to unlock it.",
       ),
       GuideItem(
@@ -153,7 +149,7 @@ fun OtaGuideDialog(
         title = "Rollout & Publish",
         body =
           "• Review Fleet Rollout KPIs and Opt-In Telemetry, pick Release Channel and Wave Window presets (0–5%, 5–25%, 25–50%, 50–100%, 0–100%), and run the Eligibility Simulator.\n" +
-            "• Inspect the Diff Preview & Raw JSON Editor, validate schema rules, and commit single or multiple staged manifests atomically with [skip ci].\n" +
+            "• Inspect the Diff Preview & Raw JSON Editor, validate schema rules, and commit single or multiple staged manifests directly on branch main.\n" +
             "• Promote rollout waves, pause/resume, revert from GitHub Commit History, or trigger Emergency Kill-Switch—including halting a build across all active regions in one tap.",
       ),
       GuideItem(
@@ -185,9 +181,9 @@ fun OtaGuideDialog(
         accent = MaterialTheme.colorScheme.primary,
         title = "Checking for Updates & Reading States",
         body =
-          "• Select your Device, Region, Current Build ID, and optional Channel, then tap Check for Update.\n" +
-            "• States: Update Available (ready to download), Mandatory (critical security), Scheduled (live countdown), Staged Rollout (rolling out in waves—your bucket isn't active yet), Halted, or Up to Date.\n" +
-            "• Open Compatibility & Filters to inspect OEM checks or turn on Wi-Fi background alerts.",
+          "• Select your Device, Region, and optional Channel—/user automatically checks and loads available ROM packages.\n" +
+            "• States: Update Available (ready to download), Mandatory (critical security), Scheduled (live countdown), Staged Rollout (rolling out in waves), Halted, or Up to Date.\n" +
+            "• Manage cached downloads or turn on Wi-Fi background alerts anytime.",
       ),
       GuideItem(
         topic = GuideTopic.USER,
@@ -209,7 +205,7 @@ fun OtaGuideDialog(
         body =
           "• 401 / 403 Permission Denied: Ensure your Fine-Grained PAT has Contents: Read & Write permission and is not expired, then re-save in Setup & Security.\n" +
             "• 409 Conflict: Another commit updated the file concurrently. Tap Refresh SHA in Rollout & Publish and commit again.\n" +
-            "• 404 Not Found: The releases/{device}/{region}.json manifest doesn't exist on GitHub yet. Author and commit it once to create the file automatically.\n" +
+            "• 404 Not Found: The releases/{device}/{region}.json manifest doesn't exist on GitHub yet. Author and commit it once to create the files automatically.\n" +
             "• Validation Blocked Commit: Confirm URL starts with https://, size > 0 bytes, and SHA-256 is 64 hex chars.",
       ),
       GuideItem(
@@ -219,9 +215,9 @@ fun OtaGuideDialog(
         accent = StatusAmber,
         title = "Fixing 'No Update Found' & SHA-256 Mismatches",
         body =
-          "• No Update Detected: Verify Device/alias & Region match lowercase paths on GitHub, status is Active, From Build matches (or Full ROM * exists), Rollout Wave covers your bucket (0–99), and OEM rules pass.\n" +
+          "• No Update Detected: Verify Device/alias & Region match lowercase paths on GitHub, status is Active, Rollout Wave covers active devices, and OEM rules pass.\n" +
             "• SHA-256 Mismatch: Confirm the URL points directly to the binary ZIP (not an HTML page), re-run Auto-Hash URL in Author Releases, commit, and re-download.\n" +
-            "• Direct Repository Commits: OTA Forge writes directly to releases/** on main via GitHub Contents & Git Data APIs (with [skip ci])—no GitHub Actions workflows are required or triggered.",
+            "• Direct Repository Commits: OTA Forge writes directly to releases/** and releases/downloads/** on main via GitHub Contents & Git Data APIs—no GitHub Actions workflows are required or triggered.",
       ),
     )
 
@@ -265,11 +261,12 @@ fun OtaGuideDialog(
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
     LiquidGlassSurface(
-      shape = RoundedCornerShape(20.dp),
-      cornerRadius = 20.dp,
+      shape = ForgeShapeTokens.Large,
+      cornerRadius = ForgeCornerRadius.Large,
       glowColor = MaterialTheme.colorScheme.primary,
       accentHighlighted = true,
-      contentPadding = 18.dp,
+      isModalBackdrop = true,
+      contentPadding = 20.dp,
       modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 680.dp),
     ) {
       Column(modifier = Modifier.fillMaxWidth()) {
@@ -284,16 +281,16 @@ fun OtaGuideDialog(
             modifier = Modifier.weight(1f),
           ) {
             Surface(
-              shape = RoundedCornerShape(10.dp),
+              shape = ForgeShapeTokens.ExtraSmall,
               color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f)),
-              modifier = Modifier.size(40.dp),
+              modifier = Modifier.size(42.dp),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(8.dp),
+                modifier = Modifier.padding(9.dp),
               )
             }
             Column {
@@ -310,16 +307,16 @@ fun OtaGuideDialog(
               )
             }
           }
-          IconButton(
+          ForgeIconButton(
             onClick = onDismiss,
-            modifier = Modifier.size(48.dp).testTag("close_guide_dialog"),
+            modifier = Modifier.testTag("close_guide_dialog"),
           ) {
             Icon(Icons.Filled.Close, contentDescription = "Close guide")
           }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
+        Spacer(modifier = Modifier.height(10.dp))
+        ForgeTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
           label = { Text("Search guide topics, errors, or fields...") },
@@ -328,13 +325,13 @@ fun OtaGuideDialog(
           modifier = Modifier.fillMaxWidth().testTag("guide_search_input"),
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           GuideTopic.entries.forEach { topic ->
-            FilterChip(
+            ForgeFilterChip(
               selected = selectedTopic == topic,
               onClick = { selectedTopic = topic },
               label = { Text(topic.label, style = MaterialTheme.typography.labelMedium) },
@@ -343,8 +340,8 @@ fun OtaGuideDialog(
           }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f))
+        Spacer(modifier = Modifier.height(10.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
         Spacer(modifier = Modifier.height(10.dp))
 
         Column(
@@ -352,16 +349,14 @@ fun OtaGuideDialog(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           if (onJumpToDeveloperSection != null || onCheckAppUpdate != null) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+            LiquidGlassSurface(
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
+              glowColor = MaterialTheme.colorScheme.primary,
+              contentPadding = 14.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                   text = "Quick Actions & Copyable Templates",
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -369,17 +364,16 @@ fun OtaGuideDialog(
                 if (onJumpToDeveloperSection != null) {
                   FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
                     DeveloperSection.entries.forEach { sec ->
-                      OutlinedButton(
+                      ForgeOutlinedButton(
                         onClick = {
                           onDismiss()
                           onJumpToDeveloperSection(sec)
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.height(40.dp).testTag("guide_jump_${sec.name.lowercase()}"),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("guide_jump_${sec.name.lowercase()}"),
                       ) {
                         Text("Jump: ${sec.navLabel}")
                       }
@@ -388,43 +382,40 @@ fun OtaGuideDialog(
                 }
                 FlowRow(
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  OutlinedButton(
+                  ForgeOutlinedButton(
                     onClick = {
                       clipboard.setText(AnnotatedString(sampleManifestTemplate))
                       onCopied("Copied starter manifest JSON")
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.height(40.dp).testTag("guide_copy_manifest_template"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("guide_copy_manifest_template"),
                   ) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Copy Manifest Template")
                   }
-                  OutlinedButton(
+                  ForgeOutlinedButton(
                     onClick = {
                       clipboard.setText(AnnotatedString(samplePatScopes))
                       onCopied("Copied Fine-Grained PAT scopes")
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier = Modifier.height(40.dp).testTag("guide_copy_pat_scopes"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.testTag("guide_copy_pat_scopes"),
                   ) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Copy PAT Scopes")
                   }
                   if (onCheckAppUpdate != null) {
-                    OutlinedButton(
+                    ForgeOutlinedButton(
                       onClick = {
                         onDismiss()
                         onCheckAppUpdate()
                       },
-                      shape = RoundedCornerShape(10.dp),
-                      contentPadding = PaddingValues(horizontal = 10.dp),
-                      modifier = Modifier.height(40.dp).testTag("guide_check_app_update"),
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                      modifier = Modifier.testTag("guide_check_app_update"),
                     ) {
                       Icon(Icons.Filled.SystemUpdate, contentDescription = null, modifier = Modifier.size(14.dp))
                       Spacer(modifier = Modifier.width(6.dp))
@@ -456,11 +447,10 @@ fun OtaGuideDialog(
           }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
+        Spacer(modifier = Modifier.height(14.dp))
+        ForgeButton(
           onClick = onDismiss,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().height(48.dp),
+          modifier = Modifier.fillMaxWidth(),
         ) {
           Text("Close Guide")
         }
@@ -478,27 +468,28 @@ private fun GuideStepRow(
   title: String,
   body: String,
 ) {
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = accent.copy(alpha = 0.08f),
-    border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = accent,
+    accentHighlighted = true,
+    contentPadding = 14.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
-      modifier = Modifier.padding(12.dp),
       horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.Top,
     ) {
       Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = ForgeShapeTokens.ExtraSmall,
         color = accent.copy(alpha = 0.16f),
-        modifier = Modifier.size(32.dp),
+        modifier = Modifier.size(34.dp),
       ) {
         Icon(
           imageVector = icon,
           contentDescription = null,
           tint = accent,
-          modifier = Modifier.padding(6.dp),
+          modifier = Modifier.padding(7.dp),
         )
       }
       Column(

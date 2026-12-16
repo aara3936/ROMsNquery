@@ -1,7 +1,6 @@
 package com.example.ui.developer_portal
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,8 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -39,18 +37,11 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,17 +67,28 @@ import com.example.data.ai.AiMemoryCategory
 import com.example.data.ai.AiPendingConfirmation
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.CollapsibleSection
+import com.example.ui.components.ForgeAssistChip
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeIconButton
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeTextField
 import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.KeyValueChip
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
+import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusViolet
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
+import com.example.ui.theme.forgeItemMotion
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,6 +110,7 @@ fun DeveloperAiAssistantScreen(
   onCopied: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val reducedMotion = LocalPrefersReducedMotion.current
   val clipboard = LocalClipboardManager.current
   val ai = uiState.admin.aiAssistant
   val config = uiState.gitHubConfig
@@ -142,12 +145,13 @@ fun DeveloperAiAssistantScreen(
     ) {
       // 1. Hero Header + API Key Setup
       item {
-        Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
           LiquidGlassSurface(
-            shape = RoundedCornerShape(18.dp),
+            shape = ForgeShapeTokens.Large,
+            cornerRadius = ForgeCornerRadius.Large,
             glowColor = statusColor,
             accentHighlighted = true,
-            contentPadding = 16.dp,
+            contentPadding = 18.dp,
             modifier = Modifier.fillMaxWidth(),
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -192,16 +196,14 @@ fun DeveloperAiAssistantScreen(
                 initiallyExpanded = ai.keyStatus != AiKeyStatus.CONNECTED,
                 testTag = "ai_key_setup_toggle",
               ) {
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Medium,
+                  cornerRadius = ForgeCornerRadius.Medium,
+                  glowColor = MaterialTheme.colorScheme.primary,
+                  contentPadding = 14.dp,
                   modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                       text = "How to get & connect your Gemini API key:",
                       style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -218,24 +220,22 @@ fun DeveloperAiAssistantScreen(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                      OutlinedButton(
+                      ForgeOutlinedButton(
                         onClick = { onOpenExternalUrl("https://aistudio.google.com/apikey") },
-                        shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.weight(1f).height(44.dp).testTag("ai_open_aistudio_button"),
+                        modifier = Modifier.weight(1f).testTag("ai_open_aistudio_button"),
                       ) {
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Get Key in AI Studio", maxLines = 1, overflow = TextOverflow.Ellipsis)
                       }
-                      OutlinedButton(
+                      ForgeOutlinedButton(
                         onClick = {
                           clipboard.setText(AnnotatedString("https://aistudio.google.com/apikey"))
                           onCopied("Copied Google AI Studio URL")
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.height(44.dp).testTag("ai_copy_aistudio_url"),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.testTag("ai_copy_aistudio_url"),
                       ) {
                         Icon(Icons.Filled.ContentCopy, contentDescription = "Copy AI Studio URL", modifier = Modifier.size(16.dp))
                       }
@@ -244,7 +244,7 @@ fun DeveloperAiAssistantScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
+                ForgeTextField(
                   value = ai.apiKeyInput,
                   onValueChange = onApiKeyChange,
                   label = { Text("Gemini API Key") },
@@ -254,9 +254,9 @@ fun DeveloperAiAssistantScreen(
                   visualTransformation =
                     if (ai.showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                   trailingIcon = {
-                    IconButton(
+                    ForgeIconButton(
                       onClick = onToggleShowApiKey,
-                      modifier = Modifier.size(48.dp).testTag("ai_toggle_show_key"),
+                      modifier = Modifier.testTag("ai_toggle_show_key"),
                     ) {
                       Icon(
                         imageVector =
@@ -278,10 +278,10 @@ fun DeveloperAiAssistantScreen(
                 val normalizedModel = AiAssistantUiState.normalizeModelId(ai.selectedModel)
                 FlowRow(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(4.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                   AiAssistantUiState.SUPPORTED_MODELS.forEach { modelId ->
-                    FilterChip(
+                    ForgeFilterChip(
                       selected = normalizedModel == modelId,
                       onClick = { onSelectModel(modelId) },
                       label = { Text(modelId, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily)) },
@@ -295,18 +295,12 @@ fun DeveloperAiAssistantScreen(
                   modifier = Modifier.fillMaxWidth(),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Button(
+                  ForgeButton(
                     onClick = onSaveAndTestKey,
                     enabled = !ai.isTestingKey,
-                    shape = RoundedCornerShape(10.dp),
                     interactionSource = saveInteraction,
                     contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier =
-                      Modifier
-                        .weight(1.2f)
-                        .height(48.dp)
-                        .forgePressScale(saveInteraction, enabled = !ai.isTestingKey)
-                        .testTag("ai_save_test_key_button"),
+                    modifier = Modifier.weight(1.2f).testTag("ai_save_test_key_button"),
                   ) {
                     if (ai.isTestingKey) {
                       CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -318,12 +312,12 @@ fun DeveloperAiAssistantScreen(
                       Text("Save & Test", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                   }
-                  OutlinedButton(
+                  ForgeOutlinedButton(
                     onClick = onClearKey,
                     enabled = !ai.isTestingKey && (ai.hasSavedApiKey || ai.apiKeyInput.isNotBlank()),
-                    shape = RoundedCornerShape(10.dp),
+                    glowColor = StatusCoral,
                     contentPadding = PaddingValues(horizontal = 12.dp),
-                    modifier = Modifier.weight(0.8f).height(48.dp).testTag("ai_clear_key_button"),
+                    modifier = Modifier.weight(0.8f).testTag("ai_clear_key_button"),
                   ) {
                     Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -339,14 +333,14 @@ fun DeveloperAiAssistantScreen(
       // 2. Proactive Audit & Gap Detection
       item {
         val report = ai.auditReport
-        Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
           SectionCard(
             title = "Proactive Readiness Audit & Gaps",
             subtitle = "Live check of devices, regions, missing fields, delta fallbacks & repo sync",
             trailing = {
-              IconButton(
+              ForgeIconButton(
                 onClick = onRefreshAudit,
-                modifier = Modifier.size(48.dp).testTag("ai_refresh_audit_button"),
+                modifier = Modifier.testTag("ai_refresh_audit_button"),
               ) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Refresh Workspace Audit")
               }
@@ -425,7 +419,7 @@ fun DeveloperAiAssistantScreen(
 
       // 3. Persistent Team Memory, Release Plans & Reminders
       item {
-        Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
           var selectedCategory by remember { mutableStateOf(AiMemoryCategory.SCHEDULE) }
           var memTitle by remember { mutableStateOf("") }
           var memContent by remember { mutableStateOf("") }
@@ -434,6 +428,7 @@ fun DeveloperAiAssistantScreen(
           SectionCard(
             title = "Team Memory, Release Plans & Reminders",
             subtitle = "Persisted locally across sessions and shared automatically with your AI Agent",
+            accentColor = StatusViolet,
             trailing = {
               StatusBadge(text = "${ai.memories.size} Saved", color = StatusViolet)
             },
@@ -448,44 +443,48 @@ fun DeveloperAiAssistantScreen(
             ) {
               FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 AiMemoryCategory.entries.forEach { cat ->
-                  FilterChip(
+                  ForgeFilterChip(
                     selected = selectedCategory == cat,
                     onClick = { selectedCategory = cat },
+                    glowColor = StatusViolet,
                     label = { Text(cat.label) },
                   )
                 }
               }
               Spacer(modifier = Modifier.height(6.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = memTitle,
                 onValueChange = { memTitle = it },
                 label = { Text("Title (e.g. EU Canary Wave)") },
                 singleLine = true,
+                glowColor = StatusViolet,
                 modifier = Modifier.fillMaxWidth().testTag("ai_memory_title_input"),
               )
               Spacer(modifier = Modifier.height(6.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = memContent,
                 onValueChange = { memContent = it },
                 label = { Text("Plan / Instruction / Reminder Details") },
                 minLines = 2,
                 maxLines = 4,
+                glowColor = StatusViolet,
                 modifier = Modifier.fillMaxWidth().testTag("ai_memory_content_input"),
               )
               Spacer(modifier = Modifier.height(6.dp))
-              OutlinedTextField(
+              ForgeTextField(
                 value = memDue,
                 onValueChange = { memDue = it },
                 label = { Text("Target Date/Time (Optional, e.g. 2026-12-20)") },
                 singleLine = true,
+                glowColor = StatusViolet,
                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                 modifier = Modifier.fillMaxWidth().testTag("ai_memory_due_input"),
               )
               Spacer(modifier = Modifier.height(8.dp))
-              Button(
+              ForgeButton(
                 onClick = {
                   onAddMemory(selectedCategory, memTitle, memContent, memDue)
                   memTitle = ""
@@ -493,8 +492,9 @@ fun DeveloperAiAssistantScreen(
                   memDue = ""
                 },
                 enabled = memTitle.isNotBlank() || memContent.isNotBlank(),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_add_memory_button"),
+                glowColor = StatusViolet,
+                colors = ButtonDefaults.buttonColors(containerColor = StatusViolet),
+                modifier = Modifier.fillMaxWidth().testTag("ai_add_memory_button"),
               ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
@@ -507,16 +507,14 @@ fun DeveloperAiAssistantScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   ai.memories.forEach { mem ->
-                    Surface(
-                      shape = RoundedCornerShape(12.dp),
-                      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-                      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                    LiquidGlassSurface(
+                      shape = ForgeShapeTokens.Small,
+                      cornerRadius = ForgeCornerRadius.Small,
+                      glowColor = StatusViolet,
+                      contentPadding = 10.dp,
                       modifier = Modifier.fillMaxWidth(),
                     ) {
-                      Row(
-                        modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                      ) {
+                      Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                           imageVector = Icons.Filled.Bookmark,
                           contentDescription = null,
@@ -542,9 +540,9 @@ fun DeveloperAiAssistantScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                           )
                         }
-                        IconButton(
+                        ForgeIconButton(
                           onClick = { onDeleteMemory(mem.id) },
-                          modifier = Modifier.size(48.dp),
+                          glowColor = StatusCoral,
                         ) {
                           Icon(
                             imageVector = Icons.Filled.Delete,
@@ -564,7 +562,7 @@ fun DeveloperAiAssistantScreen(
 
       // 4. Quick Prompt Suggestions
       item {
-        Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -575,11 +573,10 @@ fun DeveloperAiAssistantScreen(
               style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             )
             if (ai.messages.isNotEmpty()) {
-              OutlinedButton(
+              ForgeOutlinedButton(
                 onClick = onClearChat,
-                shape = RoundedCornerShape(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                modifier = Modifier.height(34.dp).testTag("ai_clear_chat_button"),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("ai_clear_chat_button"),
               ) {
                 Text("Clear Chat", style = MaterialTheme.typography.labelSmall)
               }
@@ -588,10 +585,10 @@ fun DeveloperAiAssistantScreen(
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             quickPrompts.forEach { suggestion ->
-              AssistChip(
+              ForgeAssistChip(
                 onClick = { onSendMessage(suggestion) },
                 enabled = !ai.isThinking,
                 label = { Text(suggestion, style = MaterialTheme.typography.labelSmall) },
@@ -604,9 +601,10 @@ fun DeveloperAiAssistantScreen(
       // 5. Chat Conversation & Confirmation Cards
       if (ai.messages.isEmpty()) {
         item {
-          Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+          Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
             LiquidGlassSurface(
-              shape = RoundedCornerShape(16.dp),
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
               glowColor = MaterialTheme.colorScheme.primary,
               contentPadding = 16.dp,
               modifier = Modifier.fillMaxWidth(),
@@ -638,8 +636,8 @@ fun DeveloperAiAssistantScreen(
           }
         }
       } else {
-        items(ai.messages, key = { it.id }) { message ->
-          Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
+        itemsIndexed(ai.messages, key = { index, message -> "ai-msg-$index-${message.id}" }) { _, message ->
+          Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
             AiChatBubbleRow(
               message = message,
               onConfirm = onConfirmAction,
@@ -650,12 +648,19 @@ fun DeveloperAiAssistantScreen(
       }
 
       item {
-        AnimatedVisibility(visible = ai.isThinking) {
+        AnimatedVisibility(
+          visible = ai.isThinking,
+          enter = forgeExpandEnter(reducedMotion),
+          exit = forgeCollapseExit(reducedMotion),
+          modifier = forgeItemMotion(reducedMotion),
+        ) {
           Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
             LiquidGlassSurface(
-              shape = RoundedCornerShape(14.dp),
+              shape = ForgeShapeTokens.Medium,
+              cornerRadius = ForgeCornerRadius.Medium,
               glowColor = MaterialTheme.colorScheme.primary,
-              contentPadding = 12.dp,
+              accentHighlighted = true,
+              contentPadding = 14.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
               Row(
@@ -677,9 +682,11 @@ fun DeveloperAiAssistantScreen(
 
     // Bottom Prompt Input Bar
     LiquidGlassSurface(
-      shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+      shape = ForgeShapeTokens.SheetTop,
+      cornerRadius = ForgeCornerRadius.Large,
       glowColor = MaterialTheme.colorScheme.primary,
-      contentPadding = 12.dp,
+      accentHighlighted = true,
+      contentPadding = 14.dp,
       modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
     ) {
       Row(
@@ -687,7 +694,7 @@ fun DeveloperAiAssistantScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        OutlinedTextField(
+        ForgeTextField(
           value = promptInput,
           onValueChange = { promptInput = it },
           placeholder = {
@@ -703,7 +710,7 @@ fun DeveloperAiAssistantScreen(
           modifier = Modifier.weight(1f).testTag("ai_prompt_input"),
         )
         val sendInteraction = remember { MutableInteractionSource() }
-        Button(
+        ForgeButton(
           onClick = {
             val text = promptInput.trim()
             if (text.isNotEmpty()) {
@@ -712,14 +719,11 @@ fun DeveloperAiAssistantScreen(
             }
           },
           enabled = promptInput.isNotBlank() && !ai.isThinking,
-          shape = RoundedCornerShape(14.dp),
+          shape = ForgeShapeTokens.Small,
+          cornerRadius = ForgeCornerRadius.Small,
           interactionSource = sendInteraction,
           contentPadding = PaddingValues(0.dp),
-          modifier =
-            Modifier
-              .size(52.dp)
-              .forgePressScale(sendInteraction, enabled = promptInput.isNotBlank() && !ai.isThinking)
-              .testTag("ai_send_button"),
+          modifier = Modifier.size(52.dp).testTag("ai_send_button"),
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Filled.Send,
@@ -750,10 +754,11 @@ private fun AiChatBubbleRow(
         else -> StatusEmerald
       }
     LiquidGlassSurface(
-      shape = RoundedCornerShape(16.dp),
+      shape = ForgeShapeTokens.Medium,
+      cornerRadius = ForgeCornerRadius.Medium,
       glowColor = glow,
       accentHighlighted = isUser,
-      contentPadding = 12.dp,
+      contentPadding = 14.dp,
       modifier = Modifier.fillMaxWidth(if (isUser) 0.88f else 0.96f),
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -822,16 +827,15 @@ private fun AiConfirmationCard(
       AiConfirmationImpact.DESTRUCTIVE -> StatusCoral
       AiConfirmationImpact.LIVE_COMMIT -> StatusAmber
     }
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = accent.copy(alpha = 0.12f),
-    border = BorderStroke(1.2.dp, accent.copy(alpha = 0.55f)),
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Medium,
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = accent,
+    accentHighlighted = true,
+    contentPadding = 14.dp,
     modifier = Modifier.fillMaxWidth().testTag("ai_confirm_card_${confirmation.id}"),
   ) {
-    Column(
-      modifier = Modifier.padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -856,13 +860,14 @@ private fun AiConfirmationCard(
       )
 
       if (confirmation.isResolved) {
-        Surface(
-          shape = RoundedCornerShape(8.dp),
-          color = StatusEmerald.copy(alpha = 0.15f),
+        LiquidGlassSurface(
+          shape = ForgeShapeTokens.ExtraSmall,
+          cornerRadius = ForgeCornerRadius.ExtraSmall,
+          glowColor = StatusEmerald,
+          contentPadding = 10.dp,
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
@@ -878,22 +883,21 @@ private fun AiConfirmationCard(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Button(
+          ForgeButton(
             onClick = onConfirm,
+            glowColor = accent,
             colors = ButtonDefaults.buttonColors(containerColor = accent),
-            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.weight(1f).height(48.dp).testTag("ai_confirm_execute_${confirmation.id}"),
+            modifier = Modifier.weight(1f).testTag("ai_confirm_execute_${confirmation.id}"),
           ) {
             Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Confirm & Execute", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
-          OutlinedButton(
+          ForgeOutlinedButton(
             onClick = onCancel,
-            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp),
-            modifier = Modifier.weight(0.75f).height(48.dp).testTag("ai_confirm_cancel_${confirmation.id}"),
+            modifier = Modifier.weight(0.75f).testTag("ai_confirm_cancel_${confirmation.id}"),
           ) {
             Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))

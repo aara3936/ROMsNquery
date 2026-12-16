@@ -4,11 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +28,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -53,10 +47,8 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -85,13 +77,20 @@ import com.example.ui.OtaForgeUiState
 import com.example.ui.OtaForgeViewModel
 import com.example.ui.PortalRoute
 import com.example.ui.components.FloatingGlassBarSurface
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.glowyInteractive
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusEmerald
-import com.example.ui.theme.forgePressScale
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
+import com.example.ui.theme.forgeScreenTransition
 import com.example.ui.theme.forgeSnappySpring
 import com.example.ui.theme.forgeSpring
 import com.example.ui.user_portal.openExternalUrl
@@ -121,8 +120,7 @@ fun DeveloperPortalShell(
   AnimatedContent(
     targetState = admin.isDeveloperUnlocked,
     transitionSpec = {
-      fadeIn(forgeSnappySpring(reducedMotion)) togetherWith
-        fadeOut(forgeSnappySpring(reducedMotion))
+      forgeScreenTransition(forward = targetState, reducedMotion = reducedMotion)
     },
     label = "developer_lock_transition",
   ) { unlocked ->
@@ -170,7 +168,7 @@ fun DeveloperPortalShell(
           snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
           topBar = {
             FloatingGlassBarSurface(
-              shape = RoundedCornerShape(18.dp),
+              shape = ForgeShapeTokens.Medium,
               glowColor = MaterialTheme.colorScheme.primary,
               modifier =
                 Modifier
@@ -184,9 +182,9 @@ fun DeveloperPortalShell(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 if (isWide) {
-                  IconButton(
+                  ForgeIconButton(
                     onClick = { sidebarExpanded = !sidebarExpanded },
-                    modifier = Modifier.size(48.dp).testTag("dev_collapse_sidebar_button"),
+                    modifier = Modifier.testTag("dev_collapse_sidebar_button"),
                   ) {
                     Icon(
                       imageVector =
@@ -229,18 +227,11 @@ fun DeveloperPortalShell(
                 }
 
                 if (unsavedCount > 0) {
-                  val pushInteraction = remember { MutableInteractionSource() }
-                  Button(
+                  ForgeButton(
                     onClick = { viewModel.commitAllStagedManifests() },
                     enabled = !admin.isSyncingGitHub,
-                    shape = RoundedCornerShape(12.dp),
-                    interactionSource = pushInteraction,
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    modifier =
-                      Modifier
-                        .height(40.dp)
-                        .forgePressScale(pushInteraction, enabled = !admin.isSyncingGitHub)
-                        .testTag("topbar_quick_commit"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("topbar_quick_commit"),
                   ) {
                     Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -248,36 +239,36 @@ fun DeveloperPortalShell(
                   }
                 }
 
-                IconButton(
+                ForgeIconButton(
                   onClick = onOpenGuide,
-                  modifier = Modifier.size(48.dp).testTag("dev_open_guide_button"),
+                  modifier = Modifier.testTag("dev_open_guide_button"),
                 ) {
                   Icon(
                     imageVector = Icons.AutoMirrored.Filled.HelpOutline,
                     contentDescription = "Open Developer Guide",
                   )
                 }
-                IconButton(
+                ForgeIconButton(
                   onClick = { viewModel.lockDeveloperPortal("Developer Mode locked manually") },
-                  modifier = Modifier.size(48.dp).testTag("dev_lock_portal_button"),
+                  modifier = Modifier.testTag("dev_lock_portal_button"),
                 ) {
                   Icon(
                     imageVector = Icons.Filled.Lock,
                     contentDescription = "Lock Developer Mode",
                   )
                 }
-                IconButton(
+                ForgeIconButton(
                   onClick = onToggleTheme,
-                  modifier = Modifier.size(48.dp).testTag("dev_toggle_theme"),
+                  modifier = Modifier.testTag("dev_toggle_theme"),
                 ) {
                   Icon(
                     imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                     contentDescription = "Toggle theme",
                   )
                 }
-                IconButton(
+                ForgeIconButton(
                   onClick = { viewModel.navigateToPortal(PortalRoute.ENTRY) },
-                  modifier = Modifier.size(48.dp).testTag("dev_switch_portal_button"),
+                  modifier = Modifier.testTag("dev_switch_portal_button"),
                 ) {
                   Icon(
                     imageVector = Icons.AutoMirrored.Filled.ExitToApp,
@@ -290,7 +281,7 @@ fun DeveloperPortalShell(
           bottomBar = {
             if (!isWide) {
               FloatingGlassBarSurface(
-                shape = RoundedCornerShape(22.dp),
+                shape = ForgeShapeTokens.Medium,
                 glowColor = MaterialTheme.colorScheme.primary,
                 modifier =
                   Modifier
@@ -315,17 +306,22 @@ fun DeveloperPortalShell(
                       )
                     val interaction = remember { MutableInteractionSource() }
                     Surface(
-                      shape = RoundedCornerShape(16.dp),
+                      shape = ForgeShapeTokens.Small,
                       color = pillBg,
                       border =
-                        if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f))
                         else null,
                       modifier =
                         Modifier
                           .weight(1f)
                           .height(54.dp)
-                          .forgePressScale(interaction)
-                          .clip(RoundedCornerShape(16.dp))
+                          .glowyInteractive(
+                            interactionSource = interaction,
+                            shape = ForgeShapeTokens.Small,
+                            cornerRadius = ForgeCornerRadius.Small,
+                            glowColor = MaterialTheme.colorScheme.primary,
+                            isSelected = selected,
+                          )
                           .clickable(
                             interactionSource = interaction,
                             indication = null,
@@ -376,7 +372,7 @@ fun DeveloperPortalShell(
                   label = "dev_sidebar_width",
                 )
               FloatingGlassBarSurface(
-                shape = RoundedCornerShape(20.dp),
+                shape = ForgeShapeTokens.Medium,
                 glowColor = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxHeight().padding(start = 12.dp, bottom = 12.dp).width(sidebarWidth),
               ) {
@@ -384,7 +380,11 @@ fun DeveloperPortalShell(
                   modifier = Modifier.fillMaxSize().padding(10.dp),
                   verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  AnimatedVisibility(visible = sidebarExpanded) {
+                  AnimatedVisibility(
+                    visible = sidebarExpanded,
+                    enter = forgeExpandEnter(reducedMotion),
+                    exit = forgeCollapseExit(reducedMotion),
+                  ) {
                     Row(
                       modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                       verticalAlignment = Alignment.CenterVertically,
@@ -414,14 +414,14 @@ fun DeveloperPortalShell(
                     val itemBg by
                       animateColorAsState(
                         targetValue =
-                          if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+                          if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
                           else Color.Transparent,
                         animationSpec = forgeSnappySpring(reducedMotion),
                         label = "sidebar_bg_${item.section.name}",
                       )
                     val navInteraction = remember { MutableInteractionSource() }
                     Surface(
-                      shape = RoundedCornerShape(12.dp),
+                      shape = ForgeShapeTokens.Small,
                       color = itemBg,
                       border =
                         if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.48f))
@@ -430,8 +430,13 @@ fun DeveloperPortalShell(
                         Modifier
                           .fillMaxWidth()
                           .height(48.dp)
-                          .forgePressScale(navInteraction)
-                          .clip(RoundedCornerShape(12.dp))
+                          .glowyInteractive(
+                            interactionSource = navInteraction,
+                            shape = ForgeShapeTokens.Small,
+                            cornerRadius = ForgeCornerRadius.Small,
+                            glowColor = MaterialTheme.colorScheme.primary,
+                            isSelected = selected,
+                          )
                           .clickable(
                             interactionSource = navInteraction,
                             indication = null,
@@ -450,7 +455,7 @@ fun DeveloperPortalShell(
                               Modifier
                                 .width(3.dp)
                                 .height(20.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(ForgeShapeTokens.ExtraSmall)
                                 .background(MaterialTheme.colorScheme.primary),
                           )
                         }
@@ -466,7 +471,7 @@ fun DeveloperPortalShell(
                             text = item.section.label,
                             style = MaterialTheme.typography.labelLarge,
                             color =
-                              if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                              if (selected) MaterialTheme.colorScheme.primary
                               else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -477,15 +482,26 @@ fun DeveloperPortalShell(
                   }
                   Spacer(modifier = Modifier.weight(1f))
                   HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                  val lockInteraction = remember { MutableInteractionSource() }
                   Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = ForgeShapeTokens.Small,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
                     modifier =
                       Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { viewModel.lockDeveloperPortal("Developer Mode locked manually") }
+                        .glowyInteractive(
+                          interactionSource = lockInteraction,
+                          shape = ForgeShapeTokens.Small,
+                          cornerRadius = ForgeCornerRadius.Small,
+                          glowColor = MaterialTheme.colorScheme.primary,
+                        )
+                        .clickable(
+                          interactionSource = lockInteraction,
+                          indication = null,
+                          onClick = { viewModel.lockDeveloperPortal("Developer Mode locked manually") },
+                        )
                         .testTag("sidebar_lock_portal"),
                   ) {
                     Row(
@@ -515,19 +531,8 @@ fun DeveloperPortalShell(
               AnimatedContent(
                 targetState = admin.section,
                 transitionSpec = {
-                  if (reducedMotion) {
-                    fadeIn(forgeSnappySpring(true)) togetherWith fadeOut(forgeSnappySpring(true))
-                  } else {
-                    val forward = targetState.ordinal >= initialState.ordinal
-                    (fadeIn(forgeSnappySpring()) +
-                      slideInHorizontally(forgeSpring()) { w ->
-                        if (forward) w / 10 else -w / 10
-                      }) togetherWith
-                      (fadeOut(forgeSnappySpring()) +
-                        slideOutHorizontally(forgeSpring()) { w ->
-                          if (forward) -w / 14 else w / 14
-                        })
-                  }
+                  val forward = targetState.ordinal >= initialState.ordinal
+                  forgeScreenTransition(forward = forward, reducedMotion = reducedMotion)
                 },
                 label = "developer_section_transition",
               ) { section ->

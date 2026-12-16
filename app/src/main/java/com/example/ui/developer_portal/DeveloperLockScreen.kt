@@ -1,12 +1,6 @@
 package com.example.ui.developer_portal
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,14 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -35,16 +26,11 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,17 +51,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ui.AdminUiState
 import com.example.ui.components.FloatingGlassBarSurface
+import com.example.ui.components.ForgeButton
+import com.example.ui.components.ForgeGlassBanner
+import com.example.ui.components.ForgeIconButton
+import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeTextField
 import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.StatusBadge
+import com.example.ui.theme.ForgeCornerRadius
+import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
-import com.example.ui.theme.forgePressScale
-import com.example.ui.theme.forgeSnappySpring
-import com.example.ui.theme.forgeSpatialSpring
+import com.example.ui.theme.forgeCollapseExit
+import com.example.ui.theme.forgeExpandEnter
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -101,7 +93,6 @@ fun DeveloperLockScreen(
     ((admin.lockoutUntilMillis - nowMillis) / 1000L).coerceAtLeast(0L)
   val isLockedOut = lockoutRemainingSec > 0L
   val lockGlow = if (isLockedOut) StatusCoral else MaterialTheme.colorScheme.secondary
-  val unlockInteraction = remember { MutableInteractionSource() }
 
   Scaffold(
     modifier = Modifier.fillMaxSize(),
@@ -111,7 +102,7 @@ fun DeveloperLockScreen(
     topBar = {
       Box(modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp)) {
         FloatingGlassBarSurface(
-          shape = RoundedCornerShape(18.dp),
+          shape = ForgeShapeTokens.Medium,
           glowColor = lockGlow,
           modifier = Modifier.fillMaxWidth(),
         ) {
@@ -119,9 +110,10 @@ fun DeveloperLockScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            IconButton(
+            ForgeIconButton(
               onClick = onBackToSwitcher,
-              modifier = Modifier.size(48.dp).testTag("lock_back_button"),
+              glowColor = lockGlow,
+              modifier = Modifier.testTag("lock_back_button"),
             ) {
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -154,11 +146,11 @@ fun DeveloperLockScreen(
     ) {
       LiquidGlassSurface(
         modifier = Modifier.padding(18.dp).widthIn(max = 440.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        cornerRadius = 20.dp,
+        shape = ForgeShapeTokens.Large,
+        cornerRadius = ForgeCornerRadius.Large,
         glowColor = lockGlow,
         accentHighlighted = true,
-        contentPadding = 20.dp,
+        contentPadding = 22.dp,
       ) {
         Column(
           verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -172,7 +164,7 @@ fun DeveloperLockScreen(
               isActivePulse = !isLockedOut,
               size = 54.dp,
             ) {
-              OtaForgeBrandMark(size = 38.dp)
+              OtaForgeBrandMark(size = 36.dp)
             }
             Column(modifier = Modifier.weight(1f)) {
               Text(
@@ -200,7 +192,7 @@ fun DeveloperLockScreen(
             )
           }
 
-          OutlinedTextField(
+          ForgeTextField(
             value = admin.pinInput,
             onValueChange = onPinChange,
             label = { Text("Developer Access PIN") },
@@ -209,9 +201,10 @@ fun DeveloperLockScreen(
             visualTransformation =
               if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
-              IconButton(
+              ForgeIconButton(
                 onClick = onToggleShowPin,
-                modifier = Modifier.size(48.dp).testTag("toggle_pin_visibility"),
+                glowColor = lockGlow,
+                modifier = Modifier.testTag("toggle_pin_visibility"),
               ) {
                 Icon(
                   imageVector =
@@ -228,26 +221,17 @@ fun DeveloperLockScreen(
               ),
             keyboardActions = KeyboardActions(onDone = { onUnlockClick() }),
             isError = admin.pinErrorMessage != null,
+            glowColor = lockGlow,
             modifier = Modifier.fillMaxWidth().testTag("developer_pin_input"),
           )
 
           AnimatedVisibility(
             visible = admin.pinErrorMessage != null,
-            enter =
-              fadeIn(forgeSnappySpring(reducedMotion)) +
-                expandVertically(forgeSpatialSpring(reducedMotion)),
-            exit =
-              fadeOut(forgeSnappySpring(reducedMotion)) +
-                shrinkVertically(forgeSpatialSpring(reducedMotion)),
+            enter = forgeExpandEnter(reducedMotion),
+            exit = forgeCollapseExit(reducedMotion),
           ) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = StatusCoral.copy(alpha = 0.12f),
-              border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.45f)),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
+            ForgeGlassBanner(accentColor = StatusCoral) {
               Row(
-                modifier = Modifier.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
@@ -261,17 +245,11 @@ fun DeveloperLockScreen(
             }
           }
 
-          Button(
+          ForgeButton(
             onClick = onUnlockClick,
             enabled = !isLockedOut,
-            shape = RoundedCornerShape(12.dp),
-            interactionSource = unlockInteraction,
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .forgePressScale(unlockInteraction, enabled = !isLockedOut)
-                .testTag("unlock_developer_portal_button"),
+            glowColor = lockGlow,
+            modifier = Modifier.fillMaxWidth().testTag("unlock_developer_portal_button"),
           ) {
             Icon(Icons.Filled.LockOpen, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
@@ -284,14 +262,10 @@ fun DeveloperLockScreen(
             )
           }
 
-          OutlinedButton(
+          ForgeOutlinedButton(
             onClick = onOpenUserPortal,
-            shape = RoundedCornerShape(12.dp),
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("lock_open_user_portal_button"),
+            glowColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().testTag("lock_open_user_portal_button"),
           ) {
             Icon(Icons.Filled.PhoneAndroid, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))

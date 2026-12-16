@@ -19,6 +19,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
+object ForgeCornerRadius {
+  val ExtraSmall = 14.dp
+  val Small = 18.dp
+  val Medium = 24.dp
+  val Large = 30.dp
+}
+
+object ForgeShapeTokens {
+  val ExtraSmall = RoundedCornerShape(ForgeCornerRadius.ExtraSmall)
+  val Small = RoundedCornerShape(ForgeCornerRadius.Small)
+  val Medium = RoundedCornerShape(ForgeCornerRadius.Medium)
+  val Large = RoundedCornerShape(ForgeCornerRadius.Large)
+  val SheetTop =
+    RoundedCornerShape(
+      topStart = ForgeCornerRadius.Large,
+      topEnd = ForgeCornerRadius.Large,
+    )
+}
+
 private val DarkColorScheme =
   darkColorScheme(
     primary = CyanPrimaryDark,
@@ -35,7 +54,8 @@ private val DarkColorScheme =
     onSurface = Color(0xFFF8FAFC),
     surfaceVariant = ForgeSurfaceVariantDark,
     onSurfaceVariant = Color(0xFFCBD5E1),
-    outline = Color(0xFF475569),
+    outline = ForgeOutlineDark,
+    outlineVariant = Color(0xFF263652),
     error = StatusCoral,
     onError = Color.White,
   )
@@ -51,23 +71,24 @@ private val LightColorScheme =
     secondaryContainer = IndigoContainerLight,
     onSecondaryContainer = OnIndigoContainerLight,
     background = ForgeBgLight,
-    onBackground = Color(0xFF162235),
+    onBackground = Color(0xFF0F172A),
     surface = ForgeSurfaceLight,
-    onSurface = Color(0xFF162235),
+    onSurface = Color(0xFF0F172A),
     surfaceVariant = ForgeSurfaceVariantLight,
-    onSurfaceVariant = Color(0xFF4D5E75),
+    onSurfaceVariant = Color(0xFF475569),
     outline = ForgeOutlineLight,
+    outlineVariant = Color(0xFFD7E2F2),
     error = StatusCoral,
     onError = Color.White,
   )
 
 private val ForgeShapes =
   Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(22.dp),
+    extraSmall = ForgeShapeTokens.ExtraSmall,
+    small = ForgeShapeTokens.Small,
+    medium = ForgeShapeTokens.Medium,
+    large = ForgeShapeTokens.Large,
+    extraLarge = ForgeShapeTokens.Large,
   )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,10 +115,10 @@ fun OtaForgeTheme(
       color = if (darkTheme) CyanPrimaryDark else CyanPrimaryLight,
       rippleAlpha =
         RippleAlpha(
-          draggedAlpha = 0.18f,
-          focusedAlpha = 0.22f,
-          hoveredAlpha = 0.14f,
-          pressedAlpha = 0.24f,
+          draggedAlpha = 0.20f,
+          focusedAlpha = 0.24f,
+          hoveredAlpha = 0.16f,
+          pressedAlpha = 0.26f,
         ),
     )
 
