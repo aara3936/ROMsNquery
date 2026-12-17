@@ -1,1 +1,43 @@
-[]
+[
+  {
+    "release_id": "lava-pk-full-full-to-4900beta",
+    "build_id": "AP3A.261205.001.BETA",
+    "device": "lava",
+    "region": "pk",
+    "channel": "beta",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "4900beta",
+    "android_version": "15",
+    "security_patch": "2025-12-05",
+    "rom_version": "ForgeOS 4.9 (Beta)",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "mandatory_update": true,
+    "url": "https://0.198727777.ROMS/9288.o",
+    "size": 5263345664,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "download": {
+      "url": "https://0.198727777.ROMS/9288.o",
+      "size": 5263345664,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "changelog": "URGENT SECURITY UPDATE: Critical vulnerability fixes and system hardening. Added feature: New Redesign Tabs for Notifications panel."
+    },
+    "user_download": {
+      "available": true,
+      "title": "ForgeOS 4.9 (Beta) • 4900beta (FULL ROM)",
+      "file_name": "ota_lava_pk_full_full_to_4900beta.zip",
+      "direct_url": "https://0.198727777.ROMS/9288.o",
+      "size_bytes": 5263345664,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+]
