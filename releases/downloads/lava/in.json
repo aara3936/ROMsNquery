@@ -2,7 +2,29 @@
   "schema": "otaforge.user_downloads.v1",
   "device": "lava",
   "region": "in",
-  "updated_at": "2026-12-17T13:18:42Z",
-  "package_count": 0,
-  "packages": []
+  "updated_at": "2026-12-17T13:20:40Z",
+  "package_count": 1,
+  "packages": [
+    {
+      "release_id": "lava-in-full-full-to-1",
+      "title": "ForgeOS 3.o • 1 (FULL ROM)",
+      "device": "lava",
+      "region": "in",
+      "package_type": "full",
+      "from_incremental": "*",
+      "to_incremental": "1",
+      "rom_version": "ForgeOS 3.o",
+      "android_version": "19",
+      "security_patch": "2026-12-05",
+      "channel": "stable",
+      "file_name": "ota_lava_in_full_full_to_1.zip",
+      "url": "https://component-ota-eu.allawnos.com/downloadCheck?c=2a876d067becf240abaa881951a6c340&p=c25c9713dbb4a25f8a9e61f53a6beb4454f68f4df1dc73267e3389ad01903d86103aaaf33aded43a64a4181c2077&d=851ad54c99bfa241d5d076b47975b91b5ae3d60ba797246f7975c5af5dc86d924a61afb32ddb8867&g=73b56c9dd92832cdc63f98814e7a30ab&id=6b20ef7a7d8131017f15d36c&taste=0&supportDLTaste=0&mode=1&tr=auto&s=e48e86b830a970bbd652c790eeee1421",
+      "size_bytes": 92,
+      "sha256": "eb1526a0d9497e7f2339b05b3ea6dc8bcf60c58e30788cbb85978bce6260b6f7",
+      "mandatory_update": false,
+      "rollout_window": "0–100%",
+      "network_policy": "wifi_and_cellular",
+      "battery_min_percent": 30
+    }
+  ]
 }
