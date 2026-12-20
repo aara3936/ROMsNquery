@@ -1,0 +1,456 @@
+package com.example
+
+import com.example.data.json.OtaJsonCodec
+import com.example.data.model.BetaApplication
+import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.DeviceRegistryEntry
+import com.example.data.model.OtaRelease
+import com.example.data.model.PackageType
+import com.example.data.model.RegionRegistryEntry
+import com.example.data.model.ReleaseChannel
+import com.example.data.model.ReleaseStatus
+import com.example.data.model.RolloutSlab
+import com.example.data.model.ScheduleMode
+import com.example.domain.BetaProgramManager
+import com.example.domain.BulkAdminAction
+import com.example.domain.OtaAdminOperations
+import com.example.domain.ScheduleWatchCategory
+import com.example.domain.UpdateQueryFilter
+import com.example.domain.UpdateQueryPreset
+import com.example.domain.UpdateQuerySort
+import com.example.ui.DeveloperSection
+import com.example.ui.UpdaterUiState
+import com.example.util.Formatters
+import java.io.File
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AdminUpgradeAndQueriesTest {
+
+  private val validSha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  private val validUrl = "https://cdn.example.org/roms/ota_verified.zip"
+
+  private fun sampleRelease(
+    id: String,
+    device: String = "lava",
+    region: String = "in",
+    channel: ReleaseChannel = ReleaseChannel.STABLE,
+    status: ReleaseStatus = ReleaseStatus.ACTIVE,
+    halted: Boolean = false,
+    slab: RolloutSlab = RolloutSlab(0, 25),
+    url: String = validUrl,
+    sizeBytes: Long = 1_200_000_000L,
+    sha256: String = validSha,
+    fromInc: String = "100",
+    toInc: String = "105",
+    publishAt: String = "",
+    expiresAt: String = "",
+    changelog: String = "Security and speed improvements",
+  ) =
+    OtaRelease(
+      releaseId = id,
+      buildId = "AP3A.261220.001",
+      device = device,
+      region = region,
+      channel = channel,
+      fromIncremental = fromInc,
+      toIncremental = toInc,
+      packageType = PackageType.INCREMENTAL,
+      rolloutSlab = slab,
+      scheduleMode = if (publishAt.isNotBlank()) ScheduleMode.SCHEDULED else ScheduleMode.IMMEDIATE,
+      publishAt = publishAt,
+      expiresAt = expiresAt,
+      status = status,
+      halted = halted,
+      url = url,
+      sizeBytes = sizeBytes,
+      sha256 = sha256,
+      changelog = changelog,
+    )
+
+  @Test
+  fun adminChannelScope_restrictsToStableStagedBetaCb_andHasNoDuplicateStagePresets() {
+    assertEquals(
+      listOf(ReleaseChannel.STABLE, ReleaseChannel.STAGED, ReleaseChannel.BETA, ReleaseChannel.CB),
+      ReleaseChannel.ADMIN_CHANNELS,
+    )
+    assertFalse(ReleaseChannel.CANARY in ReleaseChannel.ADMIN_CHANNELS)
+    assertFalse(ReleaseChannel.HOTFIX in ReleaseChannel.ADMIN_CHANNELS)
+    assertEquals(ReleaseChannel.CB, ReleaseChannel.fromWire("cb"))
+    assertEquals(ReleaseChannel.CANARY, ReleaseChannel.fromWire("canary"))
+    assertEquals(ReleaseChannel.HOTFIX, ReleaseChannel.fromWire("hotfix"))
+
+    // Ensure status presets do NOT duplicate Stable/Beta/Staged/CB stage chips
+    val presetLabels = UpdateQueryPreset.entries.map { it.label }
+    assertFalse(presetLabels.any { it.contains("Stage:", ignoreCase = true) })
+    assertFalse(presetLabels.any { it.equals("Staged", ignoreCase = true) })
+    assertFalse(presetLabels.any { it.equals("CB", ignoreCase = true) })
+
+    val rolloutScreen = File("src/main/java/com/example/ui/developer_portal/DeveloperRolloutAndPublishScreen.kt")
+    if (rolloutScreen.exists()) {
+      assertFalse(
+        "Rollout filter chips must not show duplicate 'Stage:' prefix",
+        rolloutScreen.readText().contains("\"Stage: "),
+      )
+    }
+  }
+
+  @Test
+  fun developerSections_includeQueriesAndHealthTabs_forScrollableBar() {
+    val sections = DeveloperSection.entries
+    assertEquals(7, sections.size)
+    assertTrue(DeveloperSection.QUERIES in sections)
+    assertTrue(DeveloperSection.HEALTH in sections)
+    assertEquals("Update Queries", DeveloperSection.QUERIES.label)
+    assertEquals("Admin & Health", DeveloperSection.HEALTH.label)
+  }
+
+  @Test
+  fun userMode_exposesStableAndEarlyAccess_andGatesBetaCbBehindReleaseAndApproval() {
+    val defaultUpdater = UpdaterUiState()
+    assertTrue(defaultUpdater.channelFilter == null)
+    assertEquals("Early Access", ReleaseChannel.STAGED.label)
+
+    val userScreenFile = File("src/main/java/com/example/ui/user_portal/UserPortalScreen.kt")
+    val trackCardsFile = File("src/main/java/com/example/ui/user_portal/UserBetaApplicationCards.kt")
+    if (userScreenFile.exists() && trackCardsFile.exists()) {
+      val screenSource = userScreenFile.readText()
+      val cardsSource = trackCardsFile.readText()
+      assertFalse("UserPortalScreen must not show Preferred Channel", screenSource.contains("Preferred Channel"))
+      assertFalse("UserPortalScreen must not iterate ReleaseChannel.entries", screenSource.contains("ReleaseChannel.entries"))
+      assertFalse("User track card must not expose Canary", cardsSource.contains("Canary"))
+      assertFalse("User track card must not expose Hotfix", cardsSource.contains("Hotfix"))
+      assertTrue("User track card must expose Stable", cardsSource.contains("\"Stable\""))
+      assertTrue("User track card must expose Early Access", cardsSource.contains("\"Early Access\""))
+      assertTrue("User track card must gate Beta", cardsSource.contains("Beta (Closed)"))
+      assertTrue("User track card must gate CB", cardsSource.contains("CB (Closed)"))
+      assertTrue("UserPortalScreen must wire BetaApplicationFormDialog", screenSource.contains("BetaApplicationFormDialog"))
+    }
+  }
+
+  @Test
+  fun queryFiltering_singleStageFilter_sorting_coverageAndExports() {
+    val releases =
+      listOf(
+        sampleRelease("r-stable", device = "lava", toInc = "105", sizeBytes = 500L, channel = ReleaseChannel.STABLE, changelog = "Fix, \"camera\" crash"),
+        sampleRelease("r-beta", device = "x9", region = "eu", toInc = "110", sizeBytes = 900L, channel = ReleaseChannel.BETA),
+        sampleRelease("r-staged", device = "lava", toInc = "102", sizeBytes = 300L, channel = ReleaseChannel.STAGED, status = ReleaseStatus.PAUSED),
+        sampleRelease("r-cb", device = "lava", region = "pk", toInc = "108", sizeBytes = 700L, channel = ReleaseChannel.CB),
+        sampleRelease("r-bad-sha", device = "lava", region = "global", toInc = "101", sizeBytes = 200L, sha256 = Formatters.EMPTY_FILE_SHA256),
+      )
+
+    assertEquals(5, OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter()).size)
+    assertEquals(
+      listOf("r-stable", "r-bad-sha"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(adminChannelFilter = ReleaseChannel.STABLE)).map { it.releaseId },
+    )
+    assertEquals(
+      listOf("r-beta"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(adminChannelFilter = ReleaseChannel.BETA)).map { it.releaseId },
+    )
+    assertEquals(
+      listOf("r-staged"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(adminChannelFilter = ReleaseChannel.STAGED)).map { it.releaseId },
+    )
+    assertEquals(
+      listOf("r-cb"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(adminChannelFilter = ReleaseChannel.CB)).map { it.releaseId },
+    )
+    assertEquals(
+      listOf("r-staged", "r-bad-sha"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(preset = UpdateQueryPreset.BLOCKED_OR_HALTED)).map { it.releaseId },
+    )
+    assertEquals(
+      listOf("r-bad-sha"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(preset = UpdateQueryPreset.MISSING_DETAILS)).map { it.releaseId },
+    )
+    assertEquals(
+      listOf("r-stable"),
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(searchText = "camera")).map { it.releaseId },
+    )
+    // Sorting check
+    assertEquals(
+      "r-beta",
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(sortBy = UpdateQuerySort.NEWEST_BUILD)).first().releaseId,
+    )
+    assertEquals(
+      "r-beta",
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(sortBy = UpdateQuerySort.LARGEST_FIRST)).first().releaseId,
+    )
+    assertTrue(
+      OtaAdminOperations.filterReleasesForQuery(releases, UpdateQueryFilter(sortBy = UpdateQuerySort.ISSUES_FIRST))
+        .first().releaseId in setOf("r-staged", "r-bad-sha"),
+    )
+
+    val regions =
+      listOf(
+        RegionRegistryEntry(code = "in", carrierTag = "IN", isActive = true),
+        RegionRegistryEntry(code = "global", carrierTag = "GL", isActive = true),
+        RegionRegistryEntry(code = "jp", carrierTag = "JP", isActive = true),
+      )
+    val coverage = OtaAdminOperations.computeRegionCoverage("lava", regions, releases).associateBy { it.regionCode }
+    assertEquals("Ready", coverage["in"]?.statusLabel)
+    assertEquals("Blocked", coverage["global"]?.statusLabel)
+    assertEquals("Not Set Up", coverage["jp"]?.statusLabel)
+
+    val csv = OtaAdminOperations.exportReleasesCsv(releases)
+    assertTrue(csv.startsWith("release_id,device,region,stage,status,"))
+    assertTrue(csv.contains("r-bad-sha"))
+    assertTrue(csv.contains("BLOCKED"))
+
+    val jsonArr = JSONArray(OtaAdminOperations.exportReleasesJson(releases))
+    assertEquals(5, jsonArr.length())
+    assertTrue(jsonArr.getJSONObject(0).has("stage"))
+
+    val summary = OtaAdminOperations.exportQuerySummaryText(releases, "All Updates")
+    assertTrue(summary.contains("Total updates shown: 5"))
+    assertTrue(summary.contains("Ready to download: 3"))
+  }
+
+  @Test
+  fun diagnostics_allDeviceSummaries_andConflictDetection_spotIssuesClearly() {
+    val devices = listOf(DeviceRegistryEntry(codename = "lava", displayName = "Lava Phone"))
+    val regions =
+      listOf(
+        RegionRegistryEntry(code = "in", carrierTag = "IN", isActive = true),
+        RegionRegistryEntry(code = "eu", carrierTag = "EU", isActive = true),
+      )
+    val dupA = sampleRelease("dup-a", device = "lava", region = "in", fromInc = "100", toInc = "105", url = "https://cdn.example.org/shared.zip")
+    val dupB = sampleRelease("dup-b", device = "lava", region = "in", fromInc = "100", toInc = "105", url = "https://cdn.example.org/other.zip")
+    val sharedUrl = sampleRelease("shared-eu", device = "x9", region = "eu", fromInc = "200", toInc = "201", url = "https://cdn.example.org/shared.zip")
+    val badEntry = sampleRelease("bad", url = "http://insecure.example.org/rom.zip", sizeBytes = 0L, sha256 = Formatters.EMPTY_FILE_SHA256)
+
+    val checklist = OtaAdminOperations.diagnoseReleaseChecklist(badEntry)
+    assertEquals(3, checklist.count { !it.ok })
+
+    val conflicts = OtaAdminOperations.detectDuplicateConflicts(listOf(dupA, dupB, sharedUrl))
+    assertEquals(2, conflicts.size)
+
+    val summaries = OtaAdminOperations.computeAllDeviceSummaries(devices, regions, listOf(dupA, dupB, sharedUrl))
+    assertEquals(2, summaries.size)
+    assertEquals("Lava Phone", summaries.first { it.deviceCodename == "lava" }.displayName)
+    assertEquals(1, summaries.first { it.deviceCodename == "lava" }.coveredRegions)
+  }
+
+  @Test
+  fun bulkActions_strictlyBlockUnverifiedEmptyShaNonHttpsAndZeroSize() {
+    val validActive = sampleRelease("good-active", status = ReleaseStatus.ACTIVE, slab = RolloutSlab(0, 25))
+    val validPaused = sampleRelease("good-paused", status = ReleaseStatus.PAUSED, slab = RolloutSlab(0, 25))
+    val badEmptySha = sampleRelease("bad-empty-sha", status = ReleaseStatus.PAUSED, sha256 = Formatters.EMPTY_FILE_SHA256)
+    val badHttp = sampleRelease("bad-http", status = ReleaseStatus.ACTIVE, url = "http://cdn.example.org/rom.zip")
+    val badZeroSize = sampleRelease("bad-size", status = ReleaseStatus.ACTIVE, sizeBytes = 0L)
+    val badEmptyUrl = sampleRelease("bad-url", status = ReleaseStatus.ACTIVE, url = "")
+    val all = listOf(validActive, validPaused, badEmptySha, badHttp, badZeroSize, badEmptyUrl)
+
+    val resumed = OtaAdminOperations.applyBulkActionWithGuard(all, BulkAdminAction.RESUME_VERIFIED)
+    assertEquals(1, resumed.appliedCount)
+    assertEquals(listOf("bad-empty-sha"), resumed.blockedIds)
+    assertEquals(ReleaseStatus.ACTIVE, resumed.updatedReleases.first { it.releaseId == "good-paused" }.status)
+    assertEquals(ReleaseStatus.PAUSED, resumed.updatedReleases.first { it.releaseId == "bad-empty-sha" }.status)
+
+    val promoted = OtaAdminOperations.applyBulkActionWithGuard(all, BulkAdminAction.PROMOTE_NEXT_WAVE)
+    assertEquals(1, promoted.appliedCount)
+    assertEquals(setOf("good-paused", "bad-empty-sha", "bad-http", "bad-size", "bad-url"), promoted.blockedIds.toSet())
+    assertEquals(RolloutSlab(0, 25), promoted.updatedReleases.first { it.releaseId == "bad-http" }.rolloutSlab)
+
+    val full = OtaAdminOperations.applyBulkActionWithGuard(all, BulkAdminAction.ROLLOUT_100)
+    assertEquals(1, full.appliedCount)
+    assertEquals(setOf("good-paused", "bad-empty-sha", "bad-http", "bad-size", "bad-url"), full.blockedIds.toSet())
+    assertEquals(RolloutSlab.FULL_0_100, full.updatedReleases.first { it.releaseId == "good-active" }.rolloutSlab)
+    assertEquals(RolloutSlab(0, 25), full.updatedReleases.first { it.releaseId == "bad-size" }.rolloutSlab)
+
+    val paused = OtaAdminOperations.applyBulkActionWithGuard(listOf(validActive, validPaused), BulkAdminAction.PAUSE_ACTIVE)
+    assertEquals(1, paused.appliedCount)
+    assertEquals(ReleaseStatus.PAUSED, paused.updatedReleases.first { it.releaseId == "good-active" }.status)
+  }
+
+  @Test
+  fun readinessAndScheduleWatch_reflectHealthAndStaleFallback() {
+    val nowMs = 1_797_760_000_000L
+    val devices = listOf(DeviceRegistryEntry(codename = "lava", displayName = "Lava"))
+    val regions = listOf(RegionRegistryEntry(code = "in", carrierTag = "IN", isActive = true))
+    val healthy = sampleRelease(id = "ok", publishAt = "2026-12-30T00:00:00Z", expiresAt = "2026-12-22T00:00:00Z")
+    val expired = sampleRelease(id = "old", expiresAt = "2026-12-01T00:00:00Z")
+
+    val freshReport =
+      OtaAdminOperations.computeReadinessReport(listOf(healthy), devices, regions, isRepoConnected = true, isStaleFallbackActive = false)
+    val staleReport =
+      OtaAdminOperations.computeReadinessReport(listOf(healthy), devices, regions, isRepoConnected = true, isStaleFallbackActive = true)
+    assertEquals(100, freshReport.scorePercent)
+    assertEquals(85, staleReport.scorePercent)
+    assertTrue(staleReport.insights.any { it.contains("last saved snapshot") })
+
+    val watch = OtaAdminOperations.evaluateScheduleAndExpiryWatch(listOf(healthy, expired), nowMillis = nowMs)
+    val categories = watch.map { it.category }.toSet()
+    assertTrue(ScheduleWatchCategory.SCHEDULED in categories)
+    assertTrue(ScheduleWatchCategory.EXPIRING_SOON in categories)
+    assertTrue(ScheduleWatchCategory.EXPIRED in categories)
+  }
+
+  @Test
+  fun betaProgram_tracksStayClosedUntilVerifiedBetaOrCbReleaseExists() {
+    val stable = sampleRelease("r-stable", device = "lava", region = "in", channel = ReleaseChannel.STABLE)
+    val early = sampleRelease("r-early", device = "lava", region = "in", channel = ReleaseChannel.STAGED)
+    val unverifiedBeta =
+      sampleRelease(
+        id = "r-beta-bad",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.BETA,
+        sha256 = Formatters.EMPTY_FILE_SHA256,
+      )
+    val haltedCb =
+      sampleRelease(
+        id = "r-cb-halted",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.CB,
+        halted = true,
+      )
+
+    val closedAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(stable, early, unverifiedBeta, haltedCb),
+        device = "lava",
+        region = "in",
+      )
+    assertTrue(closedAvail.stableOpen)
+    assertTrue(closedAvail.earlyAccessOpen)
+    assertFalse("Unverified Beta release must keep Beta track closed", closedAvail.betaOpen)
+    assertFalse("Halted CB release must keep CB track closed", closedAvail.cbOpen)
+
+    val validBeta = sampleRelease("r-beta-ok", device = "lava", region = "in", channel = ReleaseChannel.BETA)
+    val validCb = sampleRelease("r-cb-ok", device = "lava", region = "in", channel = ReleaseChannel.CB)
+    val openAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(stable, validBeta, validCb),
+        device = "lava",
+        region = "in",
+      )
+    assertTrue(openAvail.betaOpen)
+    assertTrue(openAvail.cbOpen)
+  }
+
+  @Test
+  fun betaProgram_isolatesPublicTracks_andRequiresPerPersonDeveloperApproval() {
+    val stable = sampleRelease("r-stable", device = "lava", region = "in", channel = ReleaseChannel.STABLE)
+    val early = sampleRelease("r-early", device = "lava", region = "in", channel = ReleaseChannel.STAGED)
+    val beta = sampleRelease("r-beta", device = "lava", region = "in", channel = ReleaseChannel.BETA)
+    val cb = sampleRelease("r-cb", device = "lava", region = "in", channel = ReleaseChannel.CB)
+    val all = listOf(stable, early, beta, cb)
+
+    val aliceApproved =
+      BetaApplication(
+        applicationId = "app-alice",
+        applicantName = "Alice",
+        applicantEmail = "alice@example.com",
+        device = "lava",
+        region = "in",
+        track = ReleaseChannel.BETA,
+        status = BetaApplicationStatus.APPROVED,
+        submittedAt = "2026-12-20T05:00:00Z",
+      )
+    val bobDeclined =
+      BetaApplication(
+        applicationId = "app-bob",
+        applicantName = "Bob",
+        applicantEmail = "bob@example.com",
+        device = "lava",
+        region = "in",
+        track = ReleaseChannel.BETA,
+        status = BetaApplicationStatus.DECLINED,
+        submittedAt = "2026-12-20T06:00:00Z",
+      )
+    val apps = listOf(aliceApproved, bobDeclined)
+
+    // Public Any Safe / Stable / Early Access never leak Beta or CB builds, even for approved testers.
+    val publicVisible =
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = all,
+        selectedTrack = null,
+        device = "lava",
+        region = "in",
+        applicantEmail = "alice@example.com",
+        applications = apps,
+      )
+    assertEquals(listOf("r-stable", "r-early"), publicVisible.map { it.releaseId })
+
+    // Unapproved / declined user cannot access Beta or CB downloads.
+    assertTrue(
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = all,
+        selectedTrack = ReleaseChannel.BETA,
+        device = "lava",
+        region = "in",
+        applicantEmail = "bob@example.com",
+        applications = apps,
+      ).isEmpty(),
+    )
+    assertFalse(
+      BetaProgramManager.isUserApprovedForTrack(
+        applications = apps,
+        track = ReleaseChannel.CB,
+        device = "lava",
+        region = "in",
+        applicantEmail = "alice@example.com",
+      ),
+    )
+
+    // Approved user unlocks only the approved track.
+    val aliceBeta =
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = all,
+        selectedTrack = ReleaseChannel.BETA,
+        device = "lava",
+        region = "in",
+        applicantEmail = "alice@example.com",
+        applications = apps,
+      )
+    assertEquals(listOf("r-beta"), aliceBeta.map { it.releaseId })
+  }
+
+  @Test
+  fun betaApplications_jsonCodecRoundTrip_andMergePrefersReviewedStatus() {
+    val pendingLocal =
+      BetaApplication(
+        applicationId = "app-1",
+        applicantName = "Neha",
+        applicantEmail = "neha@example.com",
+        device = "lava",
+        region = "in",
+        track = ReleaseChannel.CB,
+        currentBuild = "100",
+        note = "Ready to test CB",
+        status = BetaApplicationStatus.PENDING,
+        submittedAt = "2026-12-20T04:00:00Z",
+      )
+    val singleJson = OtaJsonCodec.serializeSingleApplication(pendingLocal)
+    val parsedSingle = OtaJsonCodec.parseSingleApplication(singleJson).getOrThrow()
+    assertEquals("Neha", parsedSingle.applicantName)
+    assertEquals(ReleaseChannel.CB, parsedSingle.track)
+
+    val approvedRemote =
+      pendingLocal.copy(
+        status = BetaApplicationStatus.APPROVED,
+        reviewedAt = "2026-12-20T06:00:00Z",
+        reviewNote = "Welcome to CB",
+      )
+    val serializedList = OtaJsonCodec.serializeBetaApplications(listOf(approvedRemote), "2026-12-20T06:00:00Z")
+    val parsedList = OtaJsonCodec.parseBetaApplications(serializedList).getOrThrow()
+    assertEquals(1, parsedList.size)
+    assertEquals(BetaApplicationStatus.APPROVED, parsedList.first().status)
+
+    val merged = BetaProgramManager.mergeApplications(listOf(pendingLocal), parsedList)
+    assertEquals(1, merged.size)
+    assertEquals(BetaApplicationStatus.APPROVED, merged.first().status)
+    assertEquals("Welcome to CB", merged.first().reviewNote)
+  }
+}

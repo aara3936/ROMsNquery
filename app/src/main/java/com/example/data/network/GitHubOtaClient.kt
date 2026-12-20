@@ -4,6 +4,7 @@ import android.util.Base64
 import com.example.data.json.OtaJsonCodec
 import com.example.data.model.AppSelfUpdateInfo
 import com.example.data.model.AtomicFileWrite
+import com.example.data.model.BetaApplication
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubCommitBatchResult
 import com.example.data.model.GitHubConfig
@@ -249,6 +250,66 @@ class GitHubOtaClient(
           throw IOException(
             "Invalid registry JSON at '$regPath': ${parseErr.message ?: "Syntax error"}"
           )
+        }
+      }
+    }
+
+  suspend fun fetchBetaApplications(
+    config: GitHubConfig,
+    cacheBust: Boolean = true,
+    readOnlyToken: String = "",
+  ): Result<List<BetaApplication>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
+        val appPath = config.applicationsPath()
+        val body =
+          fetchRepoJsonWithFallback(
+            config = config,
+            path = appPath,
+            cacheBust = cacheBust,
+            readOnlyToken = readOnlyToken,
+            notFoundMessage = "No beta applications roster at '$appPath' yet.",
+            errorPrefix = "Fetching beta applications ($appPath)",
+            bodyValidator = { raw ->
+              OtaJsonCodec.parseBetaApplications(raw).getOrElse { parseErr ->
+                throw IOException(
+                  "Invalid applications JSON at '$appPath': ${parseErr.message ?: "Syntax error"}"
+                )
+              }
+            },
+          )
+        OtaJsonCodec.parseBetaApplications(body).getOrElse { emptyList() }
+      }
+    }
+
+  suspend fun commitBetaApplications(
+    config: GitHubConfig,
+    token: String,
+    applications: List<BetaApplication>,
+    updatedAtIso: String,
+    commitMessage: String,
+  ): Result<GitHubCommitResult> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val path = config.applicationsPath()
+        val remoteMeta = fetchRawContentsAtPath(config, path, token, parseAsReleases = false).getOrNull()
+        val json = OtaJsonCodec.serializeBetaApplications(applications, updatedAtIso)
+        when (
+          val res =
+            commitContentsFile(
+              config = config,
+              path = path,
+              jsonContent = json,
+              sha = remoteMeta?.sha,
+              commitMessage = commitMessage.ifBlank { "Update Beta & CB approved tester roster" },
+              token = token,
+            )
+        ) {
+          is GitHubCommitResult.Success -> res
+          is GitHubCommitResult.Failure -> throw IOException(res.message)
+          is GitHubCommitResult.ShaConflict ->
+            throw IOException("Conflict saving tester list: ${res.message}. Pull online and try again.")
         }
       }
     }

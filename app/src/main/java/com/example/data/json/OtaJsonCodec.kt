@@ -1,5 +1,7 @@
 package com.example.data.json
 
+import com.example.data.model.BetaApplication
+import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
@@ -820,4 +822,97 @@ object OtaJsonCodec {
       }
       devices to regions
     }
+
+  private fun applicationToJson(app: BetaApplication): JSONObject =
+    JSONObject().apply {
+      put("application_id", app.applicationId)
+      put("applicant_name", app.applicantName)
+      put("applicant_email", app.applicantEmail)
+      put("device", app.device.trim().lowercase())
+      put("region", app.region.trim().lowercase())
+      put("track", app.track.wireValue)
+      put("current_build", app.currentBuild)
+      put("note", app.note)
+      put("status", app.status.wireValue)
+      put("submitted_at", app.submittedAt)
+      if (app.reviewedAt.isNotBlank()) put("reviewed_at", app.reviewedAt)
+      if (app.reviewNote.isNotBlank()) put("review_note", app.reviewNote)
+    }
+
+  private fun jsonToApplication(o: JSONObject): BetaApplication =
+    BetaApplication(
+      applicationId = o.optString("application_id", o.optString("applicationId")),
+      applicantName = o.optString("applicant_name", o.optString("applicantName")),
+      applicantEmail = o.optString("applicant_email", o.optString("applicantEmail")),
+      device = o.optString("device").trim().lowercase(),
+      region = o.optString("region").trim().lowercase(),
+      track = ReleaseChannel.fromWire(o.optString("track", "beta")),
+      currentBuild = o.optString("current_build", o.optString("currentBuild")),
+      note = o.optString("note"),
+      status = BetaApplicationStatus.fromWire(o.optString("status", "pending")),
+      submittedAt = o.optString("submitted_at", o.optString("submittedAt")),
+      reviewedAt = o.optString("reviewed_at", o.optString("reviewedAt")),
+      reviewNote = o.optString("review_note", o.optString("reviewNote")),
+    )
+
+  fun serializeBetaApplications(
+    applications: List<BetaApplication>,
+    updatedAtIso: String = "",
+  ): String {
+    val arr = JSONArray()
+    applications.forEach { arr.put(applicationToJson(it)) }
+    val root =
+      JSONObject().apply {
+        put("schema", "otaforge.beta_applications.v1")
+        if (updatedAtIso.isNotBlank()) put("updated_at", updatedAtIso)
+        put("applications", arr)
+      }
+    return normalizePrettyJson(root.toString(2))
+  }
+
+  fun parseBetaApplications(rawJson: String): Result<List<BetaApplication>> = runCatching {
+    val trimmed = rawJson.trimStart('\uFEFF').trim()
+    if (trimmed.isEmpty()) return@runCatching emptyList()
+    if (trimmed.startsWith("[")) {
+      val arr = JSONArray(trimmed)
+      return@runCatching buildList {
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val parsed = jsonToApplication(o)
+          if (parsed.applicationId.isNotBlank() && parsed.applicantEmail.isNotBlank()) add(parsed)
+        }
+      }
+    }
+    val root = JSONObject(trimmed)
+    val arr = root.optJSONArray("applications") ?: JSONArray()
+    buildList {
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val parsed = jsonToApplication(o)
+        if (parsed.applicationId.isNotBlank() && parsed.applicantEmail.isNotBlank()) add(parsed)
+      }
+    }
+  }
+
+  fun serializeSingleApplication(app: BetaApplication): String =
+    normalizePrettyJson(applicationToJson(app).toString(2))
+
+  fun parseSingleApplication(rawJson: String): Result<BetaApplication> = runCatching {
+    val trimmed = rawJson.trimStart('\uFEFF').trim()
+    if (trimmed.startsWith("[") || trimmed.contains("\"applications\"")) {
+      val list = parseBetaApplications(trimmed).getOrThrow()
+      require(list.isNotEmpty()) { "No application found in input." }
+      return@runCatching list.first()
+    }
+    val app = jsonToApplication(JSONObject(trimmed))
+    require(app.applicantName.isNotBlank() && app.applicantEmail.isNotBlank() && app.device.isNotBlank()) {
+      "Application must include name, email, and phone model."
+    }
+    if (app.applicationId.isBlank()) {
+      app.copy(applicationId = "app-${app.device}-${app.track.wireValue}-${System.currentTimeMillis()}")
+    } else {
+      app
+    }
+  }
 }
+

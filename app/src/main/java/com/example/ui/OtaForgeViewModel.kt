@@ -18,6 +18,8 @@ import com.example.data.json.ConfigShareCodec
 import com.example.data.json.OtaJsonCodec
 import com.example.data.json.OtaJsonSchemaValidator
 import com.example.data.model.AtomicFileWrite
+import com.example.data.model.BetaApplication
+import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DefaultRegistrySeeds
 import com.example.data.model.DeviceRegistryEntry
@@ -35,11 +37,18 @@ import com.example.data.model.ShareableOtaConfig
 import com.example.data.network.GitHubCommitResult
 import com.example.data.security.DeveloperAccessConfig
 import com.example.data.security.SecureConfigStore
+import com.example.domain.BetaProgramManager
+import com.example.domain.BulkActionResult
+import com.example.domain.BulkAdminAction
 import com.example.domain.DeviceRegionPathMatrix
 import com.example.domain.IntegrityCheckResult
+import com.example.domain.LocalReleaseSnapshot
 import com.example.domain.ManifestSyncMerger
+import com.example.domain.OtaAdminOperations
 import com.example.domain.OtaIntegrityGuard
 import com.example.domain.OtaResolver
+import com.example.domain.SessionActivityEntry
+import com.example.domain.UpdateQueryFilter
 import com.example.domain.UpdateResolution
 import com.example.util.DeviceTelemetryProvider
 import com.example.util.Formatters
@@ -49,6 +58,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +165,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val restoredDrafts = configStore.loadStagedDrafts()
       val telemetrySettings = configStore.loadTelemetrySettings()
       val telemetryStats = configStore.loadTelemetryStats()
+      val savedApplications = configStore.loadBetaApplications()
+      val (savedAppName, savedAppEmail) = configStore.loadApplicantIdentity()
       customPinHash = configStore.loadCustomPinHash()
       val (incHistory, fullHistory) = configStore.loadDownloadHistory()
       downloadManager.restoreHistory(incHistory, fullHistory)
@@ -178,6 +190,13 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val resolvedAdminDevice = savedDevices.firstOrNull()?.codename ?: resolvedUpdaterDevice
       val localFiles = downloadManager.listLocalPackages()
 
+      val safeInitialChannel =
+        if (extendedCtx.channelFilter == ReleaseChannel.BETA || extendedCtx.channelFilter == ReleaseChannel.CB) {
+          extendedCtx.channelFilter
+        } else if (extendedCtx.channelFilter == ReleaseChannel.STABLE || extendedCtx.channelFilter == ReleaseChannel.STAGED) {
+          extendedCtx.channelFilter
+        } else null
+
       _uiState.update { state ->
         state.copy(
           isDarkTheme = savedDarkTheme,
@@ -187,7 +206,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               device = resolvedUpdaterDevice,
               region = lastReg,
               currentIncremental = lastInc.ifBlank { telemetry.incrementalBuild },
-              channelFilter = extendedCtx.channelFilter,
+              channelFilter = safeInitialChannel,
               clientBucket = initialBucket,
               cacheBust = extendedCtx.cacheBust,
               hardwareLabel = telemetry.hardwareDisplayLabel,
@@ -201,6 +220,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               batteryPercent = if (!savedManualOverride) telemetry.batteryPercent else state.updater.batteryPercent,
               isWifiConnected = if (!savedManualOverride) telemetry.isWifiConnected else state.updater.isWifiConnected,
               localPackages = localFiles,
+              applications = savedApplications,
+              applicantName = savedAppName,
+              applicantEmail = savedAppEmail,
             ),
           admin =
             state.admin.copy(
@@ -222,6 +244,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                 else null,
               telemetrySettings = telemetrySettings,
               telemetryStats = telemetryStats,
+              applications = savedApplications,
               builder = state.admin.builder.copy(device = resolvedAdminDevice),
               inspector =
                 state.admin.inspector.copy(
@@ -515,11 +538,13 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     isWifiConnected: Boolean = _uiState.value.updater.isWifiConnected,
   ) {
     val previousUpdater = _uiState.value.updater
+    // Preserve selected User Mode track (Any Safe, Stable, Early Access, or Developer-unlocked Beta/CB).
+    val effectiveChannelFilter: ReleaseChannel? = channelFilter
     val deviceOrRegionChanged =
       !previousUpdater.device.trim().equals(device.trim(), ignoreCase = true) ||
         !previousUpdater.region.trim().equals(region.trim(), ignoreCase = true)
     val channelOrCacheChanged =
-      previousUpdater.channelFilter != channelFilter ||
+      previousUpdater.channelFilter != effectiveChannelFilter ||
         previousUpdater.cacheBust != cacheBust
 
     val clampedBucket = clientBucket.coerceIn(0, 99)
@@ -531,7 +556,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             device = device,
             region = region,
             currentIncremental = currentIncremental,
-            channelFilter = channelFilter,
+            channelFilter = effectiveChannelFilter,
             clientBucket = clampedBucket,
             cacheBust = cacheBust,
             currentOsVersion = currentOsVersion,
@@ -554,7 +579,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       configStore.saveClientBucket(clampedBucket)
       configStore.saveExtendedUpdaterContext(
         SecureConfigStore.ExtendedUpdaterContext(
-          channelFilter = channelFilter,
+          channelFilter = effectiveChannelFilter,
           carrierSku = carrierSku,
           hardwareRevision = hardwareRevision,
           nvId = nvId,
@@ -802,6 +827,21 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
       val roToken =
         _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
+      gitHubClient.fetchBetaApplications(
+        config = config,
+        cacheBust = latestUpdater.cacheBust,
+        readOnlyToken = roToken,
+      ).onSuccess { remoteApps ->
+        val mergedApps = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteApps)
+        _uiState.update { st ->
+          st.copy(
+            updater = st.updater.copy(applications = mergedApps),
+            admin = st.admin.copy(applications = mergedApps),
+          )
+        }
+        configStore.saveBetaApplications(mergedApps)
+      }
+
       val result =
         gitHubClient.fetchRawManifest(
           config = config,
@@ -962,27 +1002,119 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   private fun reEvaluateUpdater(releases: List<OtaRelease>) {
     val updater = _uiState.value.updater
     val effectiveDevice = resolveDeviceCodename(updater.device)
-    val baseResolution =
-      OtaResolver.resolve(
+    val devAliasSet = aliasesForDevice(updater.device)
+    val devAliases = devAliasSet.toList()
+    val selectedTrack = updater.channelFilter
+    val trackAvailability =
+      BetaProgramManager.computeTrackAvailability(
         releases = releases,
         device = effectiveDevice,
         region = updater.region,
+        aliases = devAliases,
+      )
+
+    // Keep Beta & CB completely isolated from Stable / Early Access, and require Developer approval for Beta/CB.
+    val visibleReleases =
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = releases,
+        selectedTrack = selectedTrack,
+        device = effectiveDevice,
+        region = updater.region,
+        applicantEmail = updater.applicantEmail,
+        applications = updater.applications,
+        aliases = devAliases,
+      )
+
+    if (BetaProgramManager.isApplicationRequired(selectedTrack) && selectedTrack != null) {
+      val trackOpen = trackAvailability.isTrackOpen(selectedTrack)
+      val approved =
+        BetaProgramManager.isUserApprovedForTrack(
+          applications = updater.applications,
+          track = selectedTrack,
+          device = effectiveDevice,
+          region = updater.region,
+          applicantEmail = updater.applicantEmail,
+          aliases = devAliases,
+        )
+      if (!trackOpen) {
+        _uiState.update {
+          it.copy(
+            updater =
+              it.updater.copy(
+                resolution =
+                  UpdateResolution.NoUpdateAvailable(
+                    reason = "${selectedTrack.label} program is closed right now for $effectiveDevice (${updater.region.uppercase()}). Switch to Stable or Early Access.",
+                    trace = emptyList(),
+                  )
+              )
+          )
+        }
+        return
+      }
+      if (!approved) {
+        val matchingApp =
+          BetaProgramManager.findMatchingApplication(
+            applications = updater.applications,
+            track = selectedTrack,
+            device = effectiveDevice,
+            region = updater.region,
+            applicantEmail = updater.applicantEmail,
+            aliases = devAliases,
+          )
+        val gatingMsg =
+          when (matchingApp?.status) {
+            BetaApplicationStatus.PENDING ->
+              "${selectedTrack.label} application is waiting for developer approval (${matchingApp.applicantEmail})."
+            BetaApplicationStatus.DECLINED ->
+              "${selectedTrack.label} application was not approved for this round${matchingApp.reviewNote.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."}"
+            else ->
+              "${selectedTrack.label} is open for $effectiveDevice — fill out the Application Form below so the developer can approve your access."
+          }
+        _uiState.update {
+          it.copy(
+            updater =
+              it.updater.copy(
+                resolution =
+                  UpdateResolution.NoUpdateAvailable(
+                    reason = gatingMsg,
+                    trace = emptyList(),
+                  )
+              )
+          )
+        }
+        return
+      }
+    }
+
+    val effectiveChannelForResolver =
+      if (selectedTrack == ReleaseChannel.STABLE ||
+          selectedTrack == ReleaseChannel.STAGED ||
+          selectedTrack == ReleaseChannel.BETA ||
+          selectedTrack == ReleaseChannel.CB) {
+        selectedTrack
+      } else null
+
+    val baseResolution =
+      OtaResolver.resolve(
+        releases = visibleReleases,
+        device = effectiveDevice,
+        region = updater.region,
         currentIncremental = updater.currentIncremental,
-        channelFilter = updater.channelFilter,
+        channelFilter = effectiveChannelForResolver,
         clientBucket = updater.clientBucket,
         deviceContext = updater.toDeviceQueryContext(),
-        deviceAliases = aliasesForDevice(updater.device),
+        deviceAliases = devAliasSet,
       )
 
     // When /user checks updates without requiring a user-entered Build ID, surface the latest
     // active eligible Full/Incremental ROM if incremental-chain matching did not find a better delta
     // and the build is not explicitly halted, scheduled, or outside its rollout slab.
-    val aliases = aliasesForDevice(updater.device) + effectiveDevice
+    val aliases = devAliasSet + effectiveDevice
     val cleanRegion = updater.region.trim().lowercase(Locale.US)
     val nowMillis = System.currentTimeMillis()
     val deviceCtx = updater.toDeviceQueryContext()
     val eligibleActiveReleases =
-      releases
+      visibleReleases
         .filter { rel ->
           val expiresMillis = OtaResolver.parseIsoMillis(rel.expiresAt)
           val notExpired = expiresMillis == null || nowMillis < expiresMillis
@@ -998,7 +1130,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             published &&
             (aliases.any { a -> a.equals(rel.device.trim(), ignoreCase = true) } || rel.device.isBlank()) &&
             rel.region.trim().equals(cleanRegion, ignoreCase = true) &&
-            (updater.channelFilter == null || rel.channel == updater.channelFilter) &&
+            (effectiveChannelForResolver == null || rel.channel == effectiveChannelForResolver) &&
             rel.rolloutSlab.containsBucket(updater.clientBucket) &&
             OtaResolver.evaluateOemCompatibility(rel, cleanRegion, deviceCtx).blockerReason == null
         }
@@ -1047,6 +1179,24 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     gitHubClient.buildRawFileUrl(config, path)
 
   fun startOrResumeDownload(release: OtaRelease) {
+    val updater = _uiState.value.updater
+    if (BetaProgramManager.isApplicationRequired(release.channel)) {
+      val effectiveDev = resolveDeviceCodename(updater.device).ifBlank { release.device }
+      val approved =
+        BetaProgramManager.isUserApprovedForTrack(
+          applications = updater.applications,
+          track = release.channel,
+          device = effectiveDev,
+          region = updater.region.ifBlank { release.region },
+          applicantEmail = updater.applicantEmail,
+          aliases = aliasesForDevice(updater.device).toList(),
+        )
+      if (!approved) {
+        openBetaApplicationForm(release.channel)
+        emitMessage("Apply for ${release.channel.label} and wait for developer approval to download.")
+        return
+      }
+    }
     val guardCheck = OtaIntegrityGuard.validateReleaseForUserDownload(release)
     if (guardCheck is IntegrityCheckResult.Blocked) {
       _uiState.update {
@@ -1066,7 +1216,6 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       emitMessage(guardCheck.reason)
       return
     }
-    val updater = _uiState.value.updater
     if (release.networkPolicy == NetworkPolicy.WIFI_ONLY && !updater.isWifiConnected) {
       emitMessage("Download blocked: release requires Wi-Fi Only connection.")
       return
@@ -2235,15 +2384,36 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
   fun promoteReleaseSlab(path: String, releaseId: String) {
     touchDeveloperActivity()
+    val target = _uiState.value.admin.stagedManifests[path]?.releases?.firstOrNull { it.releaseId == releaseId }
+    if (target != null) {
+      val check = OtaIntegrityGuard.validateReleaseForUserDownload(target.copy(status = ReleaseStatus.ACTIVE, halted = false))
+      if (check is IntegrityCheckResult.Blocked) {
+        emitMessage("Blocked by safety check: ${check.reason}")
+        logAdminActivity("Expansion blocked", "${target.releaseId}: ${check.reason}", isWarning = true)
+        return
+      }
+    }
     updateSingleStagedRelease(path, releaseId) { rel ->
       val nextSlab = rel.rolloutSlab.nextPromotedSlab()
       rel.copy(rolloutSlab = nextSlab, status = ReleaseStatus.ACTIVE, halted = false, haltReason = "")
     }
-    emitMessage("Promoted rollout slab")
+    logAdminActivity("Rollout expanded", "$releaseId moved to the next group")
+    emitMessage("Moved update to the next rollout group.")
   }
 
   fun setReleaseStatus(path: String, releaseId: String, status: ReleaseStatus) {
     touchDeveloperActivity()
+    if (status == ReleaseStatus.ACTIVE) {
+      val target = _uiState.value.admin.stagedManifests[path]?.releases?.firstOrNull { it.releaseId == releaseId }
+      if (target != null) {
+        val check = OtaIntegrityGuard.validateReleaseForUserDownload(target.copy(status = ReleaseStatus.ACTIVE, halted = false))
+        if (check is IntegrityCheckResult.Blocked) {
+          emitMessage("Cannot make live yet: ${check.reason}")
+          logAdminActivity("Activation blocked", "${target.releaseId}: ${check.reason}", isWarning = true)
+          return
+        }
+      }
+    }
     updateSingleStagedRelease(path, releaseId) { rel ->
       rel.copy(
         status = status,
@@ -2251,12 +2421,23 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         haltReason = if (status == ReleaseStatus.ACTIVE) "" else rel.haltReason,
       )
     }
-    emitMessage("Updated release status to ${status.label}")
+    logAdminActivity("Status updated", "$releaseId -> ${status.label}")
+    emitMessage("Update status changed to ${status.label}.")
   }
 
   fun toggleGlobalKillSwitch(path: String, releaseId: String, reason: String) {
     touchDeveloperActivity()
-    val cleanReason = reason.trim().ifBlank { "Emergency engineering halt triggered" }
+    val cleanReason = reason.trim().ifBlank { "Stopped by admin for safety" }
+    val target = _uiState.value.admin.stagedManifests[path]?.releases?.firstOrNull { it.releaseId == releaseId }
+    val currentlyHalted = target != null && (target.halted || target.status == ReleaseStatus.HALTED)
+    if (target != null && currentlyHalted) {
+      val check = OtaIntegrityGuard.validateReleaseForUserDownload(target.copy(status = ReleaseStatus.ACTIVE, halted = false))
+      if (check is IntegrityCheckResult.Blocked) {
+        emitMessage("Cannot resume yet: ${check.reason}")
+        logAdminActivity("Resume blocked", "${target.releaseId}: ${check.reason}", isWarning = true)
+        return
+      }
+    }
     updateSingleStagedRelease(path, releaseId) { rel ->
       val nextHalted = !(rel.halted || rel.status == ReleaseStatus.HALTED)
       rel.copy(
@@ -2265,7 +2446,12 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         haltReason = if (nextHalted) cleanReason else "",
       )
     }
-    emitMessage("Updated Global Kill-Switch state")
+    logAdminActivity(
+      action = if (currentlyHalted) "Update resumed" else "Update stopped",
+      detail = "$releaseId" + if (!currentlyHalted) " ($cleanReason)" else "",
+      isWarning = !currentlyHalted,
+    )
+    emitMessage(if (currentlyHalted) "Update resumed." else "Update stopped safely.")
   }
 
   fun promoteAllStagedSlabsNextWave() {
@@ -4239,6 +4425,413 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       devices = merged.devices,
       regions = merged.regions,
     )
+  }
+
+  // -------------------- UPDATE QUERIES, ADMIN HEALTH & BULK GUARD --------------------
+
+  fun updateQueryFilter(transform: (UpdateQueryFilter) -> UpdateQueryFilter) {
+    touchDeveloperActivity()
+    _uiState.update { state ->
+      state.copy(admin = state.admin.copy(queryFilter = transform(state.admin.queryFilter)))
+    }
+  }
+
+  fun isStaleFallbackActiveForCurrentFeed(): Boolean {
+    val state = _uiState.value
+    val cfg = state.gitHubConfig
+    if (!cfg.isValidRepoConfig()) return false
+    val dev = resolveDeviceCodename(state.updater.device).trim().lowercase(Locale.US)
+    val reg = state.updater.region.trim().lowercase(Locale.US)
+    if (dev.isBlank() || reg.isBlank()) return false
+    val path = cfg.manifestPath(dev, reg)
+    return gitHubClient.isStaleFallbackActive(buildRawKey(cfg, path))
+  }
+
+  fun logAdminActivity(action: String, detail: String, isWarning: Boolean = false) {
+    val entry =
+      SessionActivityEntry(
+        id = UUID.randomUUID().toString(),
+        timestampLabel = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()),
+        action = action,
+        detail = detail,
+        isWarning = isWarning,
+      )
+    _uiState.update { state ->
+      state.copy(
+        admin = state.admin.copy(activityLog = (listOf(entry) + state.admin.activityLog).take(60))
+      )
+    }
+  }
+
+  fun clearActivityLog() {
+    touchDeveloperActivity()
+    _uiState.update { state -> state.copy(admin = state.admin.copy(activityLog = emptyList())) }
+    emitMessage("Session activity log cleared.")
+  }
+
+  fun captureLocalSnapshot(label: String) {
+    touchDeveloperActivity()
+    val manifests = _uiState.value.admin.stagedManifests
+    if (manifests.isEmpty()) {
+      emitMessage("No loaded update files to save yet.")
+      return
+    }
+    val snapshot =
+      LocalReleaseSnapshot(
+        id = UUID.randomUUID().toString(),
+        timestampLabel = SimpleDateFormat("MMM d, HH:mm:ss", Locale.US).format(Date()),
+        label = label.ifBlank { "Saved state" },
+        manifestsJsonByPath = manifests.mapValues { it.value.editableJson },
+      )
+    _uiState.update { state ->
+      state.copy(
+        admin =
+          state.admin.copy(
+            localSnapshots = (listOf(snapshot) + state.admin.localSnapshots).take(12)
+          )
+      )
+    }
+    logAdminActivity("Snapshot saved", "${snapshot.label} (${snapshot.manifestsJsonByPath.size} file(s))")
+    emitMessage("Saved local backup: ${snapshot.label}")
+  }
+
+  fun restoreLocalSnapshot(snapshotId: String) {
+    touchDeveloperActivity()
+    val snap = _uiState.value.admin.localSnapshots.firstOrNull { it.id == snapshotId } ?: return
+    val current = _uiState.value.admin.stagedManifests.toMutableMap()
+    var restoredFiles = 0
+    var blockedReleases = 0
+    snap.manifestsJsonByPath.forEach { (path, json) ->
+      val existing = current[path] ?: return@forEach
+      val parsed = OtaJsonCodec.parseReleases(json).getOrElse { return@forEach }
+      blockedReleases +=
+        parsed.count {
+          OtaIntegrityGuard.validateReleaseForUserDownload(it) is IntegrityCheckResult.Blocked
+        }
+      current[path] =
+        existing.copy(
+          releases = parsed,
+          editableJson = json,
+          jsonParseError = null,
+          schemaValidation = OtaJsonSchemaValidator.validateManifest(json),
+          commitMessage = "Restore snapshot: ${snap.label}",
+          isExplicitSnapshotRevert = true,
+        )
+      restoredFiles++
+    }
+    _uiState.update { state ->
+      state.copy(
+        admin =
+          state.admin.copy(
+            stagedManifests = current,
+            lastBulkActionSummary =
+              "Restored '${snap.label}' ($restoredFiles file(s))" +
+                if (blockedReleases > 0) " • $blockedReleases blocked by safety checks." else ".",
+          )
+      )
+    }
+    persistStagedDraftsAsync()
+    logAdminActivity(
+      action = "Snapshot restored",
+      detail =
+        "${snap.label} ($restoredFiles file(s))" +
+          if (blockedReleases > 0) " — $blockedReleases file(s) still protected by safety checks" else "",
+      isWarning = blockedReleases > 0,
+    )
+    emitMessage("Restored '$restoredFiles' file(s) from '${snap.label}'. Review and commit to save online.")
+  }
+
+  fun runBulkAdminAction(action: BulkAdminAction): BulkActionResult {
+    touchDeveloperActivity()
+    val manifests = _uiState.value.admin.stagedManifests
+    if (manifests.isEmpty()) {
+      val emptyRes =
+        BulkActionResult(
+          updatedReleases = emptyList(),
+          appliedCount = 0,
+          skippedCount = 0,
+          blockedIds = emptyList(),
+          summary = "No staged update files loaded yet. Pull or create one first.",
+        )
+      _uiState.update { state ->
+        state.copy(admin = state.admin.copy(lastBulkActionSummary = emptyRes.summary))
+      }
+      emitMessage(emptyRes.summary)
+      return emptyRes
+    }
+
+    // Save an undo point before applying any bulk change.
+    captureLocalSnapshot("Before ${action.label}")
+
+    var totalApplied = 0
+    var totalSkipped = 0
+    val allBlockedIds = mutableListOf<String>()
+    val allUpdated = mutableListOf<OtaRelease>()
+    val nextMap = manifests.toMutableMap()
+
+    manifests.forEach { (path, staged) ->
+      val res = OtaAdminOperations.applyBulkActionWithGuard(staged.releases, action)
+      totalApplied += res.appliedCount
+      totalSkipped += res.skippedCount
+      allBlockedIds += res.blockedIds
+      allUpdated += res.updatedReleases
+      if (res.appliedCount > 0) {
+        val nextJson = OtaJsonCodec.serializeReleases(res.updatedReleases)
+        nextMap[path] =
+          staged.copy(
+            releases = res.updatedReleases,
+            editableJson = nextJson,
+            jsonParseError = null,
+            schemaValidation = OtaJsonSchemaValidator.validateManifest(nextJson),
+            commitMessage = "Bulk action: ${action.label} (${res.appliedCount} updated)",
+          )
+      }
+    }
+
+    val summary =
+      buildString {
+        append("${action.label}: updated $totalApplied")
+        if (allBlockedIds.isNotEmpty()) append(", safely blocked ${allBlockedIds.size} unverified/halted")
+        if (totalSkipped > 0) append(", skipped $totalSkipped")
+        append(".")
+      }
+
+    _uiState.update { state ->
+      state.copy(
+        admin =
+          state.admin.copy(
+            stagedManifests = nextMap,
+            lastBulkActionSummary = summary,
+          )
+      )
+    }
+    if (totalApplied > 0) {
+      persistStagedDraftsAsync()
+    }
+    logAdminActivity(
+      action = action.label,
+      detail = summary,
+      isWarning = allBlockedIds.isNotEmpty(),
+    )
+    emitMessage(summary)
+    return BulkActionResult(
+      updatedReleases = allUpdated,
+      appliedCount = totalApplied,
+      skippedCount = totalSkipped,
+      blockedIds = allBlockedIds,
+      summary = summary,
+    )
+  }
+
+  // -------------------- BETA & CB APPLICATION WORKFLOW --------------------
+
+  fun openBetaApplicationForm(track: ReleaseChannel) {
+    val normalized = if (track == ReleaseChannel.CB) ReleaseChannel.CB else ReleaseChannel.BETA
+    _uiState.update { state ->
+      state.copy(
+        updater =
+          state.updater.copy(
+            showBetaApplicationDialog = true,
+            pendingApplicationTrack = normalized,
+          )
+      )
+    }
+  }
+
+  fun dismissBetaApplicationForm() {
+    _uiState.update { state ->
+      state.copy(updater = state.updater.copy(showBetaApplicationDialog = false))
+    }
+  }
+
+  fun submitBetaApplication(
+    track: ReleaseChannel,
+    name: String,
+    email: String,
+    note: String,
+  ): BetaApplication? {
+    val cleanName = name.trim()
+    val cleanEmail = email.trim().lowercase(Locale.US)
+    if (cleanName.isBlank() || cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+      emitMessage("Please enter your full name and a valid email address.")
+      return null
+    }
+    val updater = _uiState.value.updater
+    val cleanDevice = resolveDeviceCodename(updater.device).trim().lowercase(Locale.US)
+    val cleanRegion = updater.region.trim().lowercase(Locale.US)
+    val normalizedTrack = if (track == ReleaseChannel.CB) ReleaseChannel.CB else ReleaseChannel.BETA
+
+    val app =
+      BetaApplication(
+        applicationId = "app-${cleanDevice.ifBlank { "phone" }}-${normalizedTrack.wireValue}-${System.currentTimeMillis()}",
+        applicantName = cleanName,
+        applicantEmail = cleanEmail,
+        device = cleanDevice,
+        region = cleanRegion,
+        track = normalizedTrack,
+        currentBuild = updater.currentIncremental.trim(),
+        note = note.trim(),
+        status = BetaApplicationStatus.PENDING,
+        submittedAt = currentUtcIso(),
+      )
+
+    val merged =
+      BetaProgramManager.mergeApplications(
+        localApps = listOf(app) + _uiState.value.admin.applications.filterNot {
+          it.applicantEmail.equals(cleanEmail, ignoreCase = true) &&
+            it.device.equals(cleanDevice, ignoreCase = true) &&
+            it.track == normalizedTrack
+        },
+        remoteApps = emptyList(),
+      )
+
+    _uiState.update { state ->
+      state.copy(
+        updater =
+          state.updater.copy(
+            applications = merged,
+            applicantName = cleanName,
+            applicantEmail = cleanEmail,
+            showBetaApplicationDialog = false,
+            channelFilter = normalizedTrack,
+          ),
+        admin = state.admin.copy(applications = merged),
+      )
+    }
+    viewModelScope.launch {
+      configStore.saveApplicantIdentity(cleanName, cleanEmail)
+      configStore.saveBetaApplications(merged)
+    }
+    logAdminActivity(
+      action = "${normalizedTrack.label} application received",
+      detail = "$cleanName ($cleanEmail) for $cleanDevice/${cleanRegion.uppercase()}",
+    )
+    if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
+      reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
+    }
+    emitMessage("Application submitted! Developer review is now required before download opens.")
+    return app
+  }
+
+  fun importBetaApplicationRequest(rawJson: String): Boolean {
+    touchDeveloperActivity()
+    return OtaJsonCodec.parseSingleApplication(rawJson).fold(
+      onSuccess = { app ->
+        val merged = BetaProgramManager.mergeApplications(listOf(app), _uiState.value.admin.applications)
+        _uiState.update { state ->
+          state.copy(
+            updater = state.updater.copy(applications = merged),
+            admin = state.admin.copy(applications = merged),
+          )
+        }
+        viewModelScope.launch { configStore.saveBetaApplications(merged) }
+        logAdminActivity("Imported applicant", "${app.applicantName} (${app.track.label} • ${app.device})")
+        emitMessage("Added ${app.applicantName} to ${app.track.label} review list.")
+        true
+      },
+      onFailure = { err ->
+        emitMessage("Could not read application code: ${err.message ?: "Invalid format"}")
+        false
+      },
+    )
+  }
+
+  fun reviewBetaApplication(
+    applicationId: String,
+    nextStatus: BetaApplicationStatus,
+    reviewNote: String = "",
+  ) {
+    touchDeveloperActivity()
+    val reviewedIso = currentUtcIso()
+    val updated =
+      _uiState.value.admin.applications.map { app ->
+        if (app.applicationId == applicationId) {
+          app.copy(
+            status = nextStatus,
+            reviewedAt = reviewedIso,
+            reviewNote = reviewNote.trim(),
+          )
+        } else app
+      }
+    val target = updated.firstOrNull { it.applicationId == applicationId }
+    _uiState.update { state ->
+      state.copy(
+        updater = state.updater.copy(applications = updated),
+        admin = state.admin.copy(applications = updated),
+      )
+    }
+    viewModelScope.launch { configStore.saveBetaApplications(updated) }
+    if (target != null) {
+      logAdminActivity(
+        action = "${target.track.label} applicant ${nextStatus.label.lowercase()}",
+        detail = "${target.applicantName} (${target.applicantEmail}) • ${target.device}",
+        isWarning = nextStatus == BetaApplicationStatus.DECLINED,
+      )
+    }
+    if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
+      reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
+    }
+    emitMessage("Applicant marked ${nextStatus.label}.")
+  }
+
+  fun syncApplicationsWithGitHub(pushToRepo: Boolean) {
+    touchDeveloperActivity()
+    val cfg = _uiState.value.gitHubConfig
+    if (!cfg.isValidRepoConfig()) {
+      emitMessage("Connect your GitHub repository in Setup first.")
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = true)) }
+      if (pushToRepo) {
+        val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        if (token.isBlank()) {
+          _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
+          emitMessage("Add your GitHub token in Setup before saving the tester list online.")
+          return@launch
+        }
+        val apps = _uiState.value.admin.applications
+        gitHubClient.commitBetaApplications(
+          config = cfg,
+          token = token,
+          applications = apps,
+          updatedAtIso = currentUtcIso(),
+          commitMessage = "Update Beta & CB tester approvals (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
+        ).fold(
+          onSuccess = {
+            logAdminActivity("Synced tester list", "Saved ${apps.size} applicant(s) to ${cfg.applicationsPath()}")
+            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
+            emitMessage("Saved Beta/CB tester approvals directly to ${cfg.applicationsPath()}.")
+          },
+          onFailure = { err ->
+            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
+            emitMessage("Could not save tester list online: ${err.message ?: "Error"}")
+          },
+        )
+      } else {
+        val roToken = _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
+        gitHubClient.fetchBetaApplications(cfg, cacheBust = true, readOnlyToken = roToken).fold(
+          onSuccess = { remoteApps ->
+            val merged = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteApps)
+            _uiState.update { state ->
+              state.copy(
+                updater = state.updater.copy(applications = merged),
+                admin = state.admin.copy(applications = merged, isSyncingApplications = false),
+              )
+            }
+            configStore.saveBetaApplications(merged)
+            if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
+              reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
+            }
+            emitMessage("Loaded ${remoteApps.size} applicant(s) from ${cfg.applicationsPath()}.")
+          },
+          onFailure = { err ->
+            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
+            emitMessage("No online tester list yet or fetch failed: ${err.message ?: "Not found"}")
+          },
+        )
+      }
+    }
   }
 
   private fun emitMessage(msg: String) {

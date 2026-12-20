@@ -245,11 +245,11 @@ fun OtaForgeRootScreen(
           ) { innerPadding ->
             UserPortalScreen(
               uiState = uiState,
-              onUpdateContext = { dev, reg, ch, bust ->
+              onUpdateContext = { dev, reg, channel, bust ->
                 viewModel.updateUpdaterContext(
                   device = dev,
                   region = reg,
-                  channelFilter = ch,
+                  channelFilter = channel,
                   cacheBust = bust,
                 )
               },
@@ -257,6 +257,9 @@ fun OtaForgeRootScreen(
               onToggleBackgroundAlerts = viewModel::setBackgroundAlertsEnabled,
               onTestNotification = viewModel::testUpdateNotificationNow,
               onCheckUpdates = viewModel::checkForUpdates,
+              onOpenApplicationForm = viewModel::openBetaApplicationForm,
+              onDismissApplicationForm = viewModel::dismissBetaApplicationForm,
+              onSubmitApplication = viewModel::submitBetaApplication,
               onStartDownload = viewModel::startOrResumeDownload,
               onPauseDownload = viewModel::pauseDownload,
               onCancelDownload = viewModel::cancelDownload,

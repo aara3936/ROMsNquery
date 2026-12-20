@@ -13,11 +13,18 @@ enum class PackageType(val wireValue: String, val badgeLabel: String) {
 enum class ReleaseChannel(val wireValue: String, val label: String) {
   CANARY("canary", "Canary"),
   BETA("beta", "Beta"),
-  STAGED("staged", "Staged"),
+  STAGED("staged", "Early Access"),
   STABLE("stable", "Stable"),
+  CB("cb", "CB"),
   HOTFIX("hotfix", "Hotfix");
 
   companion object {
+    /** Channels exposed strictly in Developer & Admin controls. */
+    val ADMIN_CHANNELS: List<ReleaseChannel> = listOf(STABLE, STAGED, BETA, CB)
+
+    /** Quick Stage filter channels for Admin views (Stage = Stable / Beta). */
+    val STAGE_FILTER_CHANNELS: List<ReleaseChannel> = listOf(STABLE, BETA)
+
     fun fromWire(value: String?): ReleaseChannel {
       val v = value?.trim()?.lowercase()
       if (v == "alpha") return CANARY
@@ -254,6 +261,11 @@ data class GitHubConfig(
   fun registryPath(): String {
     val cleanRoot = dataRoot.trim().trim('/')
     return if (cleanRoot.isEmpty()) "registry.json" else "$cleanRoot/registry.json"
+  }
+
+  fun applicationsPath(): String {
+    val cleanRoot = dataRoot.trim().trim('/')
+    return if (cleanRoot.isEmpty()) "applications.json" else "$cleanRoot/applications.json"
   }
 
   fun rawUrl(device: String, region: String): String {
@@ -532,5 +544,32 @@ data class UserDownloadFeed(
     const val USER_DOWNLOAD_SCHEMA_V1 = "otaforge.user_downloads.v1"
   }
 }
+
+enum class BetaApplicationStatus(val wireValue: String, val label: String) {
+  PENDING("pending", "Pending"),
+  APPROVED("approved", "Approved"),
+  DECLINED("declined", "Declined");
+
+  companion object {
+    fun fromWire(value: String?): BetaApplicationStatus =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: PENDING
+  }
+}
+
+data class BetaApplication(
+  val applicationId: String,
+  val applicantName: String,
+  val applicantEmail: String,
+  val device: String,
+  val region: String,
+  val track: ReleaseChannel = ReleaseChannel.BETA,
+  val currentBuild: String = "",
+  val note: String = "",
+  val status: BetaApplicationStatus = BetaApplicationStatus.PENDING,
+  val submittedAt: String = "",
+  val reviewedAt: String = "",
+  val reviewNote: String = "",
+)
+
 
 

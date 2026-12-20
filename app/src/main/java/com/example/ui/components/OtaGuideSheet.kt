@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
@@ -77,8 +78,8 @@ private data class GuideItem(
 )
 
 /**
- * Dedicated searchable Guide & Help center covering User Portal usage,
- * Developer Mode 5-tab workflow, and GitHub/OTA troubleshooting.
+ * Searchable Help Guide written in everyday words covering User Mode
+ * and the 7-tab Admin workspace.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -104,97 +105,114 @@ fun OtaGuideDialog(
         accent = MaterialTheme.colorScheme.secondary,
         title = "Public User Portal vs. Developer Mode",
         body =
-          "• User Portal (/user) is open and read-only for checking updates, downloading ROMs, and verifying SHA-256 checksums.\n" +
-            "• Developer Mode (/developer) is protected by your SHA-256 Developer Access PIN with configurable inactivity auto-lock.\n" +
-            "• If the Developer Mode card is hidden in Setup & Security, press and hold the OTA Forge brand header on the home screen to unlock it.",
+          "• User Mode (/user) is open and simple: pick your phone and region to check for safe, ready-to-download updates.\n" +
+            "• Developer/Admin Mode (/developer) is locked behind your private access passcode and locks again automatically after you step away.\n" +
+            "• If the Admin card is hidden on the home screen, press and hold the OTA Forge title to open it.",
       ),
       GuideItem(
         topic = GuideTopic.WORKFLOW,
-        badge = "Developer • Tab 1",
+        badge = "Admin • Tab 1",
         icon = Icons.Filled.Settings,
         accent = MaterialTheme.colorScheme.primary,
         title = "Setup & Security",
         body =
-          "• Verify GitHub Owner, Repository (aara3936/ROMsNquery), Branch (main), and Data Root (releases).\n" +
-            "• Save a Fine-Grained Personal Access Token (PAT) with Contents: Read & Write (encrypted via Android Keystore) and run Test Connection to view push rights & API rate limits.\n" +
-            "• Rotate your Developer PIN, adjust inactivity auto-lock, check app self-updates (latest-apk), or export/import sanitized config.",
+          "• Check your GitHub repository details (aara3936/ROMsNquery, branch main, folder releases).\n" +
+            "• Save an access token with Contents Read & Write permission, then tap Test Connection to confirm you can save updates online.\n" +
+            "• Update your passcode, adjust auto-lock timing, check for app updates, or share/import setup settings.",
       ),
       GuideItem(
         topic = GuideTopic.WORKFLOW,
-        badge = "Developer • Tab 2",
+        badge = "Admin • Tab 2",
         icon = Icons.Filled.Devices,
         accent = StatusEmerald,
         title = "Devices & Regions",
         body =
-          "• Pull or Push releases/registry.json and run Scan Repository (releases/) to discover unlisted device folders or orphan region files on GitHub.\n" +
-            "• Configure device profiles including codename, aliases, A/B Virtual vs A-only partition notes, dynamic partitions, and default Carrier SKU / Hardware Rev / NV ID / Bootloader policy.\n" +
-            "• Manage active regions and choose one or multiple target regions (with optional per-region URL/size/SHA overrides) before authoring.",
+          "• Pull or push your phone list (releases/registry.json) and scan the repository to spot any missing phone or region folders.\n" +
+            "• Add phone names, aliases, and supported regions before creating new updates.",
       ),
       GuideItem(
         topic = GuideTopic.WORKFLOW,
-        badge = "Developer • Tab 3",
+        badge = "Admin • Tab 3",
         icon = Icons.Filled.Build,
         accent = MaterialTheme.colorScheme.secondary,
         title = "Author Releases",
         body =
-          "• Choose Incremental OTA or Full ROM, set From/To build versions, Min Required Incremental, Force Full ROM fallback, and optional publish_at / expires_at ISO-8601 windows.\n" +
-            "• Paste the direct HTTPS artifact link (plus optional mirrors) and run Auto-Hash URL / Hash Local ZIP—or upload binaries directly to GitHub Releases.\n" +
-            "• Add categorized changelogs, check the Upgrade Path & Delta Chain Check, and save safely into local Staged Drafts without publishing live.",
+          "• Pick an Incremental or Full update, enter version numbers, and optionally schedule when it opens or ends.\n" +
+            "• Paste a verified HTTPS download link and run Auto-Hash to calculate the exact file size and SHA-256 fingerprint.\n" +
+            "• Write short, clear release notes and save drafts safely before publishing.",
       ),
       GuideItem(
         topic = GuideTopic.WORKFLOW,
-        badge = "Developer • Tab 4",
+        badge = "Admin • Tab 4",
         icon = Icons.Filled.RocketLaunch,
         accent = StatusAmber,
         title = "Rollout & Publish",
         body =
-          "• Review Fleet Rollout KPIs and Opt-In Telemetry, pick Release Channel and Wave Window presets (0–5%, 5–25%, 25–50%, 50–100%, 0–100%), and run the Eligibility Simulator.\n" +
-            "• Inspect the Diff Preview & Raw JSON Editor, validate schema rules, and commit single or multiple staged manifests directly on branch main.\n" +
-            "• Promote rollout waves, pause/resume, revert from GitHub Commit History, or trigger Emergency Kill-Switch—including halting a build across all active regions in one tap.",
+          "• Pick one Update Stage (Stable, Staged, Beta, or CB), set rollout groups (like 0–5% or 0–100%), and pause, expand, or stop anytime.\n" +
+            "• Review changes, run safety checks, and save directly to branch main without needing GitHub Actions.",
       ),
       GuideItem(
         topic = GuideTopic.WORKFLOW,
-        badge = "Developer • Tab 5",
+        badge = "Admin • Tab 5",
+        icon = Icons.Filled.Search,
+        accent = MaterialTheme.colorScheme.primary,
+        title = "Update Queries",
+        body =
+          "• Search every loaded update and filter by one clean Status row and one clean Stage row (Stable, Staged, Beta, CB).\n" +
+            "• Sort by newest build, phone A–Z, file size, problems first, or rollout %.\n" +
+            "• Edit, copy, pause, expand to the next group, or stop any update directly — plus test a phone or export CSV, JSON, and summaries.",
+      ),
+      GuideItem(
+        topic = GuideTopic.WORKFLOW,
+        badge = "Admin • Tab 6",
+        icon = Icons.Filled.HealthAndSafety,
+        accent = StatusEmerald,
+        title = "Admin & Health",
+        body =
+          "• Review Beta & CB tester applications and tap Approve or Decline to control who gets test builds.\n" +
+            "• Check your live Readiness Score, all-phones overview, duplicate/conflict warnings, upcoming dates, and session activity.\n" +
+            "• Run safe bulk controls (pause, resume safe, next group, open to 100%) — files missing HTTPS links, size, or valid fingerprints always stay blocked.\n" +
+            "• Automatic local backups are saved before every bulk change so you can restore anytime.",
+      ),
+      GuideItem(
+        topic = GuideTopic.WORKFLOW,
+        badge = "Admin • Tab 7",
         icon = Icons.Filled.AutoAwesome,
         accent = MaterialTheme.colorScheme.primary,
-        title = "AI Assistant & Gemini API Key",
+        title = "AI Assistant",
         body =
-          "• Get a Gemini API key from Google AI Studio (aistudio.google.com -> Get API key), paste it in AI Assistant or Setup & Security, and tap Save & Test.\n" +
-            "• Use natural language to audit missing fields, compare updated vs. pending regions, edit devices/regions/drafts, check download counts, and save persistent team schedules & reminders.\n" +
-            "• Destructive edits, live GitHub commits, and emergency halts always pause for your explicit Confirm & Execute approval.",
+          "• Ask plain questions to spot missing fields, compare updated vs. pending regions, draft releases, or review download health.\n" +
+            "• Live GitHub saves, destructive edits, and emergency pauses always wait for your tap to confirm first.",
       ),
       GuideItem(
         topic = GuideTopic.DEVELOPER,
-        badge = "Developer • Controls",
+        badge = "Admin • Safety",
         icon = Icons.Filled.Code,
         accent = StatusCoral,
-        title = "Live Rollout Safeguards & Kill-Switch",
+        title = "Automatic Safety Checks & History",
         body =
-          "• Expand Wave / Promote increments staged waves cleanly without re-authoring artifact links.\n" +
-            "• Multi-Region Emergency Halt scans active regions on GitHub for a matching build/release ID and marks every active entry HALTED in a single atomic commit.\n" +
-            "• Commit History fetches recent commits for any path so you can inspect historical JSON or stage a one-tap snapshot revert.",
+          "• Every download link must use HTTPS, have a real size above 0 bytes, and carry a valid non-empty SHA-256 fingerprint — otherwise users see it safely paused.\n" +
+            "• If GitHub or your connection hiccups, the app keeps showing your last verified snapshot instead of blanking out.",
       ),
       GuideItem(
         topic = GuideTopic.USER,
-        badge = "User Portal • Check",
+        badge = "User Mode • Simple",
         icon = Icons.Filled.SystemUpdate,
         accent = MaterialTheme.colorScheme.primary,
-        title = "Checking for Updates & Reading States",
+        title = "Checking for Updates",
         body =
-          "• Select your Device, Region, and optional Channel—/user automatically checks and loads available ROM packages.\n" +
-            "• States: Update Available (ready to download), Mandatory (critical security), Scheduled (live countdown), Staged Rollout (rolling out in waves), Halted, or Up to Date.\n" +
-            "• Manage cached downloads or turn on Wi-Fi background alerts anytime.",
+          "• Pick your phone and region, then choose Stable or Early Access anytime.\n" +
+            "• Beta and CB stay closed until the developer opens a verified update in those tracks. Once open, submit the quick Application Form so the developer can approve your access.",
       ),
       GuideItem(
         topic = GuideTopic.USER,
-        badge = "User Portal • Download",
+        badge = "User Mode • Download",
         icon = Icons.Filled.CloudUpload,
         accent = StatusEmerald,
-        title = "Downloading, Verifying SHA-256 & Cleanup",
+        title = "Downloading & Checking Files",
         body =
-          "• Incremental OTA and Full ROM cards download, pause, resume, verify SHA-256, and export to Downloads independently.\n" +
-            "• Tap Verify SHA-256 after download—or Verify Local File for any ZIP already on your device—to confirm the 64-char hash.\n" +
-            "• Manage or remove cached ZIPs anytime from the Local Package Storage panel.",
+          "• Download, pause, resume, check the file fingerprint (SHA-256), and save to your Downloads folder anytime.\n" +
+            "• You can also check a ZIP already on your phone or clear old cached downloads to free up space.",
       ),
       GuideItem(
         topic = GuideTopic.TROUBLESHOOT,

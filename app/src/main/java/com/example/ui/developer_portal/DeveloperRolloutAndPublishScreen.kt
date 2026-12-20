@@ -378,17 +378,18 @@ fun DeveloperRolloutAndPublishScreen(
             }
           },
         ) {
-          Text("Release Channel", style = MaterialTheme.typography.labelLarge)
+          Text("Update Stage", style = MaterialTheme.typography.labelLarge)
           Spacer(modifier = Modifier.height(6.dp))
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            ReleaseChannel.entries.forEach { ch ->
+            ReleaseChannel.ADMIN_CHANNELS.forEach { ch ->
               ForgeFilterChip(
                 selected = b.channel == ch,
                 onClick = { onUpdateBuilder { it.copy(channel = ch) } },
                 label = { Text(ch.label) },
+                modifier = Modifier.testTag("admin_channel_${ch.wireValue}"),
               )
             }
           }
@@ -911,13 +912,14 @@ fun DeveloperRolloutAndPublishScreen(
                 ForgeFilterChip(
                   selected = admin.filters.channelFilter == null,
                   onClick = { onUpdateFilters { it.copy(channelFilter = null) } },
-                  label = { Text("All Cycles") },
+                  label = { Text("All Stages") },
                 )
-                ReleaseChannel.entries.forEach { ch ->
+                ReleaseChannel.ADMIN_CHANNELS.forEach { ch ->
                   ForgeFilterChip(
                     selected = admin.filters.channelFilter == ch,
                     onClick = { onUpdateFilters { it.copy(channelFilter = ch) } },
                     label = { Text(ch.label) },
+                    modifier = Modifier.testTag("rollout_filter_channel_${ch.wireValue}"),
                   )
                 }
               }
@@ -1033,7 +1035,7 @@ fun DeveloperRolloutAndPublishScreen(
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Promote -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}", maxLines = 1)
+              Text("Expand -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}", maxLines = 1)
             }
             val switchColor = if (isHalted) StatusEmerald else StatusCoral
             ForgeButton(
@@ -1049,7 +1051,7 @@ fun DeveloperRolloutAndPublishScreen(
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(6.dp))
-              Text(if (isHalted) "Resume" else "Kill-Switch", maxLines = 1)
+              Text(if (isHalted) "Resume" else "Stop", maxLines = 1)
             }
             ForgeOutlinedButton(
               onClick = { onSetReleaseStatus(path, rel.releaseId, ReleaseStatus.PAUSED) },
@@ -1077,7 +1079,7 @@ fun DeveloperRolloutAndPublishScreen(
     item {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         CollapsibleSection(
-          title = "5. Update Eligibility Simulator",
+          title = "5. Test Phone Check",
           subtitle = "Test how a phone matches your staged updates by OS, carrier, battery & rollout group",
           badgeText = "${allStagedReleases.size} Staged",
           initiallyExpanded = false,

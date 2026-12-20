@@ -20,6 +20,7 @@ import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
 import com.example.data.json.OtaJsonCodec
 import com.example.data.json.OtaJsonSchemaValidator
+import com.example.data.model.BetaApplication
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
@@ -79,6 +80,9 @@ class SecureConfigStore(private val context: Context) {
     val AI_SELECTED_MODEL = stringPreferencesKey("ai_selected_model")
     val AI_MEMORIES_JSON = stringPreferencesKey("ai_memories_json")
     val AI_CHAT_HISTORY_JSON = stringPreferencesKey("ai_chat_history_json")
+    val BETA_APPLICATIONS_JSON = stringPreferencesKey("beta_applications_json")
+    val LAST_APPLICANT_NAME = stringPreferencesKey("last_applicant_name")
+    val LAST_APPLICANT_EMAIL = stringPreferencesKey("last_applicant_email")
   }
 
   data class ExtendedUpdaterContext(
@@ -413,6 +417,33 @@ class SecureConfigStore(private val context: Context) {
   suspend fun loadAiChatHistory(): List<AiChatMessage> {
     val raw = context.otaDataStore.data.first()[Keys.AI_CHAT_HISTORY_JSON] ?: return emptyList()
     return runCatching { decodeAiChatHistory(raw) }.getOrElse { emptyList() }
+  }
+
+  suspend fun saveBetaApplications(applications: List<BetaApplication>) {
+    context.otaDataStore.edit { prefs ->
+      if (applications.isEmpty()) {
+        prefs.remove(Keys.BETA_APPLICATIONS_JSON)
+      } else {
+        prefs[Keys.BETA_APPLICATIONS_JSON] = OtaJsonCodec.serializeBetaApplications(applications)
+      }
+    }
+  }
+
+  suspend fun loadBetaApplications(): List<BetaApplication> {
+    val raw = context.otaDataStore.data.first()[Keys.BETA_APPLICATIONS_JSON] ?: return emptyList()
+    return OtaJsonCodec.parseBetaApplications(raw).getOrElse { emptyList() }
+  }
+
+  suspend fun saveApplicantIdentity(name: String, email: String) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.LAST_APPLICANT_NAME] = name.trim()
+      prefs[Keys.LAST_APPLICANT_EMAIL] = email.trim().lowercase()
+    }
+  }
+
+  suspend fun loadApplicantIdentity(): Pair<String, String> {
+    val prefs = context.otaDataStore.data.first()
+    return (prefs[Keys.LAST_APPLICANT_NAME] ?: "") to (prefs[Keys.LAST_APPLICANT_EMAIL] ?: "")
   }
 
   private fun getOrCreateAesKey(): SecretKey {

@@ -53,6 +53,7 @@ import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
+import com.example.domain.BetaProgramManager
 import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
@@ -89,6 +90,9 @@ fun UserPortalScreen(
   onToggleBackgroundAlerts: (Boolean) -> Unit,
   onTestNotification: () -> Unit,
   onCheckUpdates: () -> Unit,
+  onOpenApplicationForm: (ReleaseChannel) -> Unit = {},
+  onDismissApplicationForm: () -> Unit = {},
+  onSubmitApplication: (ReleaseChannel, String, String, String) -> Unit = { _, _, _, _ -> },
   onStartDownload: (OtaRelease) -> Unit,
   onPauseDownload: (PackageType) -> Unit,
   onCancelDownload: (PackageType) -> Unit,
@@ -172,21 +176,136 @@ fun UserPortalScreen(
     }
   }
 
+  val matchedDevice =
+    remember(uiState.admin.devices, updater.device) {
+      val clean = updater.device.trim()
+      uiState.admin.devices.firstOrNull { entry ->
+        entry.codename.equals(clean, ignoreCase = true) ||
+          entry.displayName.equals(clean, ignoreCase = true) ||
+          entry.aliases.any { it.equals(clean, ignoreCase = true) }
+      }
+    }
+  val effectiveDevice = matchedDevice?.codename?.trim()?.lowercase()?.ifBlank { updater.device.trim().lowercase() }
+    ?: updater.device.trim().lowercase()
+  val deviceAliases =
+    remember(matchedDevice, updater.device) {
+      buildList {
+        if (updater.device.isNotBlank()) add(updater.device.trim())
+        matchedDevice?.let { entry ->
+          if (entry.codename.isNotBlank()) add(entry.codename)
+          if (entry.displayName.isNotBlank()) add(entry.displayName)
+          entry.aliases.filter { it.isNotBlank() }.forEach { add(it.trim()) }
+        }
+      }
+    }
+
+  val trackAvailability =
+    remember(updater.fetchedReleases, effectiveDevice, updater.region, deviceAliases) {
+      BetaProgramManager.computeTrackAvailability(
+        releases = updater.fetchedReleases,
+        device = effectiveDevice,
+        region = updater.region,
+        aliases = deviceAliases,
+      )
+    }
+
+  val betaApplication =
+    remember(updater.applications, effectiveDevice, updater.region, updater.applicantEmail, deviceAliases) {
+      BetaProgramManager.findMatchingApplication(
+        applications = updater.applications,
+        track = ReleaseChannel.BETA,
+        device = effectiveDevice,
+        region = updater.region,
+        applicantEmail = updater.applicantEmail,
+        aliases = deviceAliases,
+      )
+    }
+  val cbApplication =
+    remember(updater.applications, effectiveDevice, updater.region, updater.applicantEmail, deviceAliases) {
+      BetaProgramManager.findMatchingApplication(
+        applications = updater.applications,
+        track = ReleaseChannel.CB,
+        device = effectiveDevice,
+        region = updater.region,
+        applicantEmail = updater.applicantEmail,
+        aliases = deviceAliases,
+      )
+    }
+
+  if (updater.showBetaApplicationDialog) {
+    BetaApplicationFormDialog(
+      track = updater.pendingApplicationTrack,
+      device = updater.device.ifBlank { effectiveDevice },
+      region = updater.region,
+      currentIncremental = updater.currentIncremental,
+      initialName = updater.applicantName,
+      initialEmail = updater.applicantEmail,
+      onDismiss = onDismissApplicationForm,
+      onSubmit = onSubmitApplication,
+    )
+  }
+
   val fullReleaseById =
     remember(updater.fetchedReleases) {
       updater.fetchedReleases.associateBy { it.releaseId }
+    }
+  val visibleReleases =
+    remember(
+      updater.fetchedReleases,
+      updater.channelFilter,
+      effectiveDevice,
+      updater.region,
+      updater.applicantEmail,
+      updater.applications,
+      deviceAliases,
+    ) {
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = updater.fetchedReleases,
+        selectedTrack = updater.channelFilter,
+        device = effectiveDevice,
+        region = updater.region,
+        applicantEmail = updater.applicantEmail,
+        applications = updater.applications,
+        aliases = deviceAliases,
+      )
+    }
+  val visibleDownloadPackages =
+    remember(
+      updater.userDownloadPackages,
+      updater.channelFilter,
+      effectiveDevice,
+      updater.region,
+      updater.applicantEmail,
+      updater.applications,
+      deviceAliases,
+    ) {
+      updater.userDownloadPackages.filter { pkg ->
+        if (BetaProgramManager.isApplicationRequired(pkg.channel)) {
+          updater.channelFilter == pkg.channel &&
+            BetaProgramManager.isUserApprovedForTrack(
+              applications = updater.applications,
+              track = pkg.channel,
+              device = effectiveDevice,
+              region = updater.region,
+              applicantEmail = updater.applicantEmail,
+              aliases = deviceAliases,
+            )
+        } else {
+          updater.channelFilter == null || updater.channelFilter == pkg.channel
+        }
+      }
     }
   val portalDownloadEligible = updater.resolution is UpdateResolution.UpdateAvailable
   val portalGatedReason =
     when (val res = updater.resolution) {
       is UpdateResolution.BuildHalted ->
-        "Downloads paused: ${res.reasonSummary}"
+        "This download is paused for your safety: ${res.reasonSummary}"
       is UpdateResolution.ScheduledComingSoon ->
-        "Downloads locked until scheduled rollout opens (${res.publishAtIso.ifBlank { "pending" }})."
+        "This update opens soon (${res.publishAtIso.ifBlank { "date pending" }})."
       is UpdateResolution.StagedNotInSlab ->
-        "Downloads gated: your device group is outside the current staged rollout window."
+        "This update is rolling out in groups. Check back soon."
       is UpdateResolution.UpToDate ->
-        "Your device is already up to date with the latest eligible build."
+        "Your phone is already up to date."
       is UpdateResolution.NoUpdateAvailable ->
         res.reason
       else -> null
@@ -230,6 +349,63 @@ fun UserPortalScreen(
       }
     }
 
+    // 2b. Update Track Selector (Stable, Early Access, and Developer-gated Beta / CB)
+    item(key = "user_update_tracks") {
+      Column(
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        UserUpdateTrackCard(
+          device = updater.device.ifBlank { effectiveDevice },
+          region = updater.region,
+          selectedChannel = updater.channelFilter,
+          trackAvailability = trackAvailability,
+          betaApplication = betaApplication,
+          cbApplication = cbApplication,
+          onSelectChannel = { nextTrack ->
+            onUpdateContext(
+              updater.device,
+              updater.region,
+              nextTrack,
+              updater.cacheBust,
+            )
+          },
+          onOpenApplicationForm = onOpenApplicationForm,
+        )
+
+        val bannerTrack =
+          when {
+            updater.channelFilter == ReleaseChannel.BETA && trackAvailability.betaOpen -> ReleaseChannel.BETA
+            updater.channelFilter == ReleaseChannel.CB && trackAvailability.cbOpen -> ReleaseChannel.CB
+            updater.channelFilter == ReleaseChannel.BETA || updater.channelFilter == ReleaseChannel.CB -> updater.channelFilter
+            trackAvailability.betaOpen -> ReleaseChannel.BETA
+            trackAvailability.cbOpen -> ReleaseChannel.CB
+            else -> null
+          }
+        if (bannerTrack != null && trackAvailability.isTrackOpen(bannerTrack)) {
+          val matchingBannerApp =
+            if (bannerTrack == ReleaseChannel.CB) cbApplication else betaApplication
+          BetaEnrollmentBannerCard(
+            track = bannerTrack,
+            device = updater.device.ifBlank { effectiveDevice },
+            region = updater.region,
+            application = matchingBannerApp,
+            onOpenApplicationForm = onOpenApplicationForm,
+            onRefreshStatus = onCheckUpdates,
+            onSwitchToStable = {
+              onUpdateContext(
+                updater.device,
+                updater.region,
+                ReleaseChannel.STABLE,
+                updater.cacheBust,
+              )
+            },
+            onCopied = onShowMessage,
+          )
+        }
+      }
+    }
+
     if (updater.errorMessage != null) {
       item(key = "user_error_banner") {
         ForgeGlassBanner(
@@ -267,16 +443,16 @@ fun UserPortalScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Text(
-          text = "Update Packages",
+          text = "Available Downloads",
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onBackground,
         )
 
-        if (updater.userDownloadPackages.isNotEmpty()) {
+        if (visibleDownloadPackages.isNotEmpty()) {
           SectionCard(
-            title = "Direct User Downloads",
+            title = "Safe Downloads",
             subtitle =
-              "Official package feeds for ${updater.device.ifBlank { "device" }} (${updater.region.uppercase()})",
+              "Verified update files for ${updater.device.ifBlank { "your phone" }} (${updater.region.uppercase()})",
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               if (!portalDownloadEligible && !portalGatedReason.isNullOrBlank()) {
@@ -288,7 +464,7 @@ fun UserPortalScreen(
                     else StatusAmber,
                 )
               }
-              updater.userDownloadPackages.forEach { pkg ->
+              visibleDownloadPackages.forEach { pkg ->
                 val backedRelease = fullReleaseById[pkg.releaseId] ?: pkg.toOtaRelease()
                 val packageValid = OtaJsonCodec.isUserDownloadAvailable(backedRelease)
                 val canDownload = portalDownloadEligible && packageValid
@@ -474,10 +650,10 @@ fun UserPortalScreen(
           )
         }
 
-        if (updater.fetchedReleases.isNotEmpty()) {
-          val hasIncompleteOnly = updater.fetchedReleases.none { OtaJsonCodec.isUserDownloadAvailable(it) }
+        if (visibleReleases.isNotEmpty()) {
+          val hasIncompleteOnly = visibleReleases.none { OtaJsonCodec.isUserDownloadAvailable(it) }
           SectionCard(
-            title = "Available Releases (${updater.fetchedReleases.size})",
+            title = "Available Releases (${visibleReleases.size})",
             subtitle =
               if (hasIncompleteOnly) {
                 "Metadata-only entries found at ${config.manifestPath(updater.device.ifBlank { "device" }, updater.region)} (missing download URL, file size, or SHA-256)"
@@ -486,7 +662,7 @@ fun UserPortalScreen(
               },
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              updater.fetchedReleases.forEach { rel ->
+              visibleReleases.forEach { rel ->
                 val packageComplete = OtaJsonCodec.isUserDownloadAvailable(rel)
                 val releaseActive = packageComplete && portalDownloadEligible
                 LiquidGlassSurface(
@@ -622,8 +798,8 @@ private fun UserFeedAndDeviceSettingsCard(
   val updater = uiState.updater
 
   SectionCard(
-    title = "Device, Region & Update Channel",
-    subtitle = "Select your device model, region, and update channel",
+    title = "Your Phone & Region",
+    subtitle = "Pick your phone model and region to check for safe updates",
     trailing = { Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
   ) {
     Row(
@@ -633,7 +809,7 @@ private fun UserFeedAndDeviceSettingsCard(
     ) {
       Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
         Text(
-          text = "Device Profile",
+          text = "Phone Model",
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurface,
         )
@@ -738,45 +914,6 @@ private fun UserFeedAndDeviceSettingsCard(
     }
 
     Spacer(modifier = Modifier.height(12.dp))
-    Text(
-      text = "Preferred Channel",
-      style = MaterialTheme.typography.labelLarge,
-      color = MaterialTheme.colorScheme.onSurface,
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      ForgeFilterChip(
-        selected = updater.channelFilter == null,
-        onClick = {
-          onUpdateContext(
-            updater.device,
-            updater.region,
-            null,
-            updater.cacheBust,
-          )
-        },
-        label = { Text("Any") },
-      )
-      ReleaseChannel.entries.forEach { ch ->
-        ForgeFilterChip(
-          selected = updater.channelFilter == ch,
-          onClick = {
-            onUpdateContext(
-              updater.device,
-              updater.region,
-              ch,
-              updater.cacheBust,
-            )
-          },
-          label = { Text(ch.label) },
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -784,12 +921,12 @@ private fun UserFeedAndDeviceSettingsCard(
     ) {
       Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
         Text(
-          text = "Background OTA Update Alerts",
+          text = "Background Update Alerts",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "Check for system updates on Wi-Fi every 6h & notify",
+          text = "Check quietly on Wi-Fi every 6 hours and let you know",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

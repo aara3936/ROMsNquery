@@ -9,6 +9,8 @@ import android.content.Context
 import com.example.data.OtaServiceLocator
 import com.example.data.model.DeviceQueryContext
 import com.example.data.security.SecureConfigStore
+import com.example.domain.BetaProgramManager
+import com.example.domain.OtaIntegrityGuard
 import com.example.domain.OtaResolver
 import com.example.domain.UpdateResolution
 import com.example.util.DeviceTelemetryProvider
@@ -94,13 +96,37 @@ class OtaCheckJobService : JobService() {
                 ?.map { it.toOtaRelease() }
               ?: return@launch
 
-          val resolution =
-            OtaResolver.resolve(
+          val savedApplications = store.loadBetaApplications()
+          val (_, savedEmail) = store.loadApplicantIdentity()
+          val filteredReleases =
+            BetaProgramManager.filterPublicOrApprovedReleases(
               releases = releases,
+              selectedTrack = ext.channelFilter,
+              device = canonicalDevice,
+              region = targetRegion,
+              applicantEmail = savedEmail,
+              applications = savedApplications,
+              aliases = deviceAliases.toList(),
+            )
+          val effectiveChannel =
+            ext.channelFilter?.takeIf {
+              BetaProgramManager.isUserApprovedForTrack(
+                applications = savedApplications,
+                track = it,
+                device = canonicalDevice,
+                region = targetRegion,
+                applicantEmail = savedEmail,
+                aliases = deviceAliases.toList(),
+              )
+            }
+
+          val rawResolution =
+            OtaResolver.resolve(
+              releases = filteredReleases,
               device = canonicalDevice,
               region = targetRegion,
               currentIncremental = targetIncremental,
-              channelFilter = ext.channelFilter,
+              channelFilter = effectiveChannel,
               clientBucket = bucket,
               deviceContext =
                 DeviceQueryContext(
@@ -114,6 +140,7 @@ class OtaCheckJobService : JobService() {
                 ),
               deviceAliases = deviceAliases,
             )
+          val resolution = OtaIntegrityGuard.guardUserDownloadResolution(rawResolution)
           if (resolution is UpdateResolution.UpdateAvailable) {
             val releaseId = resolution.primaryRelease.releaseId
             val lastNotified = store.loadLastNotifiedReleaseId()

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +27,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -38,14 +42,18 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.RocketLaunch
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -155,6 +163,8 @@ fun DeveloperPortalShell(
           DevNavItem(DeveloperSection.DEVICES, Icons.Filled.Devices, Icons.Outlined.Devices),
           DevNavItem(DeveloperSection.AUTHORING, Icons.Filled.Build, Icons.Outlined.Build),
           DevNavItem(DeveloperSection.ROLLOUT, Icons.Filled.RocketLaunch, Icons.Outlined.RocketLaunch),
+          DevNavItem(DeveloperSection.QUERIES, Icons.Filled.Search, Icons.Outlined.Search),
+          DevNavItem(DeveloperSection.HEALTH, Icons.Filled.HealthAndSafety, Icons.Outlined.HealthAndSafety),
           DevNavItem(DeveloperSection.ASSISTANT, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
         )
 
@@ -290,8 +300,12 @@ fun DeveloperPortalShell(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
               ) {
                 Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .horizontalScroll(rememberScrollState())
+                      .padding(horizontal = 8.dp, vertical = 6.dp),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   navItems.forEach { item ->
@@ -313,8 +327,8 @@ fun DeveloperPortalShell(
                         else null,
                       modifier =
                         Modifier
-                          .weight(1f)
-                          .height(54.dp)
+                          .widthIn(min = 74.dp)
+                          .height(56.dp)
                           .glowyInteractive(
                             interactionSource = interaction,
                             shape = ForgeShapeTokens.Small,
@@ -330,7 +344,7 @@ fun DeveloperPortalShell(
                           .testTag("bottom_nav_${item.section.name.lowercase()}"),
                     ) {
                       Column(
-                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                       ) {
@@ -377,7 +391,7 @@ fun DeveloperPortalShell(
                 modifier = Modifier.fillMaxHeight().padding(start = 12.dp, bottom = 12.dp).width(sidebarWidth),
               ) {
                 Column(
-                  modifier = Modifier.fillMaxSize().padding(10.dp),
+                  modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
                   verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                   AnimatedVisibility(
@@ -659,6 +673,39 @@ fun DeveloperPortalShell(
                       onSaveTelemetrySettings = viewModel::saveTelemetrySettings,
                       livePreviewResolution = livePreview,
                       currentUtcIso = viewModel::currentUtcIso,
+                      onNavigateSection = viewModel::setDeveloperSection,
+                    )
+                  }
+                  DeveloperSection.QUERIES -> {
+                    DeveloperUpdateQueriesScreen(
+                      uiState = uiState,
+                      onUpdateQueryFilter = viewModel::updateQueryFilter,
+                      onEditRelease = viewModel::loadReleaseIntoBuilder,
+                      onCloneRelease = viewModel::cloneReleaseIntoBuilder,
+                      onSetReleaseStatus = viewModel::setReleaseStatus,
+                      onPromoteSlab = viewModel::promoteReleaseSlab,
+                      onToggleStop = viewModel::toggleGlobalKillSwitch,
+                      onLogActivity = viewModel::logAdminActivity,
+                      onNavigateSection = viewModel::setDeveloperSection,
+                      onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                    )
+                  }
+                  DeveloperSection.HEALTH -> {
+                    DeveloperAdminHealthScreen(
+                      uiState = uiState,
+                      isStaleFallbackActive = viewModel.isStaleFallbackActiveForCurrentFeed(),
+                      onRunBulkAction = { action -> viewModel.runBulkAdminAction(action) },
+                      onCaptureSnapshot = viewModel::captureLocalSnapshot,
+                      onRestoreSnapshot = viewModel::restoreLocalSnapshot,
+                      onClearActivityLog = viewModel::clearActivityLog,
+                      onEditRelease = viewModel::loadReleaseIntoBuilder,
+                      onInspectDevice = { devCode ->
+                        viewModel.updateQueryFilter { it.copy(deviceFilter = devCode) }
+                        viewModel.setDeveloperSection(DeveloperSection.QUERIES)
+                      },
+                      onReviewApplication = viewModel::reviewBetaApplication,
+                      onImportApplicationRequest = viewModel::importBetaApplicationRequest,
+                      onSyncApplications = viewModel::syncApplicationsWithGitHub,
                       onNavigateSection = viewModel::setDeveloperSection,
                     )
                   }

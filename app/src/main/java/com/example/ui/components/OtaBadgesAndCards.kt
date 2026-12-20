@@ -246,6 +246,7 @@ fun ChannelBadge(channel: ReleaseChannel, modifier: Modifier = Modifier) {
       ReleaseChannel.STABLE -> StatusEmerald
       ReleaseChannel.BETA -> MaterialTheme.colorScheme.primary
       ReleaseChannel.STAGED -> StatusAmber
+      ReleaseChannel.CB -> StatusViolet
       ReleaseChannel.CANARY -> StatusViolet
       ReleaseChannel.HOTFIX -> StatusCoral
     }

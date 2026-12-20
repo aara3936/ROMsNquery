@@ -4,6 +4,7 @@ import com.example.data.ai.AiAssistantUiState
 import com.example.data.download.DownloadManagerState
 import com.example.data.json.SchemaValidationResult
 import com.example.data.model.AppSelfUpdateInfo
+import com.example.data.model.BetaApplication
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
@@ -28,6 +29,9 @@ import com.example.data.model.UserDownloadPackage
 import com.example.data.network.GitHubCommitEntry
 import com.example.data.network.RepoConnectionStatus
 import com.example.data.security.DeveloperAccessConfig
+import com.example.domain.LocalReleaseSnapshot
+import com.example.domain.SessionActivityEntry
+import com.example.domain.UpdateQueryFilter
 import com.example.domain.UpdateResolution
 
 enum class PortalRoute(val routeSlug: String, val label: String) {
@@ -41,6 +45,8 @@ enum class DeveloperSection(val label: String, val navLabel: String) {
   DEVICES("Devices & Regions", "Devices"),
   AUTHORING("Author Releases", "Author"),
   ROLLOUT("Rollout & Publish", "Rollout"),
+  QUERIES("Update Queries", "Queries"),
+  HEALTH("Admin & Health", "Health"),
   ASSISTANT("AI Assistant", "AI"),
 }
 
@@ -72,6 +78,12 @@ data class UpdaterUiState(
   val rawManifestPreview: String = "",
   val localPackages: List<LocalPackageFileInfo> = emptyList(),
   val pendingMismatchExportType: PackageType? = null,
+  // Beta & CB Application Gate
+  val applications: List<BetaApplication> = emptyList(),
+  val applicantName: String = "",
+  val applicantEmail: String = "",
+  val showBetaApplicationDialog: Boolean = false,
+  val pendingApplicationTrack: ReleaseChannel = ReleaseChannel.BETA,
 ) {
   fun toDeviceQueryContext(): DeviceQueryContext =
     DeviceQueryContext(
@@ -369,9 +381,15 @@ data class AdminUiState(
   val inspectedCommitSha: String? = null,
   val inspectedCommitPath: String? = null,
   val inspectedCommitJson: String? = null,
-  // Simulator & Filters
+  // Simulator, Queries, Health & Filters
   val inspector: InspectorSimulatorState = InspectorSimulatorState(),
   val filters: ReleaseFilterState = ReleaseFilterState(),
+  val queryFilter: UpdateQueryFilter = UpdateQueryFilter(),
+  val activityLog: List<SessionActivityEntry> = emptyList(),
+  val localSnapshots: List<LocalReleaseSnapshot> = emptyList(),
+  val lastBulkActionSummary: String? = null,
+  val applications: List<BetaApplication> = emptyList(),
+  val isSyncingApplications: Boolean = false,
   // Developer AI Assistant
   val aiAssistant: AiAssistantUiState = AiAssistantUiState(),
 )
