@@ -89,12 +89,46 @@ class GitHubOtaClient(
   private val rawBaseUrl: String = DEFAULT_RAW_BASE_URL,
 ) {
 
-  private data class CachedHttpPayload(
+  data class CachedSnapshotInfo(
+    val cacheKey: String,
     val etag: String?,
+    val lastModified: String?,
     val body: String,
+    val savedAtMillis: Long,
+  )
+
+  private data class CachedHttpPayload(
+    val cacheKey: String,
+    val etag: String?,
+    val lastModified: String?,
+    val body: String,
+    val savedAtMillis: Long,
   )
 
   private val rawEtagCache = ConcurrentHashMap<String, CachedHttpPayload>()
+  private val staleFallbackKeys = ConcurrentHashMap.newKeySet<String>()
+
+  fun getCachedSnapshot(cacheKey: String): CachedSnapshotInfo? =
+    rawEtagCache[cacheKey]?.let {
+      CachedSnapshotInfo(
+        cacheKey = it.cacheKey,
+        etag = it.etag,
+        lastModified = it.lastModified,
+        body = it.body,
+        savedAtMillis = it.savedAtMillis,
+      )
+    }
+
+  fun getCachedSnapshotForPath(config: GitHubConfig, path: String): CachedSnapshotInfo? =
+    getCachedSnapshot(buildRawFileUrl(config, path))
+
+  fun isStaleFallbackActive(cacheKey: String): Boolean =
+    staleFallbackKeys.contains(cacheKey)
+
+  fun clearReadCache() {
+    rawEtagCache.clear()
+    staleFallbackKeys.clear()
+  }
 
   suspend fun fetchRawManifest(
     config: GitHubConfig,
@@ -123,6 +157,13 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = notFoundMsg,
             errorPrefix = "Checking update feed ($manifestPath)",
+            bodyValidator = { raw ->
+              OtaJsonCodec.parseReleases(raw).getOrElse { parseErr ->
+                throw IOException(
+                  "Invalid OTA manifest JSON at '$manifestPath': ${parseErr.message ?: "Syntax error"}"
+                )
+              }
+            },
           )
         val parsed =
           OtaJsonCodec.parseReleases(body).getOrElse { parseErr ->
@@ -161,6 +202,13 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = notFoundMsg,
             errorPrefix = "Fetching user download feed ($feedPath)",
+            bodyValidator = { raw ->
+              OtaJsonCodec.parseUserDownloadFeed(raw).getOrElse { parseErr ->
+                throw IOException(
+                  "Invalid user download JSON at '$feedPath': ${parseErr.message ?: "Syntax error"}"
+                )
+              }
+            },
           )
         OtaJsonCodec.parseUserDownloadFeed(body).getOrElse { parseErr ->
           throw IOException(
@@ -189,6 +237,13 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = notFoundMsg,
             errorPrefix = "Fetching registry ($regPath)",
+            bodyValidator = { raw ->
+              OtaJsonCodec.parseRegistry(raw).getOrElse { parseErr ->
+                throw IOException(
+                  "Invalid registry JSON at '$regPath': ${parseErr.message ?: "Syntax error"}"
+                )
+              }
+            },
           )
         OtaJsonCodec.parseRegistry(body).getOrElse { parseErr ->
           throw IOException(
@@ -205,26 +260,31 @@ class GitHubOtaClient(
     readOnlyToken: String,
     notFoundMessage: String,
     errorPrefix: String,
+    bodyValidator: ((String) -> Unit)? = null,
   ): String {
+    val cacheKey = buildRawFileUrl(config, path)
     if (readOnlyToken.isNotBlank()) {
       return fetchContentsJsonWithToken(
         config = config,
         path = path,
         token = readOnlyToken,
         notFoundMessage = notFoundMessage,
+        cacheKey = cacheKey,
+        cacheBust = cacheBust,
+        bodyValidator = bodyValidator,
       )
     }
-    val baseUrl = buildRawFileUrl(config, path)
     val url =
-      if (cacheBust) "$baseUrl?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
-      else baseUrl
+      if (cacheBust) "$cacheKey?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
+      else cacheKey
     return try {
       fetchRawTextWithEtagCache(
-        cacheKey = baseUrl,
+        cacheKey = cacheKey,
         url = url,
         cacheBust = cacheBust,
         notFoundMessage = notFoundMessage,
         errorPrefix = errorPrefix,
+        bodyValidator = bodyValidator,
       )
     } catch (e: HttpStatusException) {
       if (e.code == 404) {
@@ -234,6 +294,9 @@ class GitHubOtaClient(
           path = path,
           token = "",
           notFoundMessage = notFoundMessage,
+          cacheKey = cacheKey,
+          cacheBust = cacheBust,
+          bodyValidator = bodyValidator,
         )
       } else {
         throw e
@@ -717,25 +780,61 @@ class GitHubOtaClient(
     path: String,
     token: String,
     notFoundMessage: String,
+    cacheKey: String = buildRawFileUrl(config, path),
+    cacheBust: Boolean = true,
+    bodyValidator: ((String) -> Unit)? = null,
   ): String {
+    val cached = rawEtagCache[cacheKey]
     val url = buildContentsUrl(config = config, path = path, ref = config.branch.trim())
-    val req = apiRequestBuilder(url = url, token = token, forceNetwork = true).build()
-    return executeWithRetry(req) { resp ->
-      val body = resp.body?.string().orEmpty()
-      if (!resp.isSuccessful) {
-        if (resp.code == 404) throw HttpStatusException(404, notFoundMessage)
-        val apiMsg =
-          runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
-            ?: resp.message
-        throw HttpStatusException(resp.code, apiMsg)
+    val reqBuilder = apiRequestBuilder(url = url, token = token, forceNetwork = cacheBust)
+    if (!cacheBust && cached != null) {
+      cached.etag?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-None-Match", it) }
+      cached.lastModified?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-Modified-Since", it) }
+    }
+    return try {
+      executeWithRetry(reqBuilder.build()) { resp ->
+        if (resp.code == 304 && cached != null) {
+          staleFallbackKeys.remove(cacheKey)
+          return@executeWithRetry cached.body
+        }
+        val body = resp.body?.string().orEmpty()
+        if (!resp.isSuccessful) {
+          if (resp.code == 404) throw HttpStatusException(404, notFoundMessage)
+          val apiMsg =
+            runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
+              ?: resp.message
+          throw HttpStatusException(resp.code, apiMsg)
+        }
+        val json = JSONObject(body)
+        val decoded =
+          decodeContentsPayload(
+            json = json,
+            path = path,
+            token = token,
+            fallbackEmpty = "",
+          )
+        if (decoded.isBlank()) {
+          throw IOException("Empty contents payload returned for '$path'.")
+        }
+        bodyValidator?.invoke(decoded)
+        rawEtagCache[cacheKey] =
+          CachedHttpPayload(
+            cacheKey = cacheKey,
+            etag = resp.header("ETag")?.trim()?.ifBlank { null } ?: cached?.etag,
+            lastModified = resp.header("Last-Modified")?.trim()?.ifBlank { null } ?: cached?.lastModified,
+            body = decoded,
+            savedAtMillis = System.currentTimeMillis(),
+          )
+        staleFallbackKeys.remove(cacheKey)
+        decoded
       }
-      val json = JSONObject(body)
-      decodeContentsPayload(
-        json = json,
-        path = path,
-        token = token,
-        fallbackEmpty = "",
-      )
+    } catch (e: IOException) {
+      if (cached != null && isTransientOrCorruptFallbackEligible(e)) {
+        staleFallbackKeys.add(cacheKey)
+        cached.body
+      } else {
+        throw e
+      }
     }
   }
 
@@ -745,6 +844,7 @@ class GitHubOtaClient(
     cacheBust: Boolean,
     notFoundMessage: String,
     errorPrefix: String,
+    bodyValidator: ((String) -> Unit)? = null,
   ): String {
     val cached = rawEtagCache[cacheKey]
     val requestBuilder =
@@ -757,28 +857,63 @@ class GitHubOtaClient(
         .cacheControl(CacheControl.FORCE_NETWORK)
         .header("Cache-Control", "no-cache, no-store, max-age=0")
         .header("Pragma", "no-cache")
-    } else if (cached?.etag != null) {
-      requestBuilder.header("If-None-Match", cached.etag)
+    } else if (cached != null) {
+      cached.etag?.takeIf { it.isNotBlank() }?.let {
+        requestBuilder.header("If-None-Match", it)
+      }
+      cached.lastModified?.takeIf { it.isNotBlank() }?.let {
+        requestBuilder.header("If-Modified-Since", it)
+      }
     }
 
-    return executeWithRetry(requestBuilder.build()) { response ->
-      if (response.code == 304 && cached != null) {
-        return@executeWithRetry cached.body
-      }
-      val body = response.body?.string().orEmpty()
-      if (!response.isSuccessful) {
-        if (response.code == 404) {
-          throw HttpStatusException(404, notFoundMessage)
+    return try {
+      executeWithRetry(requestBuilder.build()) { response ->
+        if (response.code == 304 && cached != null) {
+          staleFallbackKeys.remove(cacheKey)
+          return@executeWithRetry cached.body
         }
-        throw HttpStatusException(
-          response.code,
-          "$errorPrefix failed (HTTP ${response.code}): ${response.message}",
-        )
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+          if (response.code == 404) {
+            throw HttpStatusException(404, notFoundMessage)
+          }
+          throw HttpStatusException(
+            response.code,
+            "$errorPrefix failed (HTTP ${response.code}): ${response.message}",
+          )
+        }
+        if (body.isBlank()) {
+          throw IOException("$errorPrefix returned an empty response body.")
+        }
+        bodyValidator?.invoke(body)
+        val newEtag = response.header("ETag")?.trim()?.ifBlank { null }
+        val newLastModified = response.header("Last-Modified")?.trim()?.ifBlank { null }
+        rawEtagCache[cacheKey] =
+          CachedHttpPayload(
+            cacheKey = cacheKey,
+            etag = newEtag ?: cached?.etag,
+            lastModified = newLastModified ?: cached?.lastModified,
+            body = body,
+            savedAtMillis = System.currentTimeMillis(),
+          )
+        staleFallbackKeys.remove(cacheKey)
+        body
       }
-      val newEtag = response.header("ETag")
-      rawEtagCache[cacheKey] = CachedHttpPayload(etag = newEtag, body = body)
-      body
+    } catch (e: IOException) {
+      if (cached != null && isTransientOrCorruptFallbackEligible(e)) {
+        staleFallbackKeys.add(cacheKey)
+        cached.body
+      } else {
+        throw e
+      }
     }
+  }
+
+  private fun isTransientOrCorruptFallbackEligible(error: IOException): Boolean {
+    if (error is HttpStatusException) {
+      return error.code in TRANSIENT_HTTP_CODES || error.code == 408 || error.code in 500..599
+    }
+    return true
   }
 
   suspend fun scanReleaseTree(

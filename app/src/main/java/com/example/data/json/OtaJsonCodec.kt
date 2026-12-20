@@ -449,6 +449,7 @@ object OtaJsonCodec {
             release.status != ReleaseStatus.ACTIVE -> "Release status is ${release.status.label}"
             !Formatters.isValidHttpUrl(release.url) -> "Invalid or missing HTTPS download URL"
             release.sizeBytes <= 0L -> "Package size is 0 bytes or missing"
+            Formatters.isEmptyFileSha256(release.sha256) -> "Placeholder empty-file SHA-256 (e3b0c442...) rejected"
             else -> "SHA-256 checksum is missing or invalid"
           }
         userDownloadObj.put("unavailable_reason", reason)
@@ -505,7 +506,8 @@ object OtaJsonCodec {
       release.status == ReleaseStatus.ACTIVE &&
       Formatters.isValidHttpUrl(release.url) &&
       release.sizeBytes > 0L &&
-      Formatters.isValidSha256(release.sha256)
+      Formatters.isValidSha256(release.sha256) &&
+      !Formatters.isEmptyFileSha256(release.sha256)
 
   fun serializeUserDownloadFeed(
     device: String,

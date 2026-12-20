@@ -36,7 +36,9 @@ import com.example.data.network.GitHubCommitResult
 import com.example.data.security.DeveloperAccessConfig
 import com.example.data.security.SecureConfigStore
 import com.example.domain.DeviceRegionPathMatrix
+import com.example.domain.IntegrityCheckResult
 import com.example.domain.ManifestSyncMerger
+import com.example.domain.OtaIntegrityGuard
 import com.example.domain.OtaResolver
 import com.example.domain.UpdateResolution
 import com.example.util.DeviceTelemetryProvider
@@ -833,7 +835,13 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               .toSet()
 
           val resolvedPackages =
-            (dedicatedUserFeed?.packages?.filter { it.available && it.releaseId !in blockedIds }.orEmpty())
+            (dedicatedUserFeed?.packages
+              ?.filter {
+                it.available &&
+                  it.releaseId !in blockedIds &&
+                  OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid
+              }
+              .orEmpty())
               .ifEmpty {
                 OtaJsonCodec.parseUserDownloadFeed(
                   OtaJsonCodec.serializeUserDownloadFeed(
@@ -842,8 +850,16 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                     releases = releases,
                     updatedAtIso = currentUtcIso(),
                   )
-                ).getOrNull()?.packages.orEmpty()
+                ).getOrNull()?.packages
+                  ?.filter { OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid }
+                  .orEmpty()
               }
+
+          val manifestCacheKey = config.manifestPath(effectiveDevice, effectiveRegion)
+          val feedCacheKey = config.userDownloadsPath(effectiveDevice, effectiveRegion)
+          val servedStale =
+            gitHubClient.isStaleFallbackActive(buildRawKey(config, manifestCacheKey)) ||
+              gitHubClient.isStaleFallbackActive(buildRawKey(config, feedCacheKey))
 
           _uiState.update {
             it.copy(
@@ -853,7 +869,12 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   fetchedReleases = releases,
                   userDownloadPackages = resolvedPackages,
                   rawManifestPreview = rawJson,
-                  errorMessage = null,
+                  errorMessage =
+                    if (servedStale) {
+                      "Offline or CDN error — showing last verified snapshot."
+                    } else {
+                      null
+                    },
                 )
             )
           }
@@ -861,14 +882,18 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         },
         onFailure = { err ->
           if (dedicatedUserFeed != null) {
-            val fallbackReleases = dedicatedUserFeed.packages.map { it.toOtaRelease() }
+            val validFeedPackages =
+              dedicatedUserFeed.packages.filter {
+                OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid
+              }
+            val fallbackReleases = validFeedPackages.map { it.toOtaRelease() }
             _uiState.update {
               it.copy(
                 updater =
                   it.updater.copy(
                     isChecking = false,
                     fetchedReleases = fallbackReleases,
-                    userDownloadPackages = dedicatedUserFeed.packages,
+                    userDownloadPackages = validFeedPackages,
                     rawManifestPreview = "",
                     errorMessage = null,
                   )
@@ -899,23 +924,32 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                 msg.contains("No OTA manifest published yet", ignoreCase = true) ||
                 msg.contains("not found", ignoreCase = true)
             _uiState.update {
+              val hasPreviousSnapshot =
+                !isNotPublishedYet &&
+                  it.updater.fetchedReleases.isNotEmpty()
               it.copy(
                 updater =
                   it.updater.copy(
                     isChecking = false,
-                    fetchedReleases = emptyList(),
-                    userDownloadPackages = emptyList(),
+                    fetchedReleases = if (hasPreviousSnapshot) it.updater.fetchedReleases else emptyList(),
+                    userDownloadPackages = if (hasPreviousSnapshot) it.updater.userDownloadPackages else emptyList(),
                     resolution =
-                      if (isNotPublishedYet) {
-                        UpdateResolution.NoUpdateAvailable(
-                          reason =
-                            "No releases published yet for $effectiveDevice (${effectiveRegion.uppercase()}). Missing '$manifestPath' and '$userFeedPath'.",
-                          trace = emptyList(),
-                        )
-                      } else {
-                        null
+                      when {
+                        hasPreviousSnapshot -> it.updater.resolution
+                        isNotPublishedYet ->
+                          UpdateResolution.NoUpdateAvailable(
+                            reason =
+                              "No releases published yet for $effectiveDevice (${effectiveRegion.uppercase()}). Missing '$manifestPath' and '$userFeedPath'.",
+                            trace = emptyList(),
+                          )
+                        else -> null
                       },
-                    errorMessage = if (isNotPublishedYet) null else msg,
+                    errorMessage =
+                      when {
+                        isNotPublishedYet -> null
+                        hasPreviousSnapshot -> "$msg (Showing last verified snapshot.)"
+                        else -> msg
+                      },
                   )
               )
             }
@@ -970,7 +1004,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         }
         .sortedByDescending { it.toIncremental.toIntOrNull() ?: 0 }
 
-    val resolution =
+    val rawResolution =
       if (baseResolution is UpdateResolution.NoUpdateAvailable && eligibleActiveReleases.isNotEmpty()) {
         val fullCandidate = eligibleActiveReleases.firstOrNull { it.packageType == PackageType.FULL }
         val incCandidate = eligibleActiveReleases.firstOrNull { it.packageType == PackageType.INCREMENTAL }
@@ -989,6 +1023,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         baseResolution
       }
 
+    val resolution = OtaIntegrityGuard.guardUserDownloadResolution(rawResolution)
+
     _uiState.update { it.copy(updater = it.updater.copy(resolution = resolution)) }
 
     if (resolution is UpdateResolution.UpdateAvailable) {
@@ -997,34 +1033,37 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         resolution.alternateFullRelease?.let { downloadManager.attachCandidate(it) }
       } else {
         downloadManager.attachCandidate(resolution.primaryRelease)
-        eligibleActiveReleases.firstOrNull { it.packageType == PackageType.INCREMENTAL }?.let {
-          downloadManager.attachCandidate(it)
-        }
+        eligibleActiveReleases
+          .firstOrNull {
+            it.packageType == PackageType.INCREMENTAL &&
+              OtaIntegrityGuard.validateReleaseForUserDownload(it) is IntegrityCheckResult.Valid
+          }
+          ?.let { downloadManager.attachCandidate(it) }
       }
     }
   }
 
+  private fun buildRawKey(config: GitHubConfig, path: String): String =
+    gitHubClient.buildRawFileUrl(config, path)
+
   fun startOrResumeDownload(release: OtaRelease) {
-    if (release.halted ||
-        release.status == ReleaseStatus.HALTED ||
-        release.status == ReleaseStatus.PAUSED ||
-        release.status == ReleaseStatus.ROLLED_BACK) {
-      emitMessage(
-        release.haltReason.ifBlank {
-          "Download blocked: build ${release.toIncremental} is currently halted."
-        }
-      )
-      return
-    }
-    if (!OtaJsonCodec.isUserDownloadAvailable(release)) {
-      val missingDetail =
-        when {
-          !Formatters.isValidHttpUrl(release.url) -> "missing or invalid HTTPS download URL"
-          release.sizeBytes <= 0L -> "missing package file size (0 bytes)"
-          !Formatters.isValidSha256(release.sha256) -> "missing or invalid 64-character SHA-256 checksum"
-          else -> "release status is ${release.status.label}"
-        }
-      emitMessage("Download unavailable: $missingDetail.")
+    val guardCheck = OtaIntegrityGuard.validateReleaseForUserDownload(release)
+    if (guardCheck is IntegrityCheckResult.Blocked) {
+      _uiState.update {
+        it.copy(
+          updater =
+            it.updater.copy(
+              resolution =
+                UpdateResolution.BuildHalted(
+                  haltedReleases = listOf(release),
+                  statusLabel = guardCheck.statusLabel,
+                  reasonSummary = guardCheck.reason,
+                  trace = emptyList(),
+                )
+            )
+        )
+      }
+      emitMessage(guardCheck.reason)
       return
     }
     val updater = _uiState.value.updater

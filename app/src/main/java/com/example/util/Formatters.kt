@@ -24,6 +24,9 @@ object Formatters {
     return "${formatBytes(bytesPerSecond)}/s"
   }
 
+  const val EMPTY_FILE_SHA256 =
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
   fun isValidHttpUrl(url: String): Boolean {
     val trimmed = url.trim()
     if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
@@ -39,8 +42,26 @@ object Formatters {
     }
   }
 
+  fun isValidHttpsUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+    return try {
+      val uri = java.net.URI(trimmed)
+      val scheme = uri.scheme?.lowercase(Locale.US)
+      val host = uri.host?.trim().orEmpty()
+      scheme == "https" &&
+        host.isNotEmpty() &&
+        (host.equals("localhost", ignoreCase = true) || host.contains('.'))
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   fun isValidSha256(sha: String): Boolean {
     val clean = sha.trim()
     return clean.length == 64 && clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
   }
+
+  fun isEmptyFileSha256(sha: String): Boolean =
+    sha.trim().equals(EMPTY_FILE_SHA256, ignoreCase = true)
 }
