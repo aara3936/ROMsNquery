@@ -18,7 +18,7 @@
       "end_percent": 100
     },
     "schedule_mode": "immediate",
-    "status": "active",
+    "status": "halted",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
     "mandatory_update": true,
@@ -32,12 +32,15 @@
       "changelog": "URGENT SECURITY UPDATE: Critical vulnerability fixes and system hardening. Added feature: New Redesign Tabs for Notifications panel."
     },
     "user_download": {
-      "available": true,
+      "available": false,
       "title": "ForgeOS 4.9 (Beta) • 4900beta (FULL ROM)",
       "file_name": "ota_lava_pk_full_full_to_4900beta.zip",
-      "direct_url": "https://0.198727777.ROMS/9288.o",
+      "direct_url": "",
       "size_bytes": 5263345664,
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    }
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "unavailable_reason": "Quarantined: placeholder download URL (https://0.198727777.ROMS/9288.o) and empty-file SHA-256 (e3b0c442...) are not a verified ROM artifact."
+    },
+    "halted": true,
+    "halt_reason": "Quarantined: placeholder download URL (https://0.198727777.ROMS/9288.o) and empty-file SHA-256 (e3b0c442...) are not a verified ROM artifact."
   }
 ]

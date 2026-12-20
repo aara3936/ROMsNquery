@@ -120,6 +120,11 @@
       "notes": "OP/PK",
       "build_prop_overrides": "pk.01",
       "active": true
+    },
+    {
+      "code": "apac",
+      "carrier_tag": "APAC-OPEN",
+      "active": true
     }
   ]
 }
