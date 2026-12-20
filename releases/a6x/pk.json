@@ -18,9 +18,11 @@
       "end_percent": 100
     },
     "schedule_mode": "immediate",
-    "status": "active",
+    "status": "halted",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
+    "halted": true,
+    "halt_reason": "Quarantined: placeholder download URL (https://canary.candyOS102.B019) is not a verified ROM artifact.",
     "url": "https://canary.candyOS102.B019",
     "size": 3620199,
     "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
@@ -30,12 +32,13 @@
       "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b"
     },
     "user_download": {
-      "available": true,
+      "available": false,
       "title": "ForgeOS 3.2 • 105 (FULL ROM)",
       "file_name": "ota_a6x_pk_full_full_to_105.zip",
-      "direct_url": "https://canary.candyOS102.B019",
+      "direct_url": "",
       "size_bytes": 3620199,
-      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b"
+      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+      "unavailable_reason": "Quarantined: placeholder download URL (https://canary.candyOS102.B019) is not a verified ROM artifact."
     }
   }
 ]

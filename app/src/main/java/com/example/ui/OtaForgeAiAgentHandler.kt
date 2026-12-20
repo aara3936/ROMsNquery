@@ -290,12 +290,15 @@ class OtaForgeAiAgentHandler(
     val ai = bridge.currentState().admin.aiAssistant
     if (ai.isThinking) return
 
+    val activeModelForPrompt =
+      AiAssistantUiState.normalizeModelId(ai.selectedModel)
     val userMsg =
       AiChatMessage(
         id = UUID.randomUUID().toString().take(10),
         role = AiChatRole.USER,
         text = prompt,
         timestampLabel = currentTimeLabel(),
+        modelUsed = activeModelForPrompt,
       )
 
     val historyBefore = ai.messages
@@ -355,25 +358,40 @@ class OtaForgeAiAgentHandler(
 
       result.fold(
         onSuccess = { turn ->
+          val usedModel = turn.modelUsed.ifBlank { activeModel }
+          val statusMsg =
+            if (turn.usedFallback) {
+              "Connected via fallback '$usedModel' ('$activeModel' unavailable)."
+            } else {
+              "Connected to Gemini Developer API (model: $usedModel)."
+            }
           bridge.updateAiState {
             it.copy(
               selectedModel = activeModel,
               keyStatus = AiKeyStatus.CONNECTED,
-              keyStatusMessage = "Connected to Gemini Developer API (model: $activeModel).",
+              keyStatusMessage = statusMsg,
             )
           }
           refreshAuditReport()
 
+          val badges =
+            if (turn.usedFallback) {
+              (turn.executedToolBadges + "Fallback: $usedModel").distinct()
+            } else {
+              turn.executedToolBadges
+            }
           val firstConfirmation = turn.createdConfirmations.firstOrNull()
           appendAssistantMessage(
             text = turn.replyText,
-            toolBadges = turn.executedToolBadges,
+            toolBadges = badges,
             pendingConfirmation = firstConfirmation,
+            modelUsed = usedModel,
           )
           turn.createdConfirmations.drop(1).forEach { extraConf ->
             appendAssistantMessage(
               text = "Additional confirmation required: ${extraConf.title}",
               pendingConfirmation = extraConf,
+              modelUsed = usedModel,
             )
           }
         },
@@ -392,7 +410,7 @@ class OtaForgeAiAgentHandler(
               it.copy(
                 selectedModel = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
                 keyStatusMessage =
-                  "Gemini endpoint returned 404 (${err.message}). Active model locked to ${AiAssistantUiState.DEFAULT_GEMINI_MODEL}.",
+                  "Model chain (${AiAssistantUiState.MODEL_FALLBACK_CHAIN.joinToString(" -> ")}) returned 404 (${err.message}). History preserved.",
               )
             }
           }
@@ -576,6 +594,7 @@ class OtaForgeAiAgentHandler(
     toolBadges: List<String> = emptyList(),
     pendingConfirmation: AiPendingConfirmation? = null,
     isLocalFallback: Boolean = false,
+    modelUsed: String = "",
   ) {
     val msg =
       AiChatMessage(
@@ -586,6 +605,7 @@ class OtaForgeAiAgentHandler(
         toolBadges = toolBadges,
         pendingConfirmation = pendingConfirmation,
         isLocalFallback = isLocalFallback,
+        modelUsed = modelUsed,
       )
     val finalList = (bridge.currentState().admin.aiAssistant.messages + msg).takeLast(30)
     bridge.updateAiState {
@@ -1164,7 +1184,7 @@ class OtaForgeAiAgentHandler(
           toolName = toolName,
           title = "Release & Commit $dev ($fromInc -> $toInc)?",
           summary =
-            "Single-action release for '$dev' across regions [$regCsv]: directly writes both management control manifests (${cfg.dataRoot}/$dev/{region}.json) and user download feeds (${cfg.dataRoot}/downloads/$dev/{region}.json) to branch '${cfg.branch}'.",
+            "Single-action release for '$dev' across regions [$regCsv]: directly writes both management control manifests (${cfg.dataRoot}/$dev/{region}.json), user download feeds (${cfg.dataRoot}/downloads/$dev/{region}.json), and auto-registers missing device/region entries in ${cfg.registryPath()} on branch '${cfg.branch}'.",
           targetScope = "$dev • $regCsv • Dual Format",
           impact = AiConfirmationImpact.LIVE_COMMIT,
           args = args,

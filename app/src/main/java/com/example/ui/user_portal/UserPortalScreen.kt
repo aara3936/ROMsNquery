@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.download.DownloadStatus
+import com.example.data.json.OtaJsonCodec
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
 import com.example.data.model.ReleaseChannel
@@ -289,10 +290,7 @@ fun UserPortalScreen(
               }
               updater.userDownloadPackages.forEach { pkg ->
                 val backedRelease = fullReleaseById[pkg.releaseId] ?: pkg.toOtaRelease()
-                val packageValid =
-                  !backedRelease.halted &&
-                    backedRelease.status == ReleaseStatus.ACTIVE &&
-                    Formatters.isValidHttpUrl(backedRelease.url)
+                val packageValid = OtaJsonCodec.isUserDownloadAvailable(backedRelease)
                 val canDownload = portalDownloadEligible && packageValid
                 val disabledLabel =
                   when {
@@ -300,7 +298,10 @@ fun UserPortalScreen(
                     updater.resolution is UpdateResolution.ScheduledComingSoon -> "Scheduled"
                     updater.resolution is UpdateResolution.StagedNotInSlab -> "Staged"
                     updater.resolution is UpdateResolution.UpToDate -> "Up to Date"
+                    backedRelease.url.isBlank() -> "Missing URL"
                     !Formatters.isValidHttpUrl(backedRelease.url) -> "Invalid URL"
+                    backedRelease.sizeBytes <= 0L -> "Size Missing"
+                    !Formatters.isValidSha256(backedRelease.sha256) -> "SHA-256 Missing"
                     else -> "Unavailable"
                   }
 
@@ -474,21 +475,29 @@ fun UserPortalScreen(
         }
 
         if (updater.fetchedReleases.isNotEmpty()) {
+          val hasIncompleteOnly = updater.fetchedReleases.none { OtaJsonCodec.isUserDownloadAvailable(it) }
           SectionCard(
             title = "Available Releases (${updater.fetchedReleases.size})",
-            subtitle = "All builds published for ${updater.device.ifBlank { "device" }} (${updater.region.uppercase()})",
+            subtitle =
+              if (hasIncompleteOnly) {
+                "Metadata-only entries found at ${config.manifestPath(updater.device.ifBlank { "device" }, updater.region)} (missing download URL, file size, or SHA-256)"
+              } else {
+                "All builds published for ${updater.device.ifBlank { "device" }} (${updater.region.uppercase()})"
+              },
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               updater.fetchedReleases.forEach { rel ->
-                val releaseActive =
-                  !rel.halted &&
-                    rel.status == ReleaseStatus.ACTIVE &&
-                    Formatters.isValidHttpUrl(rel.url) &&
-                    portalDownloadEligible
+                val packageComplete = OtaJsonCodec.isUserDownloadAvailable(rel)
+                val releaseActive = packageComplete && portalDownloadEligible
                 LiquidGlassSurface(
                   shape = ForgeShapeTokens.Medium,
                   cornerRadius = ForgeCornerRadius.Medium,
-                  glowColor = if (releaseActive) MaterialTheme.colorScheme.primary else StatusCoral,
+                  glowColor =
+                    when {
+                      releaseActive -> MaterialTheme.colorScheme.primary
+                      !packageComplete -> StatusAmber
+                      else -> StatusCoral
+                    },
                   contentPadding = 14.dp,
                   modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -559,7 +568,10 @@ fun UserPortalScreen(
                               releaseActive -> "Download ROM"
                               rel.halted || rel.status == ReleaseStatus.HALTED -> "Halted"
                               rel.status != ReleaseStatus.ACTIVE -> rel.status.label
+                              rel.url.isBlank() -> "Missing URL"
                               !Formatters.isValidHttpUrl(rel.url) -> "Invalid URL"
+                              rel.sizeBytes <= 0L -> "Size Missing"
+                              !Formatters.isValidSha256(rel.sha256) -> "SHA-256 Missing"
                               else -> "Not Eligible"
                             },
                           maxLines = 1,

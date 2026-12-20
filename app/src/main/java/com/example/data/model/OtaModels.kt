@@ -420,6 +420,7 @@ data class GitHubCommitBatchResult(
   val filesCommitted: Int,
   val usedAtomicTreeApi: Boolean,
   val message: String,
+  val fileBlobShas: Map<String, String> = emptyMap(),
 )
 
 data class RemoteDigestProbeResult(
@@ -436,6 +437,7 @@ data class UserDownloadPackage(
   val packageType: PackageType,
   val fromIncremental: String,
   val toIncremental: String,
+  val buildId: String = "",
   val romVersion: String = "",
   val androidVersion: String = "15",
   val securityPatch: String = "",
@@ -446,16 +448,32 @@ data class UserDownloadPackage(
   val sizeBytes: Long,
   val sha256: String,
   val md5: String = "",
+  val gpgSignature: String = "",
   val changelog: String = "",
+  val changelogSections: ChangelogSections = ChangelogSections(),
   val mandatoryUpdate: Boolean = false,
   val rolloutWindow: String = "0–100%",
   val networkPolicy: NetworkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
   val batteryMinPercent: Int = 30,
+  val minRequiredIncremental: String = "",
+  val forceFullRom: Boolean = false,
+  val publishAt: String = "",
+  val expiresAt: String = "",
+  val targetAndroidVersions: List<String> = emptyList(),
+  val minOsVersion: String = "",
+  val maxOsVersion: String = "",
+  val carrierSku: String = "",
+  val regionLock: String = "",
+  val hardwareRevision: String = "",
+  val nvId: String = "",
+  val bootloaderStatus: BootloaderRequirement = BootloaderRequirement.ANY,
+  val available: Boolean = true,
 ) {
   fun toOtaRelease(): OtaRelease {
     val parsedSlab = parseRolloutWindow(rolloutWindow)
     return OtaRelease(
       releaseId = releaseId,
+      buildId = buildId,
       device = device,
       region = region,
       channel = channel,
@@ -466,6 +484,18 @@ data class UserDownloadPackage(
       securityPatch = securityPatch,
       romVersion = romVersion,
       rolloutSlab = parsedSlab,
+      publishAt = publishAt,
+      expiresAt = expiresAt,
+      minRequiredIncremental = minRequiredIncremental,
+      forceFullRom = forceFullRom,
+      targetAndroidVersions = targetAndroidVersions,
+      minOsVersion = minOsVersion,
+      maxOsVersion = maxOsVersion,
+      carrierSku = carrierSku,
+      regionLock = regionLock,
+      hardwareRevision = hardwareRevision,
+      nvId = nvId,
+      bootloaderStatus = bootloaderStatus,
       batteryMinPercent = batteryMinPercent,
       networkPolicy = networkPolicy,
       mandatoryUpdate = mandatoryUpdate,
@@ -475,8 +505,10 @@ data class UserDownloadPackage(
       sizeBytes = sizeBytes,
       sha256 = sha256,
       md5 = md5,
+      gpgSignature = gpgSignature,
       mirrorUrls = mirrors,
       changelog = changelog,
+      changelogSections = changelogSections,
     )
   }
 

@@ -833,7 +833,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               .toSet()
 
           val resolvedPackages =
-            (dedicatedUserFeed?.packages?.filterNot { it.releaseId in blockedIds }.orEmpty())
+            (dedicatedUserFeed?.packages?.filter { it.available && it.releaseId !in blockedIds }.orEmpty())
               .ifEmpty {
                 OtaJsonCodec.parseUserDownloadFeed(
                   OtaJsonCodec.serializeUserDownloadFeed(
@@ -892,6 +892,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               }
             }
           } else {
+            val userFeedPath = config.userDownloadsPath(effectiveDevice, effectiveRegion)
             val msg = err.message ?: "Failed to fetch OTA manifest ($manifestPath)."
             val isNotPublishedYet =
               msg.contains("404", ignoreCase = true) ||
@@ -908,7 +909,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                       if (isNotPublishedYet) {
                         UpdateResolution.NoUpdateAvailable(
                           reason =
-                            "No releases published yet at '$manifestPath' for $effectiveDevice (${effectiveRegion.uppercase()}).",
+                            "No releases published yet for $effectiveDevice (${effectiveRegion.uppercase()}). Missing '$manifestPath' and '$userFeedPath'.",
                           trace = emptyList(),
                         )
                       } else {
@@ -958,7 +959,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           val published = publishMillis == null || nowMillis >= publishMillis
           !rel.halted &&
             rel.status == ReleaseStatus.ACTIVE &&
-            Formatters.isValidHttpUrl(rel.url) &&
+            OtaJsonCodec.isUserDownloadAvailable(rel) &&
             notExpired &&
             published &&
             (aliases.any { a -> a.equals(rel.device.trim(), ignoreCase = true) } || rel.device.isBlank()) &&
@@ -1013,6 +1014,17 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           "Download blocked: build ${release.toIncremental} is currently halted."
         }
       )
+      return
+    }
+    if (!OtaJsonCodec.isUserDownloadAvailable(release)) {
+      val missingDetail =
+        when {
+          !Formatters.isValidHttpUrl(release.url) -> "missing or invalid HTTPS download URL"
+          release.sizeBytes <= 0L -> "missing package file size (0 bytes)"
+          !Formatters.isValidSha256(release.sha256) -> "missing or invalid 64-character SHA-256 checksum"
+          else -> "release status is ${release.status.label}"
+        }
+      emitMessage("Download unavailable: $missingDetail.")
       return
     }
     val updater = _uiState.value.updater
@@ -2084,10 +2096,21 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         return@launch
       }
 
+      val regSync =
+        prepareRegistryWriteIfMissing(
+          config = config,
+          token = token,
+          targetDevices = setOf(normalizedDevice),
+          targetRegions = targetRegions.map { it.trim().lowercase(Locale.US) }.toSet(),
+        )
+      if (regSync != null) {
+        atomicWrites += regSync.write
+      }
+
       val buildLabel = "${normalizedBuilder.fromIncremental} -> ${normalizedBuilder.toIncremental}"
       val effectiveMsg =
         customCommitMessage?.trim()?.takeIf { it.isNotEmpty() }
-          ?: "Release $normalizedDevice $buildLabel across ${targetRegions.joinToString(",")} (management + user downloads) [skip ci]"
+          ?: "Release $normalizedDevice $buildLabel across ${targetRegions.joinToString(",")} (management + user downloads${if (regSync != null) " + registry" else ""}) [skip ci]"
 
       val commitRes =
         gitHubClient.commitFilesAtomically(
@@ -2101,7 +2124,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         onSuccess = { batch ->
           for ((path, triple) in stagedPendingUpdate) {
             val (draft, releasesList, jsonPayload) = triple
-            val freshBlobSha = runCatching { gitHubClient.fetchRemoteFileSha(config, path, token) }.getOrNull()
+            val freshBlobSha =
+              batch.fileBlobShas[path]
+                ?: runCatching { gitHubClient.fetchRemoteFileSha(config, path, token) }.getOrNull()
             stagedMap[path] =
               draft.copy(
                 remoteSha = freshBlobSha ?: draft.remoteSha,
@@ -2115,17 +2140,28 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                 lastSyncStatus = "Released dual format (${batch.commitSha.take(7)})",
               )
           }
+          val registryBlobSha =
+            if (regSync != null) {
+              configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(regSync.devices))
+              configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(regSync.regions))
+              batch.fileBlobShas[regSync.write.path]
+            } else {
+              null
+            }
           _uiState.update { state ->
             state.copy(
               admin =
                 state.admin.copy(
                   isSyncingGitHub = false,
+                  devices = regSync?.devices ?: state.admin.devices,
+                  regions = regSync?.regions ?: state.admin.regions,
+                  registryRemoteSha = registryBlobSha ?: state.admin.registryRemoteSha,
                   stagedManifests = stagedMap,
                   activeManifestPath = firstPath ?: state.admin.activeManifestPath,
                   syncErrorMessage = null,
                   syncErrorHint = null,
                   syncBannerMessage =
-                    "Released $normalizedDevice $buildLabel across ${targetRegions.size} region(s): wrote management manifests + user download feeds (${batch.commitSha.take(7)}).",
+                    "Released $normalizedDevice $buildLabel across ${targetRegions.size} region(s): wrote management manifests + user download feeds${if (regSync != null) " + updated registry.json" else ""} (${batch.commitSha.take(7)}).",
                   inspector =
                     state.admin.inspector.copy(
                       device = normalizedDevice,
@@ -2668,7 +2704,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     return atomicRes.fold(
       onSuccess = { batch ->
         val latestBlobSha =
-          runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, token) }.getOrNull()
+          batch.fileBlobShas[staged.path]
+            ?: runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, token) }.getOrNull()
         val nextStaged =
           staged.copy(
             remoteSha = latestBlobSha ?: staged.remoteSha,
@@ -2934,6 +2971,17 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         return@launch
       }
 
+      val regSync =
+        prepareRegistryWriteIfMissing(
+          config = config,
+          token = savedPat,
+          targetDevices = manifests.map { it.device.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
+          targetRegions = manifests.map { it.region.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
+        )
+      if (regSync != null) {
+        atomicWrites += regSync.write
+      }
+
       val batchMessage =
         "Batch sync ${manifests.size} OTA target(s) (${atomicWrites.size} files): ${manifests.take(3).joinToString(", ") { "${it.device}/${it.region}" }} [skip ci]"
       val atomicRes =
@@ -2949,7 +2997,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           for (staged in manifests) {
             val (finalReleases, finalJson) = mergedManifestPayloads[staged.path] ?: continue
             val freshBlobSha =
-              runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, savedPat) }.getOrNull()
+              batch.fileBlobShas[staged.path]
+                ?: runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, savedPat) }.getOrNull()
             updatedMap[staged.path] =
               staged.copy(
                 remoteSha = freshBlobSha ?: staged.remoteSha,
@@ -2967,14 +3016,25 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                 lastSyncStatus = "Atomic commit (${batch.commitSha.take(7)})",
               )
           }
+          val registryBlobSha =
+            if (regSync != null) {
+              configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(regSync.devices))
+              configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(regSync.regions))
+              batch.fileBlobShas[regSync.write.path]
+            } else {
+              null
+            }
           _uiState.update { state ->
             state.copy(
               admin =
                 state.admin.copy(
                   isSyncingGitHub = false,
+                  devices = regSync?.devices ?: state.admin.devices,
+                  regions = regSync?.regions ?: state.admin.regions,
+                  registryRemoteSha = registryBlobSha ?: state.admin.registryRemoteSha,
                   stagedManifests = updatedMap,
                   syncBannerMessage =
-                    "${batch.message} All ${batch.filesCommitted} manifest(s) pushed in one commit.",
+                    "${batch.message} All ${batch.filesCommitted} file(s) pushed in one commit${if (regSync != null) " (including registry.json)" else ""}.",
                   syncErrorMessage = null,
                   syncErrorHint = null,
                 )
@@ -3713,7 +3773,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           val refreshedMap = stagedMap.toMutableMap()
           for ((path, stagedEntry) in stagedMap) {
             if (stagedEntry.device == targetDevice && stagedEntry.region.lowercase(Locale.US) in haltedRegionCodes) {
-              val freshBlobSha = runCatching { gitHubClient.fetchRemoteFileSha(config, path, pat) }.getOrNull()
+              val freshBlobSha =
+                batch.fileBlobShas[path]
+                  ?: runCatching { gitHubClient.fetchRemoteFileSha(config, path, pat) }.getOrNull()
               if (freshBlobSha != null) {
                 refreshedMap[path] = stagedEntry.copy(
                   remoteSha = freshBlobSha,
@@ -4059,6 +4121,86 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   fun deleteAiMemory(memoryId: String) = aiHandler.deleteMemoryItem(memoryId)
 
   fun clearAiChatHistory() = aiHandler.clearChatHistory()
+
+  private data class RegistrySyncWrite(
+    val write: AtomicFileWrite,
+    val devices: List<DeviceRegistryEntry>,
+    val regions: List<RegionRegistryEntry>,
+  )
+
+  private suspend fun prepareRegistryWriteIfMissing(
+    config: GitHubConfig,
+    token: String,
+    targetDevices: Set<String>,
+    targetRegions: Set<String>,
+  ): RegistrySyncWrite? {
+    val cleanDevices = targetDevices.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+    val cleanRegions = targetRegions.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+    if (cleanDevices.isEmpty() && cleanRegions.isEmpty()) return null
+
+    val regPath = config.registryPath()
+    val remoteFetch =
+      runCatching { gitHubClient.fetchRawContentsAtPath(config, regPath, token, parseAsReleases = false).getOrNull() }
+        .getOrNull()
+        ?: return null
+    val (remoteDevs, remoteRegs) =
+      if (remoteFetch.existedOnGitHub) {
+        OtaJsonCodec.parseRegistry(remoteFetch.rawJson).getOrNull() ?: (emptyList<DeviceRegistryEntry>() to emptyList())
+      } else {
+        emptyList<DeviceRegistryEntry>() to emptyList()
+      }
+
+    val existingDevCodes = remoteDevs.map { it.codename.trim().lowercase(Locale.US) }.toSet()
+    val existingRegCodes = remoteRegs.map { it.code.trim().lowercase(Locale.US) }.toSet()
+    val missingDevices = cleanDevices.filter { it !in existingDevCodes }
+    val missingRegions = cleanRegions.filter { it !in existingRegCodes }
+    if (missingDevices.isEmpty() && missingRegions.isEmpty()) return null
+
+    val adminState = _uiState.value.admin
+    val candidateDevices =
+      buildList {
+        addAll(adminState.devices)
+        missingDevices.forEach { code ->
+          if (none { it.codename.equals(code, ignoreCase = true) }) {
+            add(
+              DeviceRegistryEntry(
+                codename = code,
+                displayName = code.replace('_', ' ').uppercase(Locale.US),
+                soc = "Unspecified",
+                partitionNotes = "A/B Virtual",
+                dynamicPartitions = true,
+                buildTags = "release-keys",
+                defaultFallbackToFull = true,
+              )
+            )
+          }
+        }
+      }
+    val candidateRegions =
+      buildList {
+        addAll(adminState.regions)
+        missingRegions.forEach { code ->
+          if (none { it.code.equals(code, ignoreCase = true) }) {
+            add(RegionRegistryEntry(code = code, carrierTag = code.uppercase(Locale.US), isActive = true))
+          }
+        }
+      }
+    val merged =
+      ManifestSyncMerger.mergeRegistry(
+        remoteDevices = remoteDevs,
+        localDevices = candidateDevices,
+        removedDeviceCodenames = emptySet(),
+        remoteRegions = remoteRegs,
+        localRegions = candidateRegions,
+        removedRegionCodes = emptySet(),
+      )
+    val payload = OtaJsonCodec.serializeRegistry(merged.devices, merged.regions)
+    return RegistrySyncWrite(
+      write = AtomicFileWrite(path = regPath, utf8Content = payload),
+      devices = merged.devices,
+      regions = merged.regions,
+    )
+  }
 
   private fun emitMessage(msg: String) {
     _snackbarEvents.tryEmit(msg)

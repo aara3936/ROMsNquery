@@ -114,7 +114,9 @@ object OtaJsonSchemaValidator {
         errors += "$label: incremental OTA must specify 'from_incremental'."
       }
       if (!Formatters.isValidHttpUrl(release.url)) {
-        errors += "$label: invalid artifact 'url' (must begin with https:// or http://)."
+        errors += "$label: invalid artifact 'url' (must be a valid https:// or http:// URL with host)."
+      } else if (release.url.trim().startsWith("http://", ignoreCase = true)) {
+        warnings += "$label: artifact 'url' uses insecure http://; prefer https:// for user downloads."
       }
       if (release.sizeBytes <= 0L) {
         errors += "$label: artifact 'size' must be greater than 0 bytes."
@@ -526,6 +528,8 @@ object OtaJsonCodec {
       packagesArr.put(
         JSONObject().apply {
           put("release_id", rel.releaseId)
+          if (rel.buildId.isNotBlank()) put("build_id", rel.buildId)
+          put("available", true)
           put("title", buildPackageDisplayTitle(rel))
           put("device", rel.device.trim().lowercase())
           put("region", rel.region.trim().lowercase())
@@ -544,11 +548,40 @@ object OtaJsonCodec {
           put("size_bytes", rel.sizeBytes)
           put("sha256", rel.sha256.trim().lowercase())
           if (rel.md5.isNotBlank()) put("md5", rel.md5)
+          if (rel.gpgSignature.isNotBlank()) put("gpg_signature", rel.gpgSignature)
           put("mandatory_update", rel.mandatoryUpdate)
           put("rollout_window", rel.rolloutSlab.formattedWindow())
           put("network_policy", rel.networkPolicy.wireValue)
           put("battery_min_percent", rel.batteryMinPercent)
+          if (rel.minRequiredIncremental.isNotBlank()) put("min_required_incremental", rel.minRequiredIncremental)
+          if (rel.forceFullRom) put("force_full_rom", true)
+          if (rel.publishAt.isNotBlank()) put("publish_at", rel.publishAt)
+          if (rel.expiresAt.isNotBlank()) put("expires_at", rel.expiresAt)
+          if (rel.targetAndroidVersions.isNotEmpty()) put("target_android_versions", JSONArray(rel.targetAndroidVersions))
+          if (rel.minOsVersion.isNotBlank()) put("min_os_version", rel.minOsVersion)
+          if (rel.maxOsVersion.isNotBlank()) put("max_os_version", rel.maxOsVersion)
+          if (rel.carrierSku.isNotBlank()) put("carrier_sku", rel.carrierSku)
+          if (rel.regionLock.isNotBlank()) put("region_lock", rel.regionLock)
+          if (rel.hardwareRevision.isNotBlank()) put("hardware_revision", rel.hardwareRevision)
+          if (rel.nvId.isNotBlank()) put("nv_id", rel.nvId)
+          if (rel.bootloaderStatus != BootloaderRequirement.ANY) put("bootloader_status", rel.bootloaderStatus.wireValue)
           if (rel.changelog.isNotBlank()) put("changelog", rel.changelog)
+          if (rel.changelogSections.hasStructuredEntries()) {
+            val sec = JSONObject()
+            val s = rel.changelogSections
+            if (s.security.isNotBlank()) sec.put("security", s.security)
+            if (s.system.isNotBlank()) sec.put("system", s.system)
+            if (s.ui.isNotBlank()) sec.put("ui", s.ui)
+            if (s.camera.isNotBlank()) sec.put("camera", s.camera)
+            if (s.performance.isNotBlank()) sec.put("performance", s.performance)
+            if (s.bugFixes.isNotBlank()) sec.put("bug_fixes", s.bugFixes)
+            if (s.regionalNotes.isNotEmpty()) {
+              val regObj = JSONObject()
+              s.regionalNotes.forEach { (k, v) -> if (v.isNotBlank()) regObj.put(k, v) }
+              sec.put("regional_notes", regObj)
+            }
+            put("changelog_sections", sec)
+          }
         }
       )
     }
@@ -571,6 +604,8 @@ object OtaJsonCodec {
     val packages = buildList {
       for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
+        val isAvailable = if (o.has("available")) o.optBoolean("available", true) else true
+        if (!isAvailable) continue
         val mirrorsArr = o.optJSONArray("mirrors")
         val mirrors = buildList {
           if (mirrorsArr != null) {
@@ -580,6 +615,41 @@ object OtaJsonCodec {
             }
           }
         }
+        val targetOsArr = o.optJSONArray("target_android_versions")
+        val targetOs = buildList {
+          if (targetOsArr != null) {
+            for (t in 0 until targetOsArr.length()) {
+              val v = targetOsArr.optString(t).trim()
+              if (v.isNotEmpty()) add(v)
+            }
+          }
+        }
+        val secObj = o.optJSONObject("changelog_sections")
+        val sections =
+          if (secObj != null) {
+            val regNotesObj = secObj.optJSONObject("regional_notes")
+            val regNotes = buildMap {
+              if (regNotesObj != null) {
+                val keys = regNotesObj.keys()
+                while (keys.hasNext()) {
+                  val k = keys.next()
+                  val v = regNotesObj.optString(k).trim()
+                  if (v.isNotEmpty()) put(k, v)
+                }
+              }
+            }
+            ChangelogSections(
+              security = secObj.optString("security"),
+              system = secObj.optString("system"),
+              ui = secObj.optString("ui"),
+              camera = secObj.optString("camera"),
+              performance = secObj.optString("performance"),
+              bugFixes = secObj.optString("bug_fixes"),
+              regionalNotes = regNotes,
+            )
+          } else {
+            ChangelogSections()
+          }
         val pkgType = PackageType.fromWire(o.optString("package_type"))
         val relId = o.optString("release_id")
         val downloadUrl = o.optString("url", o.optString("direct_url"))
@@ -592,6 +662,7 @@ object OtaJsonCodec {
             packageType = pkgType,
             fromIncremental = o.optString("from_incremental", "*"),
             toIncremental = o.optString("to_incremental"),
+            buildId = o.optString("build_id"),
             romVersion = o.optString("rom_version"),
             androidVersion = o.optString("android_version", "15"),
             securityPatch = o.optString("security_patch"),
@@ -602,11 +673,26 @@ object OtaJsonCodec {
             sizeBytes = o.optLong("size_bytes", o.optLong("size", 0L)).coerceAtLeast(0L),
             sha256 = o.optString("sha256"),
             md5 = o.optString("md5"),
+            gpgSignature = o.optString("gpg_signature"),
             changelog = o.optString("changelog"),
+            changelogSections = sections,
             mandatoryUpdate = o.optBoolean("mandatory_update", false),
             rolloutWindow = o.optString("rollout_window", "0–100%"),
             networkPolicy = NetworkPolicy.fromWire(o.optString("network_policy")),
             batteryMinPercent = o.optInt("battery_min_percent", 30).coerceIn(0, 100),
+            minRequiredIncremental = o.optString("min_required_incremental"),
+            forceFullRom = o.optBoolean("force_full_rom", false),
+            publishAt = o.optString("publish_at"),
+            expiresAt = o.optString("expires_at"),
+            targetAndroidVersions = targetOs,
+            minOsVersion = o.optString("min_os_version"),
+            maxOsVersion = o.optString("max_os_version"),
+            carrierSku = o.optString("carrier_sku"),
+            regionLock = o.optString("region_lock"),
+            hardwareRevision = o.optString("hardware_revision"),
+            nvId = o.optString("nv_id"),
+            bootloaderStatus = BootloaderRequirement.fromWire(o.optString("bootloader_status")),
+            available = isAvailable,
           )
         )
       }

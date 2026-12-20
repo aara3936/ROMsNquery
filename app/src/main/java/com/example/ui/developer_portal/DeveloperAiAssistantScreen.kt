@@ -271,7 +271,8 @@ fun DeveloperAiAssistantScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                  text = "Model (Active Default: models/${AiAssistantUiState.DEFAULT_GEMINI_MODEL})",
+                  text =
+                    "Model (Default: ${AiAssistantUiState.DEFAULT_GEMINI_MODEL} • Fallback: ${AiAssistantUiState.FALLBACK_GEMINI_MODEL})",
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -777,9 +778,12 @@ private fun AiChatBubbleRow(
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = glow,
           )
-          if (message.timestampLabel.isNotBlank()) {
+          if (message.timestampLabel.isNotBlank() || message.modelUsed.isNotBlank()) {
             Text(
-              text = message.timestampLabel,
+              text =
+                listOf(message.modelUsed, message.timestampLabel)
+                  .filter { it.isNotBlank() }
+                  .joinToString(" • "),
               style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

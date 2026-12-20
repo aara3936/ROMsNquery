@@ -751,6 +751,7 @@ class SecureConfigStore(private val context: Context) {
             put("text", msg.text)
             put("timestampLabel", msg.timestampLabel)
             put("isLocalFallback", msg.isLocalFallback)
+            if (msg.modelUsed.isNotBlank()) put("modelUsed", msg.modelUsed)
             val badgesArr = JSONArray()
             msg.toolBadges.forEach { badgesArr.put(it) }
             put("toolBadges", badgesArr)
@@ -788,6 +789,7 @@ class SecureConfigStore(private val context: Context) {
               timestampLabel = o.optString("timestampLabel"),
               toolBadges = badges,
               isLocalFallback = o.optBoolean("isLocalFallback", false),
+              modelUsed = o.optString("modelUsed"),
             )
           )
         }

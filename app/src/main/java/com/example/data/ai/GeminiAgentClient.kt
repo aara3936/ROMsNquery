@@ -23,6 +23,8 @@ data class GeminiAgentTurnResult(
   val executedToolBadges: List<String> = emptyList(),
   val createdConfirmations: List<AiPendingConfirmation> = emptyList(),
   val invalidKeyDetected: Boolean = false,
+  val modelUsed: String = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+  val usedFallback: Boolean = false,
 )
 
 class GeminiAgentClient(
@@ -87,12 +89,19 @@ class GeminiAgentClient(
               }
             }
           }
+          val candidateChain = AiAssistantUiState.fallbackChainFor(cleanPreferred)
           val resolved =
-            availableNames.firstOrNull { it == cleanPreferred }
+            candidateChain.firstOrNull { it in availableNames }
               ?: cleanPreferred
+          val msg =
+            if (resolved == cleanPreferred) {
+              "Connected to Gemini Developer API (model: $resolved)."
+            } else {
+              "Connected via fallback model '$resolved' ('$cleanPreferred' unavailable on this key)."
+            }
           GeminiKeyTestResult(
             status = AiKeyStatus.CONNECTED,
-            message = "Connected to Gemini Developer API (model: $resolved).",
+            message = msg,
             resolvedModel = resolved,
           )
         }
@@ -117,23 +126,23 @@ class GeminiAgentClient(
         val cleanKey = apiKey.trim()
         require(cleanKey.isNotEmpty()) { "Gemini API key is missing." }
         val cleanModel = AiAssistantUiState.normalizeModelId(model)
+        val modelChain = AiAssistantUiState.fallbackChainFor(cleanModel)
         val encodedKey = URLEncoder.encode(cleanKey, "UTF-8")
-        val endpoint = "$baseUrl/v1beta/models/$cleanModel:generateContent?key=$encodedKey"
 
-        val contents = JSONArray()
+        val baseContents = JSONArray()
         recentHistory
           .filter { it.text.isNotBlank() }
           .takeLast(10)
           .forEach { msg ->
             val role = if (msg.role == AiChatRole.USER) "user" else "model"
-            contents.put(
+            baseContents.put(
               JSONObject().apply {
                 put("role", role)
                 put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
               }
             )
           }
-        contents.put(
+        baseContents.put(
           JSONObject().apply {
             put("role", "user")
             put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
@@ -144,123 +153,147 @@ class GeminiAgentClient(
         val sysObj =
           JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction)))
 
-        val executedBadges = mutableListOf<String>()
-        val createdConfirmations = mutableListOf<AiPendingConfirmation>()
+        var lastError: Throwable? = null
+        for ((modelIndex, candidateModel) in modelChain.withIndex()) {
+          val isFallback = modelIndex > 0
+          val endpoint = "$baseUrl/v1beta/models/$candidateModel:generateContent?key=$encodedKey"
+          val contents = JSONArray(baseContents.toString())
+          val executedBadges = mutableListOf<String>()
+          val createdConfirmations = mutableListOf<AiPendingConfirmation>()
 
-        for (round in 1..6) {
-          val payload =
-            JSONObject().apply {
-              put("systemInstruction", sysObj)
-              put("contents", contents)
-              put("tools", toolsArray)
-              put(
-                "generationConfig",
+          try {
+            for (round in 1..6) {
+              val payload =
                 JSONObject().apply {
-                  put("temperature", 0.2)
-                },
+                  put("systemInstruction", sysObj)
+                  put("contents", contents)
+                  put("tools", toolsArray)
+                  put(
+                    "generationConfig",
+                    JSONObject().apply {
+                      put("temperature", 0.2)
+                    },
+                  )
+                }
+
+              val req =
+                Request.Builder()
+                  .url(endpoint)
+                  .header("Content-Type", "application/json; charset=utf-8")
+                  .header("User-Agent", "OTA-Forge-Android/1.0")
+                  .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                  .build()
+
+              val responseJson =
+                httpClient.newCall(req).execute().use { resp ->
+                  val body = resp.body?.string().orEmpty()
+                  if (!resp.isSuccessful) {
+                    val msg = extractErrorMessage(body, resp.message)
+                    val friendly =
+                      if (resp.code == 404) {
+                        "Gemini HTTP 404 for model '$candidateModel': $msg"
+                      } else {
+                        "Gemini HTTP ${resp.code} ($candidateModel): $msg"
+                      }
+                    throw GeminiHttpException(resp.code, friendly)
+                  }
+                  JSONObject(body)
+                }
+
+              val candidate =
+                responseJson.optJSONArray("candidates")?.optJSONObject(0)
+                  ?: throw IOException("Gemini returned no candidates for '$candidateModel'.")
+              val modelContent =
+                candidate.optJSONObject("content")
+                  ?: throw IOException("Gemini candidate missing content for '$candidateModel'.")
+              val parts = modelContent.optJSONArray("parts") ?: JSONArray()
+
+              val functionCalls = mutableListOf<Pair<String, JSONObject>>()
+              val textChunks = mutableListOf<String>()
+
+              for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                val fc = part.optJSONObject("functionCall")
+                if (fc != null) {
+                  val fnName = fc.optString("name")
+                  val fnArgs = fc.optJSONObject("args") ?: JSONObject()
+                  if (fnName.isNotBlank()) {
+                    functionCalls += fnName to fnArgs
+                  }
+                } else if (part.has("text") && !part.optBoolean("thought", false)) {
+                  val txt = part.optString("text")
+                  if (txt.isNotBlank()) textChunks += txt
+                }
+              }
+
+              if (functionCalls.isEmpty()) {
+                val finalReply =
+                  textChunks.joinToString("\n\n").trim().ifBlank {
+                    "Action completed."
+                  }
+                return@runCatching GeminiAgentTurnResult(
+                  replyText = finalReply,
+                  executedToolBadges = executedBadges.distinct(),
+                  createdConfirmations = createdConfirmations,
+                  modelUsed = candidateModel,
+                  usedFallback = isFallback,
+                )
+              }
+
+              // Preserve model turn (including functionCall and any thoughtSignature)
+              contents.put(modelContent)
+
+              val fnResponseParts = JSONArray()
+              for ((fnName, fnArgs) in functionCalls) {
+                val out = toolExecutor(fnName, fnArgs)
+                if (out.badgeLabel.isNotBlank()) {
+                  executedBadges += out.badgeLabel
+                }
+                out.pendingConfirmation?.let { createdConfirmations += it }
+
+                fnResponseParts.put(
+                  JSONObject().put(
+                    "functionResponse",
+                    JSONObject().apply {
+                      put("name", fnName)
+                      put(
+                        "response",
+                        JSONObject().put("result", out.resultPayload),
+                      )
+                    },
+                  )
+                )
+              }
+
+              contents.put(
+                JSONObject().apply {
+                  put("role", "user")
+                  put("parts", fnResponseParts)
+                }
               )
             }
 
-          val req =
-            Request.Builder()
-              .url(endpoint)
-              .header("Content-Type", "application/json; charset=utf-8")
-              .header("User-Agent", "OTA-Forge-Android/1.0")
-              .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-              .build()
-
-          val responseJson =
-            httpClient.newCall(req).execute().use { resp ->
-              val body = resp.body?.string().orEmpty()
-              if (!resp.isSuccessful) {
-                val msg = extractErrorMessage(body, resp.message)
-                val friendly =
-                  if (resp.code == 404) {
-                    "Gemini HTTP 404 for model '$cleanModel': $msg"
-                  } else {
-                    "Gemini HTTP ${resp.code}: $msg"
-                  }
-                throw GeminiHttpException(resp.code, friendly)
-              }
-              JSONObject(body)
-            }
-
-          val candidate =
-            responseJson.optJSONArray("candidates")?.optJSONObject(0)
-              ?: throw IOException("Gemini returned no candidates.")
-          val modelContent =
-            candidate.optJSONObject("content")
-              ?: throw IOException("Gemini candidate missing content.")
-          val parts = modelContent.optJSONArray("parts") ?: JSONArray()
-
-          val functionCalls = mutableListOf<Pair<String, JSONObject>>()
-          val textChunks = mutableListOf<String>()
-
-          for (i in 0 until parts.length()) {
-            val part = parts.optJSONObject(i) ?: continue
-            val fc = part.optJSONObject("functionCall")
-            if (fc != null) {
-              val fnName = fc.optString("name")
-              val fnArgs = fc.optJSONObject("args") ?: JSONObject()
-              if (fnName.isNotBlank()) {
-                functionCalls += fnName to fnArgs
-              }
-            } else if (part.has("text") && !part.optBoolean("thought", false)) {
-              val txt = part.optString("text")
-              if (txt.isNotBlank()) textChunks += txt
-            }
-          }
-
-          if (functionCalls.isEmpty()) {
-            val finalReply =
-              textChunks.joinToString("\n\n").trim().ifBlank {
-                "Action completed."
-              }
             return@runCatching GeminiAgentTurnResult(
-              replyText = finalReply,
+              replyText = "Completed requested tool steps. Review the updated workspace status or confirmation cards below.",
               executedToolBadges = executedBadges.distinct(),
               createdConfirmations = createdConfirmations,
+              modelUsed = candidateModel,
+              usedFallback = isFallback,
             )
-          }
-
-          // Preserve model turn (including functionCall and any thoughtSignature)
-          contents.put(modelContent)
-
-          val fnResponseParts = JSONArray()
-          for ((fnName, fnArgs) in functionCalls) {
-            val out = toolExecutor(fnName, fnArgs)
-            if (out.badgeLabel.isNotBlank()) {
-              executedBadges += out.badgeLabel
+          } catch (err: Throwable) {
+            lastError = err
+            val httpCode = (err as? GeminiHttpException)?.httpCode
+            val canFallback =
+              modelIndex < modelChain.lastIndex &&
+                executedBadges.isEmpty() &&
+                createdConfirmations.isEmpty() &&
+                (httpCode == 404 || httpCode == 429 || (httpCode != null && httpCode in 500..504))
+            if (!canFallback) {
+              throw err
             }
-            out.pendingConfirmation?.let { createdConfirmations += it }
-
-            fnResponseParts.put(
-              JSONObject().put(
-                "functionResponse",
-                JSONObject().apply {
-                  put("name", fnName)
-                  put(
-                    "response",
-                    JSONObject().put("result", out.resultPayload),
-                  )
-                },
-              )
-            )
           }
-
-          contents.put(
-            JSONObject().apply {
-              put("role", "user")
-              put("parts", fnResponseParts)
-            }
-          )
         }
-
-        GeminiAgentTurnResult(
-          replyText = "Completed requested tool steps. Review the updated workspace status or confirmation cards below.",
-          executedToolBadges = executedBadges.distinct(),
-          createdConfirmations = createdConfirmations,
-        )
+        throw lastError ?: IOException("All configured Gemini models failed.")
       }
     }
 

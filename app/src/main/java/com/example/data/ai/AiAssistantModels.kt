@@ -59,6 +59,7 @@ data class AiChatMessage(
   val toolBadges: List<String> = emptyList(),
   val pendingConfirmation: AiPendingConfirmation? = null,
   val isLocalFallback: Boolean = false,
+  val modelUsed: String = "",
 )
 
 data class AiAuditGapReport(
@@ -85,8 +86,10 @@ data class AiAssistantUiState(
   val auditReport: AiAuditGapReport? = null,
 ) {
   companion object {
-    const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-    val SUPPORTED_MODELS = listOf(DEFAULT_GEMINI_MODEL)
+    const val DEFAULT_GEMINI_MODEL = "hydrogen-4-gemini"
+    const val FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite"
+    val MODEL_FALLBACK_CHAIN = listOf(DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL)
+    val SUPPORTED_MODELS = MODEL_FALLBACK_CHAIN
 
     fun isLegacyOrRemovedModel(raw: String?): Boolean {
       val clean = raw.orEmpty().trim().removePrefix("models/").lowercase()
@@ -104,6 +107,11 @@ data class AiAssistantUiState(
       } else {
         clean
       }
+    }
+
+    fun fallbackChainFor(preferredModel: String?): List<String> {
+      val primary = normalizeModelId(preferredModel)
+      return (listOf(primary) + MODEL_FALLBACK_CHAIN).distinct()
     }
   }
 }

@@ -150,18 +150,37 @@ class OtaAuditEngineTest {
   }
 
   @Test
-  fun geminiModelConfig_defaultsTo35FlashLiteAndMigratesLegacy25Models() {
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.DEFAULT_GEMINI_MODEL)
-    assertEquals(listOf("gemini-3.5-flash-lite"), AiAssistantUiState.SUPPORTED_MODELS)
+  fun geminiModelConfig_defaultsToHydrogen4With35FlashLiteFallback() {
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.DEFAULT_GEMINI_MODEL)
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.FALLBACK_GEMINI_MODEL)
+    assertEquals(
+      listOf("hydrogen-4-gemini", "gemini-3.5-flash-lite"),
+      AiAssistantUiState.MODEL_FALLBACK_CHAIN,
+    )
+    assertEquals(
+      listOf("hydrogen-4-gemini", "gemini-3.5-flash-lite"),
+      AiAssistantUiState.SUPPORTED_MODELS,
+    )
     assertFalse(AiAssistantUiState.SUPPORTED_MODELS.any { it.contains("2.5") })
 
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId(null))
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId(""))
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-flash"))
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-flash-lite"))
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("models/gemini-2.5-flash-lite"))
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-pro"))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId(null))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId(""))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("gemini-2.5-flash"))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("gemini-2.5-flash-lite"))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("models/gemini-2.5-flash-lite"))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("gemini-2.5-pro"))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("models/hydrogen-4-gemini"))
+    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("hydrogen-4-gemini"))
     assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("models/gemini-3.5-flash-lite"))
     assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-3.5-flash-lite"))
+
+    assertEquals(
+      listOf("hydrogen-4-gemini", "gemini-3.5-flash-lite"),
+      AiAssistantUiState.fallbackChainFor("hydrogen-4-gemini"),
+    )
+    assertEquals(
+      listOf("gemini-3.5-flash-lite", "hydrogen-4-gemini"),
+      AiAssistantUiState.fallbackChainFor("gemini-3.5-flash-lite"),
+    )
   }
 }

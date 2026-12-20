@@ -18,7 +18,7 @@
       "end_percent": 100
     },
     "schedule_mode": "immediate",
-    "status": "active",
+    "status": "halted",
     "force_full_rom": true,
     "url": "",
     "size": 0,
@@ -27,6 +27,17 @@
       "url": "",
       "size": 0,
       "sha256": ""
+    },
+    "halted": true,
+    "halt_reason": "Quarantined: missing verified download URL, file size, and SHA-256 checksum.",
+    "user_download": {
+      "available": false,
+      "title": "ForgeOS 3.2 • 105 (INCREMENTAL)",
+      "file_name": "ota_poco_c71_kr_incremental_100_to_105.zip",
+      "direct_url": "",
+      "size_bytes": 0,
+      "sha256": "",
+      "unavailable_reason": "Quarantined: missing verified download URL, file size, and SHA-256 checksum."
     }
   }
 ]

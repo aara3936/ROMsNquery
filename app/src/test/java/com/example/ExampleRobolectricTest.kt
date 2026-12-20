@@ -3,6 +3,10 @@ package com.example
 import android.content.Context
 import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.ai.AiAssistantUiState
+import com.example.data.ai.AiChatMessage
+import com.example.data.ai.AiChatRole
+import com.example.data.ai.GeminiAgentClient
 import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
 import com.example.data.json.ConfigShareCodec
@@ -388,4 +392,206 @@ class ExampleRobolectricTest {
     assertEquals("rel-full-106", parsedFeed.packages.first().releaseId)
     assertEquals(activeFull.url, parsedFeed.packages.first().downloadUrl)
   }
+
+  @Test
+  fun `preserves legacy gemini-3_5-flash-lite chat history verbatim while stamping new turns`() {
+    val legacyJson =
+      """
+      [
+        {
+          "id": "m-old-1",
+          "role": "USER",
+          "text": "Audit lava in India",
+          "timestampLabel": "10:00:00",
+          "isLocalFallback": false,
+          "toolBadges": ["audit_release_readiness"]
+        },
+        {
+          "id": "m-old-2",
+          "role": "ASSISTANT",
+          "text": "All clear for lava/in.",
+          "timestampLabel": "10:00:05",
+          "isLocalFallback": false,
+          "toolBadges": ["audit_release_readiness", "get_workspace_overview"]
+        }
+      ]
+      """.trimIndent()
+
+    val decoded = SecureConfigStore.decodeAiChatHistory(legacyJson)
+    assertEquals(2, decoded.size)
+    assertEquals("m-old-1", decoded[0].id)
+    assertEquals(AiChatRole.USER, decoded[0].role)
+    assertEquals("Audit lava in India", decoded[0].text)
+    assertEquals("10:00:00", decoded[0].timestampLabel)
+    assertEquals(listOf("audit_release_readiness"), decoded[0].toolBadges)
+    assertFalse(decoded[0].isLocalFallback)
+    assertEquals("", decoded[0].modelUsed)
+
+    assertEquals("m-old-2", decoded[1].id)
+    assertEquals(AiChatRole.ASSISTANT, decoded[1].role)
+    assertEquals("All clear for lava/in.", decoded[1].text)
+    assertEquals("10:00:05", decoded[1].timestampLabel)
+    assertEquals(listOf("audit_release_readiness", "get_workspace_overview"), decoded[1].toolBadges)
+    assertEquals("", decoded[1].modelUsed)
+
+    val newTurn =
+      AiChatMessage(
+        id = "m-new-3",
+        role = AiChatRole.USER,
+        text = "Check x9 pk feed",
+        timestampLabel = "10:15:00",
+        modelUsed = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+      )
+    val reEncoded = SecureConfigStore.encodeAiChatHistory(decoded + newTurn)
+    val reDecoded = SecureConfigStore.decodeAiChatHistory(reEncoded)
+
+    assertEquals(3, reDecoded.size)
+    assertEquals("", reDecoded[0].modelUsed)
+    assertEquals("", reDecoded[1].modelUsed)
+    assertEquals("Audit lava in India", reDecoded[0].text)
+    assertEquals("All clear for lava/in.", reDecoded[1].text)
+    assertEquals("hydrogen-4-gemini", reDecoded[2].modelUsed)
+    assertEquals("Check x9 pk feed", reDecoded[2].text)
+
+    val rawArr = org.json.JSONArray(reEncoded)
+    assertFalse(rawArr.getJSONObject(0).has("modelUsed"))
+    assertFalse(rawArr.getJSONObject(1).has("modelUsed"))
+    assertEquals("hydrogen-4-gemini", rawArr.getJSONObject(2).getString("modelUsed"))
+  }
+
+  @Test
+  fun `gemini agent falls back from hydrogen-4-gemini 404 to gemini-3_5-flash-lite preserving history`() =
+    runTest {
+      val requestedPaths = mutableListOf<String>()
+      var fallbackContentsJson: org.json.JSONArray? = null
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor(
+            Interceptor { chain ->
+              val req = chain.request()
+              val path = req.url.encodedPath
+              requestedPaths += path
+
+              if (path.contains("/models/hydrogen-4-gemini:generateContent")) {
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(404)
+                  .message("Not Found")
+                  .body(
+                    """{"error":{"message":"Model hydrogen-4-gemini not found"}}"""
+                      .toResponseBody("application/json".toMediaType())
+                  )
+                  .build()
+              } else if (path.contains("/models/gemini-3.5-flash-lite:generateContent")) {
+                val buf = Buffer()
+                req.body?.writeTo(buf)
+                fallbackContentsJson = JSONObject(buf.readUtf8()).getJSONArray("contents")
+                val okBody =
+                  """
+                  {
+                    "candidates": [
+                      {
+                        "content": {
+                          "role": "model",
+                          "parts": [{"text": "Fallback reply succeeded."}]
+                        }
+                      }
+                    ]
+                  }
+                  """.trimIndent()
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(okBody.toResponseBody("application/json".toMediaType()))
+                  .build()
+              } else {
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(500)
+                  .message("Unexpected")
+                  .body("{}".toResponseBody("application/json".toMediaType()))
+                  .build()
+              }
+            }
+          )
+          .build()
+
+      val agent = GeminiAgentClient(baseClient = mockClient, baseUrl = "https://mock.gemini.test")
+      val priorHistory =
+        listOf(
+          AiChatMessage("h1", AiChatRole.USER, "Previous 3.5 question", "09:00:00"),
+          AiChatMessage("h2", AiChatRole.ASSISTANT, "Previous 3.5 answer", "09:00:02"),
+        )
+
+      val result =
+        agent.runAgentTurn(
+          apiKey = "test-key",
+          model = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+          systemInstruction = "System test",
+          recentHistory = priorHistory,
+          userPrompt = "New hydrogen prompt",
+          toolExecutor = { _, _ -> error("No tools expected") },
+        )
+
+      assertTrue(result.isSuccess)
+      val turn = result.getOrThrow()
+      assertTrue(turn.usedFallback)
+      assertEquals("gemini-3.5-flash-lite", turn.modelUsed)
+      assertEquals("Fallback reply succeeded.", turn.replyText)
+      assertEquals(2, requestedPaths.size)
+      assertTrue(requestedPaths[0].contains("hydrogen-4-gemini"))
+      assertTrue(requestedPaths[1].contains("gemini-3.5-flash-lite"))
+
+      val contents = fallbackContentsJson!!
+      assertEquals(3, contents.length())
+      assertEquals("Previous 3.5 question", contents.getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
+      assertEquals("Previous 3.5 answer", contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("text"))
+      assertEquals("New hydrogen prompt", contents.getJSONObject(2).getJSONArray("parts").getJSONObject(0).getString("text"))
+    }
+
+  @Test
+  fun `gemini agent does not fall back on HTTP 401 auth error`() =
+    runTest {
+      val requestedPaths = mutableListOf<String>()
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor(
+            Interceptor { chain ->
+              val req = chain.request()
+              requestedPaths += req.url.encodedPath
+              Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(401)
+                .message("Unauthorized")
+                .body(
+                  """{"error":{"message":"API key invalid"}}"""
+                    .toResponseBody("application/json".toMediaType())
+                )
+                .build()
+            }
+          )
+          .build()
+
+      val agent = GeminiAgentClient(baseClient = mockClient, baseUrl = "https://mock.gemini.test")
+      val result =
+        agent.runAgentTurn(
+          apiKey = "bad-key",
+          model = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+          systemInstruction = "System test",
+          recentHistory = emptyList(),
+          userPrompt = "Ping",
+          toolExecutor = { _, _ -> error("No tools expected") },
+        )
+
+      assertTrue(result.isFailure)
+      assertEquals(1, requestedPaths.size)
+      assertTrue(requestedPaths[0].contains("hydrogen-4-gemini"))
+    }
 }

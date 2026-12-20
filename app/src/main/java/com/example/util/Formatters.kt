@@ -25,8 +25,18 @@ object Formatters {
   }
 
   fun isValidHttpUrl(url: String): Boolean {
-    val trimmed = url.trim().lowercase(Locale.US)
-    return trimmed.startsWith("https://") || trimmed.startsWith("http://")
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+    return try {
+      val uri = java.net.URI(trimmed)
+      val scheme = uri.scheme?.lowercase(Locale.US)
+      val host = uri.host?.trim().orEmpty()
+      (scheme == "https" || scheme == "http") &&
+        host.isNotEmpty() &&
+        (host.equals("localhost", ignoreCase = true) || host.contains('.'))
+    } catch (_: Exception) {
+      false
+    }
   }
 
   fun isValidSha256(sha: String): Boolean {

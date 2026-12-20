@@ -918,6 +918,7 @@ class GitHubOtaClient(
 
             // 3. Create UTF-8 blobs for each target file
             val treeArray = JSONArray()
+            val blobShasByPath = mutableMapOf<String, String>()
             for (write in writes) {
               val cleanPath = write.path.trim().trimStart('/')
               val normalizedText = normalizeUtf8JsonWithTrailingNewline(write.utf8Content)
@@ -939,6 +940,7 @@ class GitHubOtaClient(
                   }
                   JSONObject(body).getString("sha")
                 }
+              blobShasByPath[cleanPath] = blobSha
 
               treeArray.put(
                 JSONObject().apply {
@@ -1024,6 +1026,7 @@ class GitHubOtaClient(
                 filesCommitted = writes.size,
                 usedAtomicTreeApi = true,
                 message = "Committed ${writes.size} file(s) atomically (${newCommitSha.take(7)}).",
+                fileBlobShas = blobShasByPath.toMap(),
               )
             }
           } catch (e: Exception) {
