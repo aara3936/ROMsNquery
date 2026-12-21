@@ -191,11 +191,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val localFiles = downloadManager.listLocalPackages()
 
       val safeInitialChannel =
-        if (extendedCtx.channelFilter == ReleaseChannel.BETA || extendedCtx.channelFilter == ReleaseChannel.CB) {
-          extendedCtx.channelFilter
-        } else if (extendedCtx.channelFilter == ReleaseChannel.STABLE || extendedCtx.channelFilter == ReleaseChannel.STAGED) {
-          extendedCtx.channelFilter
-        } else null
+        when (extendedCtx.channelFilter) {
+          ReleaseChannel.STAGED, ReleaseChannel.BETA -> extendedCtx.channelFilter
+          else -> ReleaseChannel.STABLE
+        }
 
       _uiState.update { state ->
         state.copy(
@@ -538,8 +537,12 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     isWifiConnected: Boolean = _uiState.value.updater.isWifiConnected,
   ) {
     val previousUpdater = _uiState.value.updater
-    // Preserve selected User Mode track (Any Safe, Stable, Early Access, or Developer-unlocked Beta/CB).
-    val effectiveChannelFilter: ReleaseChannel? = channelFilter
+    // Default User Mode to Stable; allow optional Early Access or Beta when chosen from top-bar menu.
+    val effectiveChannelFilter: ReleaseChannel =
+      when (channelFilter) {
+        ReleaseChannel.STAGED, ReleaseChannel.BETA -> channelFilter
+        else -> ReleaseChannel.STABLE
+      }
     val deviceOrRegionChanged =
       !previousUpdater.device.trim().equals(device.trim(), ignoreCase = true) ||
         !previousUpdater.region.trim().equals(region.trim(), ignoreCase = true)
@@ -1087,12 +1090,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     }
 
     val effectiveChannelForResolver =
-      if (selectedTrack == ReleaseChannel.STABLE ||
-          selectedTrack == ReleaseChannel.STAGED ||
-          selectedTrack == ReleaseChannel.BETA ||
-          selectedTrack == ReleaseChannel.CB) {
-        selectedTrack
-      } else null
+      when (selectedTrack) {
+        ReleaseChannel.STAGED, ReleaseChannel.BETA -> selectedTrack
+        else -> ReleaseChannel.STABLE
+      }
 
     val baseResolution =
       OtaResolver.resolve(
@@ -1181,6 +1182,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   fun startOrResumeDownload(release: OtaRelease) {
     val updater = _uiState.value.updater
     if (BetaProgramManager.isApplicationRequired(release.channel)) {
+      if (release.channel == ReleaseChannel.CB) {
+        emitMessage("Closed Beta (CB) builds are managed in Developer Mode only.")
+        return
+      }
       val effectiveDev = resolveDeviceCodename(updater.device).ifBlank { release.device }
       val approved =
         BetaProgramManager.isUserApprovedForTrack(
@@ -4316,6 +4321,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   // -------------------- DEVELOPER AI ASSISTANT --------------------
 
   fun updateAiApiKeyInput(input: String) = aiHandler.updateApiKeyInput(input)
+
+  fun updateAiBaseUrlInput(input: String) = aiHandler.updateApiBaseUrlInput(input)
 
   fun toggleShowAiApiKey() = aiHandler.toggleShowApiKey()
 

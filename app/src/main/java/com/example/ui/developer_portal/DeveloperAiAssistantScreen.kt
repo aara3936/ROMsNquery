@@ -20,18 +20,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
@@ -50,9 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -95,6 +92,7 @@ import com.example.ui.theme.forgeItemMotion
 fun DeveloperAiAssistantScreen(
   uiState: OtaForgeUiState,
   onApiKeyChange: (String) -> Unit,
+  onApiBaseUrlChange: (String) -> Unit,
   onToggleShowApiKey: () -> Unit,
   onSelectModel: (String) -> Unit,
   onSaveAndTestKey: () -> Unit,
@@ -106,12 +104,9 @@ fun DeveloperAiAssistantScreen(
   onAddMemory: (AiMemoryCategory, String, String, String) -> Unit,
   onDeleteMemory: (String) -> Unit,
   onClearChat: () -> Unit,
-  onOpenExternalUrl: (String) -> Unit,
-  onCopied: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val reducedMotion = LocalPrefersReducedMotion.current
-  val clipboard = LocalClipboardManager.current
   val ai = uiState.admin.aiAssistant
   val config = uiState.gitHubConfig
   var promptInput by remember { mutableStateOf("") }
@@ -205,50 +200,37 @@ fun DeveloperAiAssistantScreen(
                 ) {
                   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                      text = "How to get & connect your Gemini API key:",
+                      text = "Device-local Gemini configuration:",
                       style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     )
                     Text(
                       text =
-                        "1. Open Google AI Studio (aistudio.google.com) and tap 'Get API key' -> 'Create API key'.\n" +
-                          "2. Paste your key below and tap 'Save & Test' (stored encrypted locally via Android Keystore).\n" +
-                          "3. Without a key or while offline, local status audits, memory, and all manual Developer tabs still work.",
+                        "1. Enter your HTTPS Gemini API endpoint URL and personal API key below.\n" +
+                          "2. Tap 'Save & Test' to store your credentials locally on this device (key encrypted via Android Keystore).\n" +
+                          "3. No default keys or API links are embedded; without a saved key, Gemini calls fail cleanly while offline local audits still work.",
                       style = MaterialTheme.typography.bodySmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                      ForgeOutlinedButton(
-                        onClick = { onOpenExternalUrl("https://aistudio.google.com/apikey") },
-                        contentPadding = PaddingValues(horizontal = 10.dp),
-                        modifier = Modifier.weight(1f).testTag("ai_open_aistudio_button"),
-                      ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Get Key in AI Studio", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                      }
-                      ForgeOutlinedButton(
-                        onClick = {
-                          clipboard.setText(AnnotatedString("https://aistudio.google.com/apikey"))
-                          onCopied("Copied Google AI Studio URL")
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.testTag("ai_copy_aistudio_url"),
-                      ) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copy AI Studio URL", modifier = Modifier.size(16.dp))
-                      }
-                    }
                   }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 ForgeTextField(
+                  value = ai.apiBaseUrlInput,
+                  onValueChange = onApiBaseUrlChange,
+                  label = { Text("Gemini API Endpoint URL (Local)") },
+                  placeholder = { Text("https://...") },
+                  singleLine = true,
+                  leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
+                  textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+                  modifier = Modifier.fillMaxWidth().testTag("ai_api_base_url_input"),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ForgeTextField(
                   value = ai.apiKeyInput,
                   onValueChange = onApiKeyChange,
-                  label = { Text("Gemini API Key") },
-                  placeholder = { Text("Paste AIza... key here") },
+                  label = { Text("Gemini API Key (Encrypted Locally)") },
+                  placeholder = { Text("Enter your Gemini API key") },
                   singleLine = true,
                   leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                   visualTransformation =
@@ -315,7 +297,12 @@ fun DeveloperAiAssistantScreen(
                   }
                   ForgeOutlinedButton(
                     onClick = onClearKey,
-                    enabled = !ai.isTestingKey && (ai.hasSavedApiKey || ai.apiKeyInput.isNotBlank()),
+                    enabled =
+                      !ai.isTestingKey &&
+                        (ai.hasSavedApiKey ||
+                          ai.hasSavedBaseUrl ||
+                          ai.apiKeyInput.isNotBlank() ||
+                          ai.apiBaseUrlInput.isNotBlank()),
                     glowColor = StatusCoral,
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier.weight(0.8f).testTag("ai_clear_key_button"),

@@ -72,11 +72,13 @@ data class AiAuditGapReport(
 
 data class AiAssistantUiState(
   val apiKeyInput: String = "",
+  val apiBaseUrlInput: String = "",
   val hasSavedApiKey: Boolean = false,
+  val hasSavedBaseUrl: Boolean = false,
   val showApiKey: Boolean = false,
   val keyStatus: AiKeyStatus = AiKeyStatus.MISSING,
   val keyStatusMessage: String =
-    "No Gemini API key saved yet. Local status checks & manual controls still work.",
+    "No Gemini API key saved on this device. Enter your API key and endpoint URL in settings to enable AI.",
   val isTestingKey: Boolean = false,
   val selectedModel: String = DEFAULT_GEMINI_MODEL,
   val isThinking: Boolean = false,

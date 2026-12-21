@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.ai.AiAssistantUiState
 import com.example.data.ai.AiChatMessage
 import com.example.data.ai.AiChatRole
+import com.example.data.ai.AiKeyStatus
 import com.example.data.ai.GeminiAgentClient
 import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
@@ -593,5 +594,170 @@ class ExampleRobolectricTest {
       assertTrue(result.isFailure)
       assertEquals(1, requestedPaths.size)
       assertTrue(requestedPaths[0].contains("hydrogen-4-gemini"))
+    }
+
+  @Test
+  fun `gemini agent fails cleanly with prompt when local key or endpoint URL is missing`() =
+    runTest {
+      var networkCalled = false
+      val guardClient =
+        OkHttpClient.Builder()
+          .addInterceptor(
+            Interceptor { chain ->
+              networkCalled = true
+              Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(500)
+                .message("Should not be called")
+                .body("{}".toResponseBody("application/json".toMediaType()))
+                .build()
+            }
+          )
+          .build()
+
+      val agent = GeminiAgentClient(baseClient = guardClient)
+
+      val missingKeyRes = agent.testApiKey(apiKey = "", apiBaseUrl = "https://mock.gemini.test")
+      assertEquals(AiKeyStatus.MISSING, missingKeyRes.status)
+      assertTrue(missingKeyRes.message.contains("Enter your Gemini API key"))
+      assertFalse(missingKeyRes.message.contains("aistudio.google.com"))
+
+      val missingUrlRes = agent.testApiKey(apiKey = "unit-test-token")
+      assertEquals(AiKeyStatus.MISSING, missingUrlRes.status)
+      assertTrue(missingUrlRes.message.contains("endpoint URL"))
+
+      val turnMissingKey =
+        agent.runAgentTurn(
+          apiKey = "",
+          model = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+          systemInstruction = "System",
+          recentHistory = emptyList(),
+          userPrompt = "Hello",
+          apiBaseUrl = "https://mock.gemini.test",
+          toolExecutor = { _, _ -> error("No tools expected") },
+        )
+      assertTrue(turnMissingKey.isFailure)
+      assertTrue(turnMissingKey.exceptionOrNull()?.message.orEmpty().contains("Enter your key"))
+
+      val turnMissingUrl =
+        agent.runAgentTurn(
+          apiKey = "unit-test-token",
+          model = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+          systemInstruction = "System",
+          recentHistory = emptyList(),
+          userPrompt = "Hello",
+          toolExecutor = { _, _ -> error("No tools expected") },
+        )
+      assertTrue(turnMissingUrl.isFailure)
+      assertTrue(turnMissingUrl.exceptionOrNull()?.message.orEmpty().contains("endpoint URL"))
+      assertFalse(networkCalled)
+    }
+
+  @Test
+  fun `gemini agent passes key via header rather than URL query parameter`() =
+    runTest {
+      var seenHeaderKey: String? = null
+      var seenQuery: String? = null
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor(
+            Interceptor { chain ->
+              val req = chain.request()
+              seenHeaderKey = req.header("x-goog-api-key")
+              seenQuery = req.url.encodedQuery
+              Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("""{"models":[{"name":"models/hydrogen-4-gemini"}]}""".toResponseBody("application/json".toMediaType()))
+                .build()
+            }
+          )
+          .build()
+
+      val agent = GeminiAgentClient(baseClient = mockClient, baseUrl = "https://mock.gemini.test")
+      val res = agent.testApiKey(apiKey = "unit-local-key", preferredModel = AiAssistantUiState.DEFAULT_GEMINI_MODEL)
+      assertEquals(AiKeyStatus.CONNECTED, res.status)
+      assertEquals("unit-local-key", seenHeaderKey)
+      assertFalse(seenQuery.orEmpty().contains("unit-local-key"))
+    }
+
+  @Test
+  fun `ai agent handler reads strictly from device-local store and prompts when none saved`() =
+    runTest {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val store = SecureConfigStore(context)
+      store.clearGeminiApiKey()
+      store.clearGeminiBaseUrl()
+
+      var state = com.example.ui.OtaForgeUiState()
+      val emitted = mutableListOf<String>()
+      val handler =
+        com.example.ui.OtaForgeAiAgentHandler(
+          scope = this,
+          configStore = store,
+          gitHubClient = com.example.data.OtaServiceLocator.gitHubClient(),
+          geminiClient = GeminiAgentClient(baseClient = OkHttpClient()),
+          bridge =
+            object : com.example.ui.AiViewModelBridge {
+              override fun currentState() = state
+              override fun updateAdminState(transform: (com.example.ui.AdminUiState) -> com.example.ui.AdminUiState) {
+                state = state.copy(admin = transform(state.admin))
+              }
+              override fun updateAiState(transform: (AiAssistantUiState) -> AiAssistantUiState) {
+                state = state.copy(admin = state.admin.copy(aiAssistant = transform(state.admin.aiAssistant)))
+              }
+              override fun upsertDevice(entry: DeviceRegistryEntry) {}
+              override fun removeDevice(codename: String) {}
+              override fun upsertRegion(entry: com.example.data.model.RegionRegistryEntry) {}
+              override fun removeRegion(code: String) {}
+              override fun updateBuilder(transform: (com.example.ui.ReleaseBuilderState) -> com.example.ui.ReleaseBuilderState) {}
+              override fun removeReleaseFromStaged(path: String, releaseId: String) {}
+              override fun setReleaseStatus(path: String, releaseId: String, status: ReleaseStatus) {}
+              override fun pushRegistryToGitHub() {}
+              override fun commitManifest(path: String) {}
+              override fun commitAllStagedManifests() {}
+              override fun releaseAndCommitFromBuilder(customCommitMessage: String?) {}
+              override fun haltBuildAcrossAllRegions(targetIncrementalOrBuild: String, reason: String) {}
+              override fun setDeveloperSection(section: com.example.ui.DeveloperSection) {}
+              override fun resolveDeviceCodename(input: String) = input
+              override fun runSimulator() {}
+              override fun persistStagedDrafts() {}
+              override fun currentUtcIso(offsetHours: Long) = "2026-12-21T00:00:00Z"
+              override fun emitMessage(msg: String) {
+                emitted += msg
+              }
+              override fun touchDeveloperActivity() {}
+            },
+        )
+
+      handler.restoreInitialAiState()
+      assertFalse(state.admin.aiAssistant.hasSavedApiKey)
+      assertFalse(state.admin.aiAssistant.hasSavedBaseUrl)
+      assertEquals(AiKeyStatus.MISSING, state.admin.aiAssistant.keyStatus)
+      assertTrue(state.admin.aiAssistant.keyStatusMessage.contains("Enter your Gemini API key"))
+
+      // Typing a key without saving locally must NOT bypass device-local storage requirement
+      handler.updateApiKeyInput("unsaved-ui-key")
+      handler.sendUserMessage("audit workspace")
+      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        for (attempt in 1..40) {
+          if (emitted.isNotEmpty() &&
+            state.admin.aiAssistant.messages.any { it.role == AiChatRole.ASSISTANT }
+          ) {
+            break
+          }
+          kotlinx.coroutines.delay(50)
+        }
+      }
+
+      assertTrue(emitted.any { it.contains("Enter & save your Gemini API key") })
+      val assistantMsg = state.admin.aiAssistant.messages.lastOrNull { it.role == AiChatRole.ASSISTANT }
+      assertTrue(assistantMsg != null)
+      assertTrue(assistantMsg!!.toolBadges.contains("Key Required"))
+      assertTrue(assistantMsg.text.contains("Enter your Gemini API key"))
     }
 }

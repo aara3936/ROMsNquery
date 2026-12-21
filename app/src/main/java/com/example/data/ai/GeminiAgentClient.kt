@@ -1,7 +1,6 @@
 package com.example.data.ai
 
 import java.io.IOException
-import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,7 +28,7 @@ data class GeminiAgentTurnResult(
 
 class GeminiAgentClient(
   baseClient: OkHttpClient,
-  private val baseUrl: String = DEFAULT_GEMINI_BASE_URL,
+  private val baseUrl: String = "",
 ) {
   private val httpClient: OkHttpClient =
     baseClient
@@ -42,22 +41,30 @@ class GeminiAgentClient(
   suspend fun testApiKey(
     apiKey: String,
     preferredModel: String = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
+    apiBaseUrl: String = baseUrl,
   ): GeminiKeyTestResult =
     withContext(Dispatchers.IO) {
       val cleanKey = apiKey.trim()
       if (cleanKey.isEmpty()) {
         return@withContext GeminiKeyTestResult(
           status = AiKeyStatus.MISSING,
-          message = "Enter a Gemini API key from Google AI Studio (aistudio.google.com -> Get API key).",
+          message = "No Gemini API key saved on this device. Enter your Gemini API key in settings to continue.",
+        )
+      }
+      val cleanBaseUrl = normalizeValidHttpsBaseUrl(apiBaseUrl)
+      if (cleanBaseUrl == null) {
+        return@withContext GeminiKeyTestResult(
+          status = AiKeyStatus.MISSING,
+          message = "No valid HTTPS Gemini API endpoint URL configured. Enter your API endpoint URL in settings to continue.",
         )
       }
       val cleanPreferred = AiAssistantUiState.normalizeModelId(preferredModel)
-      val encodedKey = URLEncoder.encode(cleanKey, "UTF-8")
-      val url = "$baseUrl/v1beta/models?pageSize=100&key=$encodedKey"
+      val url = "$cleanBaseUrl/v1beta/models?pageSize=100"
       val req =
         Request.Builder()
           .url(url)
           .get()
+          .header("x-goog-api-key", cleanKey)
           .header("User-Agent", "OTA-Forge-Android/1.0")
           .build()
 
@@ -119,15 +126,22 @@ class GeminiAgentClient(
     systemInstruction: String,
     recentHistory: List<AiChatMessage>,
     userPrompt: String,
+    apiBaseUrl: String = baseUrl,
     toolExecutor: suspend (toolName: String, args: JSONObject) -> ToolExecutionOutput,
   ): Result<GeminiAgentTurnResult> =
     withContext(Dispatchers.IO) {
       runCatching {
         val cleanKey = apiKey.trim()
-        require(cleanKey.isNotEmpty()) { "Gemini API key is missing." }
+        require(cleanKey.isNotEmpty()) {
+          "No Gemini API key saved on this device. Enter your key in settings."
+        }
+        val cleanBaseUrl =
+          normalizeValidHttpsBaseUrl(apiBaseUrl)
+            ?: throw IllegalArgumentException(
+              "No valid HTTPS Gemini API endpoint URL saved on this device. Enter your endpoint URL in settings."
+            )
         val cleanModel = AiAssistantUiState.normalizeModelId(model)
         val modelChain = AiAssistantUiState.fallbackChainFor(cleanModel)
-        val encodedKey = URLEncoder.encode(cleanKey, "UTF-8")
 
         val baseContents = JSONArray()
         recentHistory
@@ -156,7 +170,7 @@ class GeminiAgentClient(
         var lastError: Throwable? = null
         for ((modelIndex, candidateModel) in modelChain.withIndex()) {
           val isFallback = modelIndex > 0
-          val endpoint = "$baseUrl/v1beta/models/$candidateModel:generateContent?key=$encodedKey"
+          val endpoint = "$cleanBaseUrl/v1beta/models/$candidateModel:generateContent"
           val contents = JSONArray(baseContents.toString())
           val executedBadges = mutableListOf<String>()
           val createdConfirmations = mutableListOf<AiPendingConfirmation>()
@@ -180,6 +194,7 @@ class GeminiAgentClient(
                 Request.Builder()
                   .url(endpoint)
                   .header("Content-Type", "application/json; charset=utf-8")
+                  .header("x-goog-api-key", cleanKey)
                   .header("User-Agent", "OTA-Forge-Android/1.0")
                   .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                   .build()
@@ -296,6 +311,15 @@ class GeminiAgentClient(
         throw lastError ?: IOException("All configured Gemini models failed.")
       }
     }
+
+  private fun normalizeValidHttpsBaseUrl(rawUrl: String): String? {
+    val clean = rawUrl.trim().trimEnd('/')
+    if (clean.isEmpty()) return null
+    if (!clean.startsWith("https://", ignoreCase = true)) return null
+    val host = clean.removePrefix("https://").removePrefix("HTTPS://").substringBefore('/').trim()
+    if (host.isEmpty() || clean.any { it.isWhitespace() }) return null
+    return clean
+  }
 
   private fun extractErrorMessage(body: String, fallback: String): String =
     runCatching {
@@ -676,9 +700,5 @@ class GeminiAgentClient(
         )
       )
     }
-  }
-
-  companion object {
-    const val DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com"
   }
 }

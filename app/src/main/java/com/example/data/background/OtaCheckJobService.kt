@@ -98,10 +98,16 @@ class OtaCheckJobService : JobService() {
 
           val savedApplications = store.loadBetaApplications()
           val (_, savedEmail) = store.loadApplicantIdentity()
+          val requestedTrack =
+            when (ext.channelFilter) {
+              com.example.data.model.ReleaseChannel.STAGED,
+              com.example.data.model.ReleaseChannel.BETA -> ext.channelFilter
+              else -> com.example.data.model.ReleaseChannel.STABLE
+            }
           val filteredReleases =
             BetaProgramManager.filterPublicOrApprovedReleases(
               releases = releases,
-              selectedTrack = ext.channelFilter,
+              selectedTrack = requestedTrack,
               device = canonicalDevice,
               region = targetRegion,
               applicantEmail = savedEmail,
@@ -109,15 +115,22 @@ class OtaCheckJobService : JobService() {
               aliases = deviceAliases.toList(),
             )
           val effectiveChannel =
-            ext.channelFilter?.takeIf {
-              BetaProgramManager.isUserApprovedForTrack(
-                applications = savedApplications,
-                track = it,
-                device = canonicalDevice,
-                region = targetRegion,
-                applicantEmail = savedEmail,
-                aliases = deviceAliases.toList(),
-              )
+            if (requestedTrack == com.example.data.model.ReleaseChannel.BETA) {
+              if (BetaProgramManager.isUserApprovedForTrack(
+                  applications = savedApplications,
+                  track = requestedTrack,
+                  device = canonicalDevice,
+                  region = targetRegion,
+                  applicantEmail = savedEmail,
+                  aliases = deviceAliases.toList(),
+                )
+              ) {
+                requestedTrack
+              } else {
+                com.example.data.model.ReleaseChannel.STABLE
+              }
+            } else {
+              requestedTrack
             }
 
           val rawResolution =

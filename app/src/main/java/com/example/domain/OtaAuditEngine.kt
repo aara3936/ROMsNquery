@@ -262,7 +262,7 @@ object OtaAuditEngine {
     val q = userPrompt.trim().lowercase()
     val noKeyHint =
       if (!hasApiKey) {
-        "\n\nTip: Paste a Gemini API key from Google AI Studio (aistudio.google.com -> Get API key) in the API Key Setup card above and tap Save & Test to unlock full conversational AI planning and tool execution."
+        "\n\nNo Gemini API key saved on this device. Enter your Gemini API key and HTTPS endpoint URL in the API Key Setup card above and tap Save & Test to enable AI planning and tool execution."
       } else {
         "\n\n(Offline/fallback mode used because Gemini API was unreachable right now.)"
       }

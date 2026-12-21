@@ -1,6 +1,5 @@
 package com.example.ui
 
-import com.example.BuildConfig
 import com.example.data.ai.AiAssistantUiState
 import com.example.data.ai.AiAuditGapReport
 import com.example.data.ai.AiChatMessage
@@ -72,32 +71,32 @@ class OtaForgeAiAgentHandler(
   private val bridge: AiViewModelBridge,
 ) {
 
-  private fun defaultBuildConfigApiKey(): String =
-    BuildConfig.GEMINI_API_KEY.trim().takeIf { it.isNotBlank() && it != "MY_GEMINI_API_KEY" }.orEmpty()
-
   suspend fun restoreInitialAiState() {
-    val savedKey = configStore.loadGeminiApiKey()
-    val defaultKey = defaultBuildConfigApiKey()
-    val hasAnyKey = savedKey.isNotBlank() || defaultKey.isNotBlank()
+    val savedKey = configStore.loadGeminiApiKey().trim()
+    val savedBaseUrl = configStore.loadGeminiBaseUrl().trim()
+    val hasKey = savedKey.isNotBlank()
+    val hasBaseUrl = savedBaseUrl.isNotBlank()
     val savedModel = AiAssistantUiState.normalizeModelId(configStore.loadAiModel())
     val savedMemories = configStore.loadAiMemories()
     val savedMessages = configStore.loadAiChatHistory()
 
-    val keyStatus = if (hasAnyKey) AiKeyStatus.SAVED_UNVERIFIED else AiKeyStatus.MISSING
+    val keyStatus = if (hasKey) AiKeyStatus.SAVED_UNVERIFIED else AiKeyStatus.MISSING
     val keyMsg =
       when {
-        savedKey.isNotBlank() ->
+        hasKey && hasBaseUrl ->
           "Gemini API key loaded from Android Keystore. Tap Save & Test to verify live connection."
-        defaultKey.isNotBlank() ->
-          "Personal default GEMINI_API_KEY loaded from AI Studio Secrets. Tap Save & Test or send a prompt."
+        hasKey ->
+          "Gemini API key loaded locally. Enter your HTTPS API endpoint URL in settings to connect."
         else ->
-          "No Gemini API key saved yet. Add GEMINI_API_KEY in AI Studio Secrets or paste a key below."
+          "No Gemini API key saved on this device. Enter your Gemini API key and endpoint URL in settings."
       }
 
     bridge.updateAiState {
       it.copy(
         apiKeyInput = savedKey,
-        hasSavedApiKey = hasAnyKey,
+        apiBaseUrlInput = savedBaseUrl,
+        hasSavedApiKey = hasKey,
+        hasSavedBaseUrl = hasBaseUrl,
         keyStatus = keyStatus,
         keyStatusMessage = keyMsg,
         selectedModel = savedModel,
@@ -133,6 +132,11 @@ class OtaForgeAiAgentHandler(
     bridge.updateAiState { it.copy(apiKeyInput = input) }
   }
 
+  fun updateApiBaseUrlInput(input: String) {
+    bridge.touchDeveloperActivity()
+    bridge.updateAiState { it.copy(apiBaseUrlInput = input) }
+  }
+
   fun toggleShowApiKey() {
     bridge.touchDeveloperActivity()
     bridge.updateAiState { it.copy(showApiKey = !it.showApiKey) }
@@ -147,26 +151,28 @@ class OtaForgeAiAgentHandler(
 
   fun saveAndTestApiKey() {
     bridge.touchDeveloperActivity()
-    val rawKey = bridge.currentState().admin.aiAssistant.apiKeyInput.trim()
-    val defaultKey = defaultBuildConfigApiKey()
-    val effectiveKey = rawKey.ifEmpty { defaultKey }
-    val model = AiAssistantUiState.normalizeModelId(bridge.currentState().admin.aiAssistant.selectedModel)
-
-    if (effectiveKey.isEmpty()) {
-      scope.launch { configStore.clearGeminiApiKey() }
-      bridge.updateAiState {
-        it.copy(
-          hasSavedApiKey = false,
-          keyStatus = AiKeyStatus.MISSING,
-          keyStatusMessage = "Add GEMINI_API_KEY in AI Studio Secrets or paste a key from aistudio.google.com.",
-          isTestingKey = false,
-        )
-      }
-      bridge.emitMessage("Enter a Gemini API key first")
-      return
-    }
+    val ai = bridge.currentState().admin.aiAssistant
+    val rawKey = ai.apiKeyInput.trim()
+    val rawBaseUrl = ai.apiBaseUrlInput.trim().trimEnd('/')
+    val model = AiAssistantUiState.normalizeModelId(ai.selectedModel)
 
     scope.launch {
+      val storedKey = configStore.loadGeminiApiKey().trim()
+      val effectiveKey = rawKey.ifEmpty { storedKey }
+      if (effectiveKey.isEmpty()) {
+        configStore.clearGeminiApiKey()
+        bridge.updateAiState {
+          it.copy(
+            hasSavedApiKey = false,
+            keyStatus = AiKeyStatus.MISSING,
+            keyStatusMessage = "No Gemini API key saved on this device. Enter your Gemini API key to continue.",
+            isTestingKey = false,
+          )
+        }
+        bridge.emitMessage("Enter a Gemini API key first")
+        return@launch
+      }
+
       if (rawKey.isNotEmpty()) {
         val saveErr = runCatching { configStore.saveGeminiApiKey(rawKey) }.exceptionOrNull()
         if (saveErr != null) {
@@ -182,16 +188,36 @@ class OtaForgeAiAgentHandler(
           return@launch
         }
       }
+
+      val storedBaseUrl = configStore.loadGeminiBaseUrl().trim().trimEnd('/')
+      val effectiveBaseUrl = rawBaseUrl.ifEmpty { storedBaseUrl }
+      if (rawBaseUrl.isNotEmpty()) {
+        configStore.saveGeminiBaseUrl(rawBaseUrl)
+      }
+
+      if (effectiveBaseUrl.isEmpty() || !effectiveBaseUrl.startsWith("https://", ignoreCase = true)) {
+        bridge.updateAiState {
+          it.copy(
+            hasSavedApiKey = true,
+            hasSavedBaseUrl = false,
+            isTestingKey = false,
+            keyStatus = AiKeyStatus.SAVED_UNVERIFIED,
+            keyStatusMessage = "API key saved locally. Enter a valid HTTPS Gemini API endpoint URL to test.",
+          )
+        }
+        bridge.emitMessage("Enter an HTTPS API endpoint URL to test connection")
+        return@launch
+      }
+
       bridge.updateAiState {
         it.copy(
           hasSavedApiKey = true,
+          hasSavedBaseUrl = true,
           isTestingKey = true,
-          keyStatusMessage =
-            if (rawKey.isNotEmpty()) "Encrypting key & testing Gemini API..."
-            else "Testing personal default GEMINI_API_KEY from AI Studio Secrets...",
+          keyStatusMessage = "Encrypting key locally & testing Gemini API...",
         )
       }
-      val testResult = geminiClient.testApiKey(effectiveKey, model)
+      val testResult = geminiClient.testApiKey(effectiveKey, model, effectiveBaseUrl)
       val nextModel = AiAssistantUiState.normalizeModelId(testResult.resolvedModel ?: model)
       configStore.saveAiModel(nextModel)
       bridge.updateAiState {
@@ -206,9 +232,7 @@ class OtaForgeAiAgentHandler(
         when (testResult.status) {
           AiKeyStatus.CONNECTED -> "Gemini API connected"
           AiKeyStatus.INVALID -> "Gemini API key rejected — check key"
-          else ->
-            if (rawKey.isNotEmpty()) "Gemini API key saved locally"
-            else "Personal default GEMINI_API_KEY ready"
+          else -> "Gemini API key saved locally"
         }
       )
     }
@@ -218,25 +242,20 @@ class OtaForgeAiAgentHandler(
     bridge.touchDeveloperActivity()
     scope.launch {
       configStore.clearGeminiApiKey()
-      val defaultKey = defaultBuildConfigApiKey()
+      configStore.clearGeminiBaseUrl()
       bridge.updateAiState {
         it.copy(
           apiKeyInput = "",
-          hasSavedApiKey = defaultKey.isNotBlank(),
+          apiBaseUrlInput = "",
+          hasSavedApiKey = false,
+          hasSavedBaseUrl = false,
           showApiKey = false,
-          keyStatus = if (defaultKey.isNotBlank()) AiKeyStatus.SAVED_UNVERIFIED else AiKeyStatus.MISSING,
+          keyStatus = AiKeyStatus.MISSING,
           keyStatusMessage =
-            if (defaultKey.isNotBlank()) {
-              "Custom key cleared. Personal default GEMINI_API_KEY from AI Studio Secrets remains active."
-            } else {
-              "Gemini API key cleared. Local status checks & manual controls remain active."
-            },
+            "Gemini API key and endpoint cleared from device storage. Local status checks & manual controls remain active.",
         )
       }
-      bridge.emitMessage(
-        if (defaultKey.isNotBlank()) "Cleared custom key (AI Studio Secret active)"
-        else "Gemini API key cleared"
-      )
+      bridge.emitMessage("Gemini API key cleared from device")
     }
   }
 
@@ -315,13 +334,29 @@ class OtaForgeAiAgentHandler(
       configStore.saveAiChatHistory(withUser)
       val report = refreshAuditReport()
       val state = bridge.currentState()
-      val savedKey =
-        state.admin.aiAssistant.apiKeyInput
-          .trim()
-          .ifEmpty { configStore.loadGeminiApiKey() }
-          .ifEmpty { defaultBuildConfigApiKey() }
+      val savedKey = configStore.loadGeminiApiKey().trim()
+      val savedBaseUrl = configStore.loadGeminiBaseUrl().trim().trimEnd('/')
 
-      if (savedKey.isBlank()) {
+      if (savedKey.isBlank() || savedBaseUrl.isBlank()) {
+        val missingPrompt =
+          when {
+            savedKey.isBlank() ->
+              "No Gemini API key saved on this device. Enter and save your API key in Developer Setup or API Key Setup."
+            else ->
+              "No Gemini API endpoint URL saved on this device. Enter your HTTPS endpoint URL and tap Save & Test."
+          }
+        bridge.updateAiState {
+          it.copy(
+            hasSavedApiKey = savedKey.isNotBlank(),
+            hasSavedBaseUrl = savedBaseUrl.isNotBlank(),
+            keyStatus = if (savedKey.isBlank()) AiKeyStatus.MISSING else it.keyStatus,
+            keyStatusMessage = missingPrompt,
+          )
+        }
+        bridge.emitMessage(
+          if (savedKey.isBlank()) "Enter & save your Gemini API key in settings first"
+          else "Enter & save your Gemini API endpoint URL first"
+        )
         val fallbackReply =
           OtaAuditEngine.buildLocalFallbackReply(
             userPrompt = prompt,
@@ -336,7 +371,7 @@ class OtaForgeAiAgentHandler(
           )
         appendAssistantMessage(
           text = fallbackReply,
-          toolBadges = listOf("Local Audit"),
+          toolBadges = listOf("Key Required"),
           isLocalFallback = true,
         )
         return@launch
@@ -350,6 +385,7 @@ class OtaForgeAiAgentHandler(
           systemInstruction = buildSystemPrompt(state),
           recentHistory = historyBefore,
           userPrompt = prompt,
+          apiBaseUrl = savedBaseUrl,
           toolExecutor = { toolName, args ->
             bridge.updateAiState { it.copy(activeToolStatus = "Running: $toolName") }
             executeTool(toolName, args)

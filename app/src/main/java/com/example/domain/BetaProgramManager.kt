@@ -133,9 +133,11 @@ object BetaProgramManager {
   }
 
   /**
-   * Keeps public Stable & Early Access separate from Beta/CB:
-   * - Public / Stable / Early Access never leak Beta or CB builds.
-   * - Beta or CB track is ONLY returned when the user is APPROVED by the Developer.
+   * Keeps User Mode tracks isolated and keeps internal CB out of User Mode:
+   * - STABLE shows only Stable builds.
+   * - STAGED (Early Access) shows only Early Access builds.
+   * - BETA is ONLY returned when the user is APPROVED by the Developer.
+   * - CB is strictly Developer/Admin-only and returns empty in User Mode.
    */
   fun filterPublicOrApprovedReleases(
     releases: List<OtaRelease>,
@@ -146,23 +148,25 @@ object BetaProgramManager {
     applications: List<BetaApplication>,
     aliases: List<String> = emptyList(),
   ): List<OtaRelease> =
-    when {
-      isApplicationRequired(selectedTrack) -> {
+    when (selectedTrack) {
+      ReleaseChannel.BETA -> {
         val approved =
           isUserApprovedForTrack(
             applications = applications,
-            track = selectedTrack,
+            track = ReleaseChannel.BETA,
             device = device,
             region = region,
             applicantEmail = applicantEmail,
             aliases = aliases,
           )
         if (!approved) emptyList()
-        else releases.filter { it.channel == selectedTrack }
+        else releases.filter { it.channel == ReleaseChannel.BETA }
       }
-      else -> {
-        releases.filter { it.channel != ReleaseChannel.BETA && it.channel != ReleaseChannel.CB }
-      }
+      ReleaseChannel.STAGED -> releases.filter { it.channel == ReleaseChannel.STAGED }
+      ReleaseChannel.CB -> emptyList()
+      ReleaseChannel.STABLE -> releases.filter { it.channel == ReleaseChannel.STABLE }
+      null -> releases.filter { it.channel == ReleaseChannel.STABLE || it.channel == ReleaseChannel.STAGED }
+      else -> releases.filter { it.channel == ReleaseChannel.STABLE }
     }
 
   fun mergeApplications(

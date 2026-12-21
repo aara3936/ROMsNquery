@@ -201,8 +201,8 @@ fun OtaGuideDialog(
         accent = MaterialTheme.colorScheme.primary,
         title = "Checking for Updates",
         body =
-          "• Pick your phone and region, then choose Stable or Early Access anytime.\n" +
-            "• Beta and CB stay closed until the developer opens a verified update in those tracks. Once open, submit the quick Application Form so the developer can approve your access.",
+          "• User Mode checks Stable updates automatically so the main screen stays simple and focused.\n" +
+            "• Open the top-right ⋮ menu anytime for Check for updates, Early Access (if available), or Beta (when open, with a quick Application Form for developer approval).",
       ),
       GuideItem(
         topic = GuideTopic.USER,

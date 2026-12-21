@@ -19,11 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
@@ -55,12 +53,11 @@ import com.example.data.json.OtaJsonCodec
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.ReleaseChannel
-import com.example.domain.TrackAvailability
 import com.example.ui.components.ForgeButton
-import com.example.ui.components.ForgeFilterChip
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.ForgeOutlinedButton
 import com.example.ui.components.ForgeSwitch
+import com.example.ui.components.ForgeTextButton
 import com.example.ui.components.ForgeTextField
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
@@ -73,137 +70,54 @@ import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.SystemFontCaption
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Subtle single-line track indicator shown ONLY when Early Access or Beta is actively selected.
+ */
 @Composable
-internal fun UserUpdateTrackCard(
-  device: String,
-  region: String,
-  selectedChannel: ReleaseChannel?,
-  trackAvailability: TrackAvailability,
-  betaApplication: BetaApplication?,
-  cbApplication: BetaApplication?,
-  onSelectChannel: (ReleaseChannel?) -> Unit,
-  onOpenApplicationForm: (ReleaseChannel) -> Unit,
+internal fun ActiveTrackIndicatorBanner(
+  activeTrack: ReleaseChannel,
+  onSwitchToStable: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  SectionCard(
-    title = "Update Track",
-    subtitle = "Stable and Early Access stay ready. Beta and CB open only when an active test update is released for your phone.",
-    trailing = {
-      Icon(
-        imageVector = Icons.Filled.Science,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-    },
+  val accent =
+    if (activeTrack == ReleaseChannel.BETA) MaterialTheme.colorScheme.secondary
+    else MaterialTheme.colorScheme.primary
+  Surface(
+    shape = ForgeShapeTokens.Small,
+    color = accent.copy(alpha = 0.10f),
+    border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+    modifier = modifier.fillMaxWidth().testTag("user_active_track_indicator"),
   ) {
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      ForgeFilterChip(
-        selected = selectedChannel == null,
-        onClick = { onSelectChannel(null) },
-        label = { Text("Any Safe") },
-        modifier = Modifier.testTag("user_track_any"),
-      )
-
-      ForgeFilterChip(
-        selected = selectedChannel == ReleaseChannel.STABLE,
-        onClick = { onSelectChannel(ReleaseChannel.STABLE) },
-        label = { Text("Stable") },
-        modifier = Modifier.testTag("user_track_stable"),
-      )
-
-      ForgeFilterChip(
-        selected = selectedChannel == ReleaseChannel.STAGED,
-        onClick = { onSelectChannel(ReleaseChannel.STAGED) },
-        label = { Text("Early Access") },
-        modifier = Modifier.testTag("user_track_staged"),
-      )
-
-      val betaOpen = trackAvailability.betaOpen
-      val betaChipText =
-        when {
-          !betaOpen -> "Beta (Closed)"
-          betaApplication?.status == BetaApplicationStatus.APPROVED -> "Beta • Approved"
-          betaApplication?.status == BetaApplicationStatus.PENDING -> "Beta • Pending"
-          betaApplication?.status == BetaApplicationStatus.DECLINED -> "Beta • Declined"
-          else -> "Beta • Open (Apply)"
-        }
-      ForgeFilterChip(
-        selected = selectedChannel == ReleaseChannel.BETA,
-        enabled = betaOpen,
-        onClick = {
-          onSelectChannel(ReleaseChannel.BETA)
-          if (betaApplication == null) {
-            onOpenApplicationForm(ReleaseChannel.BETA)
-          }
-        },
-        leadingIcon = {
-          Icon(
-            imageVector =
-              when {
-                !betaOpen -> Icons.Filled.Lock
-                betaApplication?.status == BetaApplicationStatus.APPROVED -> Icons.Filled.CheckCircle
-                else -> Icons.Filled.PersonAdd
-              },
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-          )
-        },
-        label = { Text(betaChipText) },
-        glowColor =
-          if (betaApplication?.status == BetaApplicationStatus.APPROVED) StatusEmerald
-          else MaterialTheme.colorScheme.secondary,
-        modifier = Modifier.testTag("user_track_beta"),
-      )
-
-      val cbOpen = trackAvailability.cbOpen
-      val cbChipText =
-        when {
-          !cbOpen -> "CB (Closed)"
-          cbApplication?.status == BetaApplicationStatus.APPROVED -> "CB • Approved"
-          cbApplication?.status == BetaApplicationStatus.PENDING -> "CB • Pending"
-          cbApplication?.status == BetaApplicationStatus.DECLINED -> "CB • Declined"
-          else -> "CB • Open (Apply)"
-        }
-      ForgeFilterChip(
-        selected = selectedChannel == ReleaseChannel.CB,
-        enabled = cbOpen,
-        onClick = {
-          onSelectChannel(ReleaseChannel.CB)
-          if (cbApplication == null) {
-            onOpenApplicationForm(ReleaseChannel.CB)
-          }
-        },
-        leadingIcon = {
-          Icon(
-            imageVector =
-              when {
-                !cbOpen -> Icons.Filled.Lock
-                cbApplication?.status == BetaApplicationStatus.APPROVED -> Icons.Filled.CheckCircle
-                else -> Icons.Filled.PersonAdd
-              },
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-          )
-        },
-        label = { Text(cbChipText) },
-        glowColor =
-          if (cbApplication?.status == BetaApplicationStatus.APPROVED) StatusEmerald
-          else MaterialTheme.colorScheme.secondary,
-        modifier = Modifier.testTag("user_track_cb"),
-      )
-    }
-
-    if (!trackAvailability.betaOpen && !trackAvailability.cbOpen) {
-      Spacer(modifier = Modifier.height(8.dp))
-      Text(
-        text =
-          "Beta and CB are closed right now because no verified Beta or CB update has been opened for ${device.ifBlank { "this phone" }} (${region.uppercase()}).",
-        style = SystemFontCaption,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.weight(1f),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Science,
+          contentDescription = null,
+          tint = accent,
+          modifier = Modifier.size(16.dp),
+        )
+        Text(
+          text = "Checking ${activeTrack.label} track",
+          style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      ForgeTextButton(
+        onClick = onSwitchToStable,
+        modifier = Modifier.testTag("user_switch_back_stable_button"),
+      ) {
+        Text("Use Stable")
+      }
     }
   }
 }
@@ -248,7 +162,7 @@ internal fun BetaEnrollmentBannerCard(
         )
       null ->
         Quad(
-          "${track.label} Is Open — Apply to Join",
+          "${track.label} Program — Apply to Join",
           "APPLICATION REQUIRED",
           MaterialTheme.colorScheme.primary,
           Icons.Filled.PersonAdd,
@@ -266,7 +180,7 @@ internal fun BetaEnrollmentBannerCard(
       BetaApplicationStatus.APPROVED -> {
         Text(
           text =
-            "Approved for ${application.applicantName} (${application.applicantEmail}). Your ${track.label} update and download controls are now unlocked.",
+            "Approved for ${application.applicantName} (${application.applicantEmail}). Your ${track.label} update and download controls are unlocked.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurface,
         )
@@ -280,7 +194,7 @@ internal fun BetaEnrollmentBannerCard(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "If the developer reviews requests from another device, copy or share your request code so they can approve you right away:",
+          text = "If reviewed on another device, copy or share your request code so the developer can approve you right away:",
           style = SystemFontCaption,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -340,7 +254,7 @@ internal fun BetaEnrollmentBannerCard(
         Text(
           text =
             buildString {
-              append("The developer did not select your phone for this ${track.label} group.")
+              append("The developer did not select your phone for this ${track.label} round.")
               if (application.reviewNote.isNotBlank()) {
                 append(" Note: ${application.reviewNote}")
               }
@@ -371,7 +285,7 @@ internal fun BetaEnrollmentBannerCard(
       null -> {
         Text(
           text =
-            "The developer opened a ${track.label} release for this phone. Fill in the short application form so they can choose who receives this test download.",
+            "A ${track.label} release is open for this phone. Fill in the short application form so the developer can approve your download access.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

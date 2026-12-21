@@ -14,10 +14,13 @@ import com.example.data.model.ScheduleMode
 import com.example.domain.BetaProgramManager
 import com.example.domain.BulkAdminAction
 import com.example.domain.OtaAdminOperations
+import com.example.domain.OtaIntegrityGuard
+import com.example.domain.OtaResolver
 import com.example.domain.ScheduleWatchCategory
 import com.example.domain.UpdateQueryFilter
 import com.example.domain.UpdateQueryPreset
 import com.example.domain.UpdateQuerySort
+import com.example.domain.UpdateResolution
 import com.example.ui.DeveloperSection
 import com.example.ui.UpdaterUiState
 import com.example.util.Formatters
@@ -114,25 +117,37 @@ class AdminUpgradeAndQueriesTest {
   }
 
   @Test
-  fun userMode_exposesStableAndEarlyAccess_andGatesBetaCbBehindReleaseAndApproval() {
+  fun userMode_defaultsToStable_hidesTrackPillRow_andUsesOverflowMenuForOptionalTracks() {
     val defaultUpdater = UpdaterUiState()
-    assertTrue(defaultUpdater.channelFilter == null)
+    assertEquals(ReleaseChannel.STABLE, defaultUpdater.channelFilter)
     assertEquals("Early Access", ReleaseChannel.STAGED.label)
 
     val userScreenFile = File("src/main/java/com/example/ui/user_portal/UserPortalScreen.kt")
     val trackCardsFile = File("src/main/java/com/example/ui/user_portal/UserBetaApplicationCards.kt")
-    if (userScreenFile.exists() && trackCardsFile.exists()) {
+    val mainActivityFile = File("src/main/java/com/example/MainActivity.kt")
+    if (userScreenFile.exists() && trackCardsFile.exists() && mainActivityFile.exists()) {
       val screenSource = userScreenFile.readText()
       val cardsSource = trackCardsFile.readText()
+      val activitySource = mainActivityFile.readText()
+
+      // No cluttered track pill row or locked-state helper wall in /user
       assertFalse("UserPortalScreen must not show Preferred Channel", screenSource.contains("Preferred Channel"))
       assertFalse("UserPortalScreen must not iterate ReleaseChannel.entries", screenSource.contains("ReleaseChannel.entries"))
-      assertFalse("User track card must not expose Canary", cardsSource.contains("Canary"))
-      assertFalse("User track card must not expose Hotfix", cardsSource.contains("Hotfix"))
-      assertTrue("User track card must expose Stable", cardsSource.contains("\"Stable\""))
-      assertTrue("User track card must expose Early Access", cardsSource.contains("\"Early Access\""))
-      assertTrue("User track card must gate Beta", cardsSource.contains("Beta (Closed)"))
-      assertTrue("User track card must gate CB", cardsSource.contains("CB (Closed)"))
-      assertTrue("UserPortalScreen must wire BetaApplicationFormDialog", screenSource.contains("BetaApplicationFormDialog"))
+      assertFalse("UserPortalScreen must not render UserUpdateTrackCard pill row", screenSource.contains("UserUpdateTrackCard"))
+      assertFalse("Track cards must not include Any Safe pill", cardsSource.contains("Any Safe"))
+      assertFalse("Track cards must not include Beta (Closed) pill", cardsSource.contains("Beta (Closed)"))
+      assertFalse("Track cards must not include CB (Closed) pill", cardsSource.contains("CB (Closed)"))
+      assertFalse("Track cards must not expose Canary", cardsSource.contains("Canary"))
+      assertFalse("Track cards must not expose Hotfix", cardsSource.contains("Hotfix"))
+      assertTrue("UserPortalScreen must show subtle active indicator only when Early Access/Beta selected", screenSource.contains("ActiveTrackIndicatorBanner"))
+      assertTrue("UserPortalScreen must keep BetaApplicationFormDialog", screenSource.contains("BetaApplicationFormDialog"))
+
+      // Top-right overflow menu (⋮) with Check for updates, Early Access, Beta (and NO CB)
+      assertTrue("MainActivity must provide user overflow menu button", activitySource.contains("user_overflow_menu_button"))
+      assertTrue("MainActivity overflow menu must include Check for updates", activitySource.contains("\"Check for updates\""))
+      assertTrue("MainActivity overflow menu must gate Early Access", activitySource.contains("earlyAccessOpen"))
+      assertTrue("MainActivity overflow menu must gate Beta", activitySource.contains("betaOpen"))
+      assertFalse("MainActivity overflow menu must keep CB out of User Mode", activitySource.contains("ReleaseChannel.CB"))
     }
   }
 
@@ -452,5 +467,94 @@ class AdminUpgradeAndQueriesTest {
     assertEquals(1, merged.size)
     assertEquals(BetaApplicationStatus.APPROVED, merged.first().status)
     assertEquals("Welcome to CB", merged.first().reviewNote)
+  }
+
+  @Test
+  fun earlyAccessAndBeta_preserveOtaIntegrityGuardBuildHaltedAndKeepCbOutOfUserMode() {
+    val badEarlyAccess =
+      sampleRelease(
+        id = "r-ea-empty-sha",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.STAGED,
+        sha256 = Formatters.EMPTY_FILE_SHA256,
+      )
+    val badBetaZeroSize =
+      sampleRelease(
+        id = "r-beta-zero-size",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.BETA,
+        sizeBytes = 0L,
+      )
+    val badEarlyHttp =
+      sampleRelease(
+        id = "r-ea-http",
+        device = "lava",
+        region = "in",
+        channel = ReleaseChannel.STAGED,
+        url = "http://insecure.example.org/rom.zip",
+      )
+    val validCb = sampleRelease("r-cb-internal", device = "lava", region = "in", channel = ReleaseChannel.CB)
+
+    // Unverified Early Access and Beta entries stay unavailable in overflow track availability
+    val avail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(badEarlyAccess, badBetaZeroSize, badEarlyHttp, validCb),
+        device = "lava",
+        region = "in",
+      )
+    assertFalse(avail.earlyAccessOpen)
+    assertFalse(avail.betaOpen)
+
+    // CB is strictly excluded from User Mode even if selected directly
+    assertTrue(
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = listOf(validCb),
+        selectedTrack = ReleaseChannel.CB,
+        device = "lava",
+        region = "in",
+        applicantEmail = "alice@example.com",
+        applications =
+          listOf(
+            BetaApplication(
+              applicationId = "app-cb",
+              applicantName = "Alice",
+              applicantEmail = "alice@example.com",
+              device = "lava",
+              region = "in",
+              track = ReleaseChannel.CB,
+              status = BetaApplicationStatus.APPROVED,
+            )
+          ),
+      ).isEmpty(),
+    )
+
+    // Resolving Early Access or approved Beta with bad artifacts still triggers BuildHalted
+    val eaRes =
+      OtaIntegrityGuard.guardUserDownloadResolution(
+        OtaResolver.resolve(
+          releases = listOf(badEarlyAccess),
+          device = "lava",
+          region = "in",
+          currentIncremental = "100",
+          channelFilter = ReleaseChannel.STAGED,
+          clientBucket = 12,
+        )
+      )
+    assertTrue(eaRes is UpdateResolution.BuildHalted)
+
+    val betaRes =
+      OtaIntegrityGuard.guardUserDownloadResolution(
+        OtaResolver.resolve(
+          releases = listOf(badBetaZeroSize),
+          device = "lava",
+          region = "in",
+          currentIncremental = "100",
+          channelFilter = ReleaseChannel.BETA,
+          clientBucket = 12,
+        )
+      )
+    assertTrue(betaRes is UpdateResolution.BuildHalted)
   }
 }

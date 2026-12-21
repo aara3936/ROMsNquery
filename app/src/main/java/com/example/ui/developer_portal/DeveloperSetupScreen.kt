@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Save
@@ -107,6 +108,7 @@ fun DeveloperSetupScreen(
   onCopied: (String) -> Unit = {},
   onNavigateSection: (DeveloperSection) -> Unit = {},
   onAiApiKeyChange: (String) -> Unit = {},
+  onAiBaseUrlChange: (String) -> Unit = {},
   onToggleShowAiApiKey: () -> Unit = {},
   onSaveAndTestAiApiKey: () -> Unit = {},
   onClearAiApiKey: () -> Unit = {},
@@ -694,7 +696,7 @@ fun DeveloperSetupScreen(
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "4. AI Assistant & Gemini API Key",
-          subtitle = "Get a free key at aistudio.google.com -> Get API key, paste here, and tap Save & Test",
+          subtitle = "Enter your HTTPS API endpoint URL and Gemini API key to store encrypted on-device",
           accentColor = aiStatusColor,
           trailing = {
             StatusBadge(text = ai.keyStatus.label, color = aiStatusColor)
@@ -707,10 +709,22 @@ fun DeveloperSetupScreen(
           )
           Spacer(modifier = Modifier.height(8.dp))
           ForgeTextField(
+            value = ai.apiBaseUrlInput,
+            onValueChange = onAiBaseUrlChange,
+            label = { Text("Gemini API Endpoint URL (Local)") },
+            placeholder = { Text("https://...") },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+            glowColor = aiStatusColor,
+            modifier = Modifier.fillMaxWidth().testTag("setup_ai_base_url_input"),
+          )
+          Spacer(modifier = Modifier.height(8.dp))
+          ForgeTextField(
             value = ai.apiKeyInput,
             onValueChange = onAiApiKeyChange,
             label = { Text("Gemini API Key (Encrypted Locally)") },
-            placeholder = { Text("Paste AIza... key from Google AI Studio") },
+            placeholder = { Text("Enter your Gemini API key") },
             singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
             visualTransformation =
@@ -748,7 +762,12 @@ fun DeveloperSetupScreen(
             }
             ForgeOutlinedButton(
               onClick = onClearAiApiKey,
-              enabled = !ai.isTestingKey && (ai.hasSavedApiKey || ai.apiKeyInput.isNotBlank()),
+              enabled =
+                !ai.isTestingKey &&
+                  (ai.hasSavedApiKey ||
+                    ai.hasSavedBaseUrl ||
+                    ai.apiKeyInput.isNotBlank() ||
+                    ai.apiBaseUrlInput.isNotBlank()),
               glowColor = StatusCoral,
               contentPadding = PaddingValues(horizontal = 10.dp),
               modifier = Modifier.weight(0.75f).testTag("setup_ai_clear_button"),
@@ -757,29 +776,15 @@ fun DeveloperSetupScreen(
             }
           }
           Spacer(modifier = Modifier.height(8.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ForgeOutlinedButton(
+            onClick = { onNavigateSection(DeveloperSection.ASSISTANT) },
+            glowColor = MaterialTheme.colorScheme.secondary,
+            contentPadding = PaddingValues(horizontal = 10.dp),
+            modifier = Modifier.fillMaxWidth().testTag("setup_open_ai_tab_button"),
           ) {
-            ForgeOutlinedButton(
-              onClick = { onOpenExternalUrl("https://aistudio.google.com/apikey") },
-              contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).testTag("setup_open_aistudio_button"),
-            ) {
-              Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Google AI Studio", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            ForgeOutlinedButton(
-              onClick = { onNavigateSection(DeveloperSection.ASSISTANT) },
-              glowColor = MaterialTheme.colorScheme.secondary,
-              contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1f).testTag("setup_open_ai_tab_button"),
-            ) {
-              Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Open AI Assistant", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Open AI Assistant", maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
       }

@@ -54,7 +54,7 @@ data class UpdaterUiState(
   val device: String = "",
   val region: String = "in",
   val currentIncremental: String = "100",
-  val channelFilter: ReleaseChannel? = null,
+  val channelFilter: ReleaseChannel? = ReleaseChannel.STABLE,
   val clientBucket: Int = 12,
   val cacheBust: Boolean = true,
   // Consumer Device Context for OEM Compatibility Gates

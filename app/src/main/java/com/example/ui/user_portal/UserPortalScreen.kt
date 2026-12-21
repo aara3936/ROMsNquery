@@ -220,17 +220,6 @@ fun UserPortalScreen(
         aliases = deviceAliases,
       )
     }
-  val cbApplication =
-    remember(updater.applications, effectiveDevice, updater.region, updater.applicantEmail, deviceAliases) {
-      BetaProgramManager.findMatchingApplication(
-        applications = updater.applications,
-        track = ReleaseChannel.CB,
-        device = effectiveDevice,
-        region = updater.region,
-        applicantEmail = updater.applicantEmail,
-        aliases = deviceAliases,
-      )
-    }
 
   if (updater.showBetaApplicationDialog) {
     BetaApplicationFormDialog(
@@ -249,10 +238,15 @@ fun UserPortalScreen(
     remember(updater.fetchedReleases) {
       updater.fetchedReleases.associateBy { it.releaseId }
     }
+  val activeTrack =
+    when (updater.channelFilter) {
+      ReleaseChannel.STAGED, ReleaseChannel.BETA -> updater.channelFilter
+      else -> ReleaseChannel.STABLE
+    }
   val visibleReleases =
     remember(
       updater.fetchedReleases,
-      updater.channelFilter,
+      activeTrack,
       effectiveDevice,
       updater.region,
       updater.applicantEmail,
@@ -261,7 +255,7 @@ fun UserPortalScreen(
     ) {
       BetaProgramManager.filterPublicOrApprovedReleases(
         releases = updater.fetchedReleases,
-        selectedTrack = updater.channelFilter,
+        selectedTrack = activeTrack,
         device = effectiveDevice,
         region = updater.region,
         applicantEmail = updater.applicantEmail,
@@ -272,7 +266,7 @@ fun UserPortalScreen(
   val visibleDownloadPackages =
     remember(
       updater.userDownloadPackages,
-      updater.channelFilter,
+      activeTrack,
       effectiveDevice,
       updater.region,
       updater.applicantEmail,
@@ -280,18 +274,20 @@ fun UserPortalScreen(
       deviceAliases,
     ) {
       updater.userDownloadPackages.filter { pkg ->
-        if (BetaProgramManager.isApplicationRequired(pkg.channel)) {
-          updater.channelFilter == pkg.channel &&
-            BetaProgramManager.isUserApprovedForTrack(
-              applications = updater.applications,
-              track = pkg.channel,
-              device = effectiveDevice,
-              region = updater.region,
-              applicantEmail = updater.applicantEmail,
-              aliases = deviceAliases,
-            )
-        } else {
-          updater.channelFilter == null || updater.channelFilter == pkg.channel
+        when (pkg.channel) {
+          ReleaseChannel.BETA ->
+            activeTrack == ReleaseChannel.BETA &&
+              BetaProgramManager.isUserApprovedForTrack(
+                applications = updater.applications,
+                track = ReleaseChannel.BETA,
+                device = effectiveDevice,
+                region = updater.region,
+                applicantEmail = updater.applicantEmail,
+                aliases = deviceAliases,
+              )
+          ReleaseChannel.STAGED -> activeTrack == ReleaseChannel.STAGED
+          ReleaseChannel.STABLE -> activeTrack == ReleaseChannel.STABLE
+          else -> false
         }
       }
     }
@@ -349,49 +345,15 @@ fun UserPortalScreen(
       }
     }
 
-    // 2b. Update Track Selector (Stable, Early Access, and Developer-gated Beta / CB)
-    item(key = "user_update_tracks") {
-      Column(
-        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        UserUpdateTrackCard(
-          device = updater.device.ifBlank { effectiveDevice },
-          region = updater.region,
-          selectedChannel = updater.channelFilter,
-          trackAvailability = trackAvailability,
-          betaApplication = betaApplication,
-          cbApplication = cbApplication,
-          onSelectChannel = { nextTrack ->
-            onUpdateContext(
-              updater.device,
-              updater.region,
-              nextTrack,
-              updater.cacheBust,
-            )
-          },
-          onOpenApplicationForm = onOpenApplicationForm,
-        )
-
-        val bannerTrack =
-          when {
-            updater.channelFilter == ReleaseChannel.BETA && trackAvailability.betaOpen -> ReleaseChannel.BETA
-            updater.channelFilter == ReleaseChannel.CB && trackAvailability.cbOpen -> ReleaseChannel.CB
-            updater.channelFilter == ReleaseChannel.BETA || updater.channelFilter == ReleaseChannel.CB -> updater.channelFilter
-            trackAvailability.betaOpen -> ReleaseChannel.BETA
-            trackAvailability.cbOpen -> ReleaseChannel.CB
-            else -> null
-          }
-        if (bannerTrack != null && trackAvailability.isTrackOpen(bannerTrack)) {
-          val matchingBannerApp =
-            if (bannerTrack == ReleaseChannel.CB) cbApplication else betaApplication
-          BetaEnrollmentBannerCard(
-            track = bannerTrack,
-            device = updater.device.ifBlank { effectiveDevice },
-            region = updater.region,
-            application = matchingBannerApp,
-            onOpenApplicationForm = onOpenApplicationForm,
-            onRefreshStatus = onCheckUpdates,
+    // 2b. Subtle optional track indicator (shown ONLY when Early Access or Beta is actively selected)
+    if (activeTrack == ReleaseChannel.STAGED || activeTrack == ReleaseChannel.BETA) {
+      item(key = "user_active_track_note") {
+        Column(
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          ActiveTrackIndicatorBanner(
+            activeTrack = activeTrack,
             onSwitchToStable = {
               onUpdateContext(
                 updater.device,
@@ -400,8 +362,26 @@ fun UserPortalScreen(
                 updater.cacheBust,
               )
             },
-            onCopied = onShowMessage,
           )
+          if (activeTrack == ReleaseChannel.BETA && trackAvailability.betaOpen) {
+            BetaEnrollmentBannerCard(
+              track = ReleaseChannel.BETA,
+              device = updater.device.ifBlank { effectiveDevice },
+              region = updater.region,
+              application = betaApplication,
+              onOpenApplicationForm = onOpenApplicationForm,
+              onRefreshStatus = onCheckUpdates,
+              onSwitchToStable = {
+                onUpdateContext(
+                  updater.device,
+                  updater.region,
+                  ReleaseChannel.STABLE,
+                  updater.cacheBust,
+                )
+              },
+              onCopied = onShowMessage,
+            )
+          }
         }
       }
     }

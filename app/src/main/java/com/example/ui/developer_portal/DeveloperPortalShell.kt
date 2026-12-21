@@ -584,6 +584,7 @@ fun DeveloperPortalShell(
                       onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                       onNavigateSection = viewModel::setDeveloperSection,
                       onAiApiKeyChange = viewModel::updateAiApiKeyInput,
+                      onAiBaseUrlChange = viewModel::updateAiBaseUrlInput,
                       onToggleShowAiApiKey = viewModel::toggleShowAiApiKey,
                       onSaveAndTestAiApiKey = viewModel::saveAndTestAiApiKey,
                       onClearAiApiKey = viewModel::clearAiApiKey,
@@ -713,6 +714,7 @@ fun DeveloperPortalShell(
                     DeveloperAiAssistantScreen(
                       uiState = uiState,
                       onApiKeyChange = viewModel::updateAiApiKeyInput,
+                      onApiBaseUrlChange = viewModel::updateAiBaseUrlInput,
                       onToggleShowApiKey = viewModel::toggleShowAiApiKey,
                       onSelectModel = viewModel::selectAiModel,
                       onSaveAndTestKey = viewModel::saveAndTestAiApiKey,
@@ -724,12 +726,6 @@ fun DeveloperPortalShell(
                       onAddMemory = viewModel::addAiMemory,
                       onDeleteMemory = viewModel::deleteAiMemory,
                       onClearChat = viewModel::clearAiChatHistory,
-                      onOpenExternalUrl = { url ->
-                        openExternalUrl(context, url) { err ->
-                          scope.launch { snackbarHostState.showSnackbar(err) }
-                        }
-                      },
-                      onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     )
                   }
                 }

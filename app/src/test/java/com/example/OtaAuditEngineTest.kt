@@ -146,7 +146,9 @@ class OtaAuditEngineTest {
       )
 
     assertTrue(reply.contains("Local Workspace Audit Summary"))
-    assertTrue(reply.contains("aistudio.google.com"))
+    assertTrue(reply.contains("Enter your Gemini API key"))
+    assertFalse(reply.contains("aistudio.google.com"))
+    assertFalse(reply.contains("generativelanguage.googleapis.com"))
   }
 
   @Test

@@ -77,6 +77,7 @@ class SecureConfigStore(private val context: Context) {
     val TELEMETRY_WEBHOOK_URL = stringPreferencesKey("telemetry_webhook_url")
     val TELEMETRY_STATS_JSON = stringPreferencesKey("telemetry_stats_json")
     val ENCRYPTED_GEMINI_API_KEY = stringPreferencesKey("gemini_encrypted_api_key")
+    val GEMINI_API_BASE_URL = stringPreferencesKey("gemini_api_base_url")
     val AI_SELECTED_MODEL = stringPreferencesKey("ai_selected_model")
     val AI_MEMORIES_JSON = stringPreferencesKey("ai_memories_json")
     val AI_CHAT_HISTORY_JSON = stringPreferencesKey("ai_chat_history_json")
@@ -86,7 +87,7 @@ class SecureConfigStore(private val context: Context) {
   }
 
   data class ExtendedUpdaterContext(
-    val channelFilter: ReleaseChannel? = null,
+    val channelFilter: ReleaseChannel? = ReleaseChannel.STABLE,
     val carrierSku: String = "",
     val hardwareRevision: String = "",
     val nvId: String = "",
@@ -276,7 +277,7 @@ class SecureConfigStore(private val context: Context) {
     val prefs = context.otaDataStore.data.first()
     val chRaw = prefs[Keys.LAST_CHANNEL_FILTER]
     val channel =
-      if (chRaw.isNullOrBlank()) null else ReleaseChannel.fromWire(chRaw)
+      if (chRaw.isNullOrBlank()) ReleaseChannel.STABLE else ReleaseChannel.fromWire(chRaw)
     return ExtendedUpdaterContext(
       channelFilter = channel,
       carrierSku = prefs[Keys.LAST_CARRIER_SKU] ?: "",
@@ -373,6 +374,25 @@ class SecureConfigStore(private val context: Context) {
 
   suspend fun clearGeminiApiKey() {
     context.otaDataStore.edit { prefs -> prefs.remove(Keys.ENCRYPTED_GEMINI_API_KEY) }
+  }
+
+  suspend fun saveGeminiBaseUrl(baseUrl: String) {
+    val clean = baseUrl.trim().trimEnd('/')
+    context.otaDataStore.edit { prefs ->
+      if (clean.isEmpty()) {
+        prefs.remove(Keys.GEMINI_API_BASE_URL)
+      } else {
+        prefs[Keys.GEMINI_API_BASE_URL] = clean
+      }
+    }
+  }
+
+  suspend fun loadGeminiBaseUrl(): String {
+    return (context.otaDataStore.data.first()[Keys.GEMINI_API_BASE_URL] ?: "").trim().trimEnd('/')
+  }
+
+  suspend fun clearGeminiBaseUrl() {
+    context.otaDataStore.edit { prefs -> prefs.remove(Keys.GEMINI_API_BASE_URL) }
   }
 
   suspend fun saveAiModel(model: String) {

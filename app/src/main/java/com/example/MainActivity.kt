@@ -19,8 +19,17 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -45,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.util.Consumer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.ReleaseChannel
+import com.example.domain.BetaProgramManager
 import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeViewModel
 import com.example.ui.PortalRoute
@@ -168,6 +180,52 @@ fun OtaForgeRootScreen(
         }
 
         PortalRoute.USER -> {
+          val updaterState = uiState.updater
+          val matchedTopDevice =
+            remember(uiState.admin.devices, updaterState.device) {
+              val clean = updaterState.device.trim()
+              uiState.admin.devices.firstOrNull { entry ->
+                entry.codename.equals(clean, ignoreCase = true) ||
+                  entry.displayName.equals(clean, ignoreCase = true) ||
+                  entry.aliases.any { it.equals(clean, ignoreCase = true) }
+              }
+            }
+          val topEffectiveDevice =
+            matchedTopDevice?.codename?.trim()?.lowercase()?.ifBlank { updaterState.device.trim().lowercase() }
+              ?: updaterState.device.trim().lowercase()
+          val topAliases =
+            remember(matchedTopDevice, updaterState.device) {
+              buildList {
+                if (updaterState.device.isNotBlank()) add(updaterState.device.trim())
+                matchedTopDevice?.let { entry ->
+                  if (entry.codename.isNotBlank()) add(entry.codename)
+                  if (entry.displayName.isNotBlank()) add(entry.displayName)
+                  entry.aliases.filter { it.isNotBlank() }.forEach { add(it.trim()) }
+                }
+              }
+            }
+          val topTrackAvailability =
+            remember(updaterState.fetchedReleases, topEffectiveDevice, updaterState.region, topAliases) {
+              BetaProgramManager.computeTrackAvailability(
+                releases = updaterState.fetchedReleases,
+                device = topEffectiveDevice,
+                region = updaterState.region,
+                aliases = topAliases,
+              )
+            }
+          val topBetaApplication =
+            remember(updaterState.applications, topEffectiveDevice, updaterState.region, updaterState.applicantEmail, topAliases) {
+              BetaProgramManager.findMatchingApplication(
+                applications = updaterState.applications,
+                track = ReleaseChannel.BETA,
+                device = topEffectiveDevice,
+                region = updaterState.region,
+                applicantEmail = updaterState.applicantEmail,
+                aliases = topAliases,
+              )
+            }
+          var showUserOverflowMenu by remember { mutableStateOf(false) }
+
           Scaffold(
             modifier = Modifier.fillMaxSize(),
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -207,8 +265,14 @@ fun OtaForgeRootScreen(
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                         )
+                        val activeTrackLabel =
+                          when (updaterState.channelFilter) {
+                            ReleaseChannel.STAGED -> "Early Access"
+                            ReleaseChannel.BETA -> "Beta"
+                            else -> "Stable"
+                          }
                         Text(
-                          text = "/user • Public OTA Checker",
+                          text = "$activeTrackLabel • System Updates",
                           style = MaterialTheme.typography.labelSmall,
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           maxLines = 1,
@@ -236,6 +300,144 @@ fun OtaForgeRootScreen(
                           imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                           contentDescription = "Switch Portal",
                         )
+                      }
+                      Box {
+                        ForgeIconButton(
+                          onClick = { showUserOverflowMenu = true },
+                          glowColor = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.testTag("user_overflow_menu_button"),
+                        ) {
+                          Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "More update options",
+                          )
+                        }
+                        DropdownMenu(
+                          expanded = showUserOverflowMenu,
+                          onDismissRequest = { showUserOverflowMenu = false },
+                          modifier = Modifier.testTag("user_overflow_menu"),
+                        ) {
+                          DropdownMenuItem(
+                            text = {
+                              Column {
+                                Text("Check for updates", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                  text =
+                                    if (updaterState.channelFilter == ReleaseChannel.STABLE || updaterState.channelFilter == null) {
+                                      "Stable track (default)"
+                                    } else {
+                                      "Switch to Stable and check"
+                                    },
+                                  style = MaterialTheme.typography.labelSmall,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                              }
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              showUserOverflowMenu = false
+                              if (updaterState.channelFilter != ReleaseChannel.STABLE) {
+                                viewModel.updateUpdaterContext(channelFilter = ReleaseChannel.STABLE)
+                              } else {
+                                viewModel.checkForUpdates()
+                              }
+                            },
+                            modifier = Modifier.testTag("user_menu_check_updates"),
+                          )
+                          HorizontalDivider()
+                          val earlySelected = updaterState.channelFilter == ReleaseChannel.STAGED
+                          val earlyEnabled = topTrackAvailability.earlyAccessOpen
+                          DropdownMenuItem(
+                            enabled = earlyEnabled,
+                            text = {
+                              Column {
+                                Text(
+                                  text =
+                                    if (earlyEnabled) "Early Access"
+                                    else "Early Access (Unavailable)",
+                                  style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                  text =
+                                    when {
+                                      earlySelected -> "Active right now"
+                                      earlyEnabled -> "Verified early release ready"
+                                      else -> "No verified Early Access build yet"
+                                    },
+                                  style = MaterialTheme.typography.labelSmall,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                              }
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = if (earlySelected) Icons.Filled.Check else Icons.Filled.Science,
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              showUserOverflowMenu = false
+                              viewModel.updateUpdaterContext(channelFilter = ReleaseChannel.STAGED)
+                            },
+                            modifier = Modifier.testTag("user_menu_early_access"),
+                          )
+                          val betaSelected = updaterState.channelFilter == ReleaseChannel.BETA
+                          val betaEnabled = topTrackAvailability.betaOpen
+                          DropdownMenuItem(
+                            enabled = betaEnabled,
+                            text = {
+                              Column {
+                                Text(
+                                  text =
+                                    when {
+                                      !betaEnabled -> "Beta (Unavailable)"
+                                      topBetaApplication?.status == BetaApplicationStatus.APPROVED -> "Beta • Approved"
+                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Beta • Pending"
+                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> "Beta • Declined"
+                                      else -> "Beta"
+                                    },
+                                  style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                  text =
+                                    when {
+                                      !betaEnabled -> "No active Beta release published"
+                                      betaSelected -> "Active right now"
+                                      topBetaApplication?.status == BetaApplicationStatus.APPROVED -> "Approved tester access"
+                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Application waiting for approval"
+                                      else -> "Available — submit application to join"
+                                    },
+                                  style = MaterialTheme.typography.labelSmall,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                              }
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector =
+                                  when {
+                                    betaSelected -> Icons.Filled.Check
+                                    betaEnabled -> Icons.Filled.PersonAdd
+                                    else -> Icons.Filled.Lock
+                                  },
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              showUserOverflowMenu = false
+                              viewModel.updateUpdaterContext(channelFilter = ReleaseChannel.BETA)
+                              if (topBetaApplication == null) {
+                                viewModel.openBetaApplicationForm(ReleaseChannel.BETA)
+                              }
+                            },
+                            modifier = Modifier.testTag("user_menu_beta"),
+                          )
+                        }
                       }
                     }
                   }
