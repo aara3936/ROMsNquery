@@ -1,0 +1,42 @@
+[
+  {
+    "release_id": "x10-gl-full-full-to-1",
+    "build_id": "SPK12",
+    "device": "x10",
+    "region": "gl",
+    "channel": "stable",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "1",
+    "android_version": "ROS16",
+    "security_patch": "C11",
+    "rom_version": "RustOS 5",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://android.googleapis.com/packages/ota-api/package/3d0512cac97c1d66a088ae67ab64b231dc802cdf.zip",
+    "size": 32657193,
+    "sha256": "a85b00f37f01564c78d1d5c67be68c7c70fc7b3af235c980f9fc6263f3fae072",
+    "download": {
+      "url": "https://android.googleapis.com/packages/ota-api/package/3d0512cac97c1d66a088ae67ab64b231dc802cdf.zip",
+      "size": 32657193,
+      "sha256": "a85b00f37f01564c78d1d5c67be68c7c70fc7b3af235c980f9fc6263f3fae072",
+      "changelog": "•Added new Custom keyboard design. \n•Added new stickers in photos. \n•Improve stability."
+    },
+    "user_download": {
+      "available": true,
+      "title": "RustOS 5 • 1 (FULL ROM)",
+      "file_name": "3d0512cac97c1d66a088ae67ab64b231dc802cdf.zip",
+      "direct_url": "https://android.googleapis.com/packages/ota-api/package/3d0512cac97c1d66a088ae67ab64b231dc802cdf.zip",
+      "size_bytes": 32657193,
+      "sha256": "a85b00f37f01564c78d1d5c67be68c7c70fc7b3af235c980f9fc6263f3fae072"
+    }
+  }
+]

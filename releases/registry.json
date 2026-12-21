@@ -36,94 +36,110 @@
       "dynamic_partitions": true,
       "build_tags": "release-keys",
       "default_fallback_to_full": true
+    },
+    {
+      "codename": "x10",
+      "display_name": "X10",
+      "soc": "Unspecified",
+      "partition_type": "A/B Virtual",
+      "dynamic_partitions": true,
+      "build_tags": "release-keys",
+      "default_fallback_to_full": true
     }
   ],
   "regions": [
     {
       "code": "in",
       "carrier_tag": "IN-OPEN",
-      "active": true
+      "active": false
     },
     {
       "code": "eu",
       "carrier_tag": "EEA-GDPR",
-      "active": true
+      "active": false
     },
     {
       "code": "id",
       "carrier_tag": "ID-TKDN",
-      "active": true
+      "active": false
     },
     {
       "code": "tr",
       "carrier_tag": "TR-BTK",
-      "active": true
+      "active": false
     },
     {
       "code": "ru",
       "carrier_tag": "RU-EAC",
-      "active": true
+      "active": false
     },
     {
       "code": "global",
       "carrier_tag": "ROW-GLOBAL",
-      "active": true
+      "active": false
     },
     {
       "code": "mea",
       "carrier_tag": "MEA-DUAL",
-      "active": true
+      "active": false
     },
     {
       "code": "tw",
       "carrier_tag": "TW-NCC",
-      "active": true
+      "active": false
     },
     {
       "code": "kr",
       "carrier_tag": "KR-KCC",
-      "active": true
+      "active": false
     },
     {
       "code": "jp",
       "carrier_tag": "JP-FELICA",
-      "active": true
+      "active": false
     },
     {
       "code": "br",
       "carrier_tag": "BR-ANATEL",
-      "active": true
+      "active": false
     },
     {
       "code": "mx",
       "carrier_tag": "MX-IFT",
-      "active": true
+      "active": false
     },
     {
       "code": "ph",
       "carrier_tag": "PH-NTC",
-      "active": true
+      "active": false
     },
     {
       "code": "th",
       "carrier_tag": "TH-NBTC",
-      "active": true
+      "active": false
     },
     {
       "code": "vn",
       "carrier_tag": "VN-MIC",
-      "active": true
+      "active": false
     },
     {
       "code": "pk",
-      "carrier_tag": "Open Market",
-      "notes": "OP/PK",
-      "build_prop_overrides": "pk.01",
-      "active": true
+      "carrier_tag": "PK-PTA",
+      "notes": "PK Region",
+      "active": false
     },
     {
       "code": "apac",
-      "carrier_tag": "APAC-OPEN",
+      "carrier_tag": "APAC",
+      "notes": "APAC Region",
+      "active": false
+    },
+    {
+      "code": "gl",
+      "carrier_tag": "Open Market",
+      "notes": "Global ROMs Region Service",
+      "build_prop_overrides": "GL",
       "active": true
     }
   ]

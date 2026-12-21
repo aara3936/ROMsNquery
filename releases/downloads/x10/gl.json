@@ -1,0 +1,33 @@
+{
+  "schema": "otaforge.user_downloads.v1",
+  "device": "x10",
+  "region": "gl",
+  "updated_at": "2026-12-21T11:07:25Z",
+  "package_count": 1,
+  "packages": [
+    {
+      "release_id": "x10-gl-full-full-to-1",
+      "build_id": "SPK12",
+      "available": true,
+      "title": "RustOS 5 • 1 (FULL ROM)",
+      "device": "x10",
+      "region": "gl",
+      "package_type": "full",
+      "from_incremental": "*",
+      "to_incremental": "1",
+      "rom_version": "RustOS 5",
+      "android_version": "ROS16",
+      "security_patch": "C11",
+      "channel": "stable",
+      "file_name": "3d0512cac97c1d66a088ae67ab64b231dc802cdf.zip",
+      "url": "https://android.googleapis.com/packages/ota-api/package/3d0512cac97c1d66a088ae67ab64b231dc802cdf.zip",
+      "size_bytes": 32657193,
+      "sha256": "a85b00f37f01564c78d1d5c67be68c7c70fc7b3af235c980f9fc6263f3fae072",
+      "mandatory_update": false,
+      "rollout_window": "0–100%",
+      "network_policy": "wifi_and_cellular",
+      "battery_min_percent": 30,
+      "changelog": "•Added new Custom keyboard design. \n•Added new stickers in photos. \n•Improve stability."
+    }
+  ]
+}
