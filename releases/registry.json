@@ -21,6 +21,11 @@
       "notes": "Global ROM (OPEN Market 1)",
       "build_prop_overrides": "GLO/OP1",
       "active": true
+    },
+    {
+      "code": "in",
+      "carrier_tag": "IN",
+      "active": true
     }
   ]
 }
