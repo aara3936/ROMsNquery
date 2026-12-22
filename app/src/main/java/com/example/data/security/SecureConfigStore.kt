@@ -20,7 +20,9 @@ import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
 import com.example.data.json.OtaJsonCodec
 import com.example.data.json.OtaJsonSchemaValidator
+import com.example.data.model.AccessControlBundle
 import com.example.data.model.BetaApplication
+import com.example.data.model.TrackControlState
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
@@ -82,8 +84,10 @@ class SecureConfigStore(private val context: Context) {
     val AI_MEMORIES_JSON = stringPreferencesKey("ai_memories_json")
     val AI_CHAT_HISTORY_JSON = stringPreferencesKey("ai_chat_history_json")
     val BETA_APPLICATIONS_JSON = stringPreferencesKey("beta_applications_json")
+    val TRACK_CONTROLS_JSON = stringPreferencesKey("track_controls_json")
     val LAST_APPLICANT_NAME = stringPreferencesKey("last_applicant_name")
     val LAST_APPLICANT_EMAIL = stringPreferencesKey("last_applicant_email")
+    val LAST_APPLICANT_HANDLE = stringPreferencesKey("last_applicant_handle")
   }
 
   data class ExtendedUpdaterContext(
@@ -454,10 +458,27 @@ class SecureConfigStore(private val context: Context) {
     return OtaJsonCodec.parseBetaApplications(raw).getOrElse { emptyList() }
   }
 
-  suspend fun saveApplicantIdentity(name: String, email: String) {
+  suspend fun saveTrackControls(controls: List<TrackControlState>) {
+    context.otaDataStore.edit { prefs ->
+      if (controls.isEmpty()) {
+        prefs.remove(Keys.TRACK_CONTROLS_JSON)
+      } else {
+        prefs[Keys.TRACK_CONTROLS_JSON] =
+          OtaJsonCodec.serializeAccessControlBundle(AccessControlBundle(trackControls = controls))
+      }
+    }
+  }
+
+  suspend fun loadTrackControls(): List<TrackControlState> {
+    val raw = context.otaDataStore.data.first()[Keys.TRACK_CONTROLS_JSON] ?: return emptyList()
+    return OtaJsonCodec.parseAccessControlBundle(raw).getOrElse { AccessControlBundle() }.trackControls
+  }
+
+  suspend fun saveApplicantIdentity(name: String, email: String, handle: String = "") {
     context.otaDataStore.edit { prefs ->
       prefs[Keys.LAST_APPLICANT_NAME] = name.trim()
       prefs[Keys.LAST_APPLICANT_EMAIL] = email.trim().lowercase()
+      prefs[Keys.LAST_APPLICANT_HANDLE] = handle.trim().removePrefix("@")
     }
   }
 
@@ -465,6 +486,9 @@ class SecureConfigStore(private val context: Context) {
     val prefs = context.otaDataStore.data.first()
     return (prefs[Keys.LAST_APPLICANT_NAME] ?: "") to (prefs[Keys.LAST_APPLICANT_EMAIL] ?: "")
   }
+
+  suspend fun loadApplicantHandle(): String =
+    context.otaDataStore.data.first()[Keys.LAST_APPLICANT_HANDLE] ?: ""
 
   private fun getOrCreateAesKey(): SecretKey {
     val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

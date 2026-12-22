@@ -16,6 +16,7 @@ import com.example.data.diagnostics.DiagnosticClassification
 import com.example.data.diagnostics.DiagnosticLogEntry
 import com.example.data.diagnostics.DiagnosticSeverity
 import com.example.data.diagnostics.DiagnosticSource
+import com.example.data.diagnostics.SecretMasker
 import com.example.data.download.DownloadStatus
 import com.example.data.download.MismatchExportBlockedException
 import com.example.data.json.ConfigShareCodec
@@ -38,6 +39,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.RolloutTelemetrySettings
 import com.example.data.model.ScheduleMode
 import com.example.data.model.ShareableOtaConfig
+import com.example.data.model.TrackControlState
 import com.example.data.network.GitHubCommitResult
 import com.example.data.security.DeveloperAccessConfig
 import com.example.data.security.SecureConfigStore
@@ -162,11 +164,22 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   init {
     diagnosticLogger.setSecretsProvider {
       val s = _uiState.value
-      listOfNotNull(
-        s.admin.tokenInput.takeIf { it.isNotBlank() },
-        s.admin.readOnlyTokenInput.takeIf { it.isNotBlank() },
-        s.admin.aiAssistant.apiKeyInput.takeIf { it.isNotBlank() },
-      )
+      buildSet {
+        if (s.admin.tokenInput.isNotBlank()) add(s.admin.tokenInput)
+        if (s.admin.readOnlyTokenInput.isNotBlank()) add(s.admin.readOnlyTokenInput)
+        if (s.admin.aiAssistant.apiKeyInput.isNotBlank()) add(s.admin.aiAssistant.apiKeyInput)
+        if (s.updater.applicantEmail.isNotBlank()) add(s.updater.applicantEmail)
+        if (s.updater.applicantName.isNotBlank()) add(s.updater.applicantName)
+        if (s.updater.applicantHandle.isNotBlank()) add(s.updater.applicantHandle)
+        s.admin.applications.forEach { app ->
+          if (app.applicantEmail.isNotBlank()) add(app.applicantEmail)
+          if (app.applicantName.isNotBlank()) add(app.applicantName)
+          if (app.userHandle.isNotBlank()) add(app.userHandle)
+        }
+        if (s.gitHubConfig.owner.isNotBlank() && s.gitHubConfig.repo.isNotBlank()) {
+          add("${s.gitHubConfig.owner.trim()}/${s.gitHubConfig.repo.trim()}")
+        }
+      }
     }
     viewModelScope.launch {
       val initialConfig = configStore.configFlow.first()
@@ -185,7 +198,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val telemetrySettings = configStore.loadTelemetrySettings()
       val telemetryStats = configStore.loadTelemetryStats()
       val savedApplications = configStore.loadBetaApplications()
+      val savedTrackControls = configStore.loadTrackControls()
       val (savedAppName, savedAppEmail) = configStore.loadApplicantIdentity()
+      val savedAppHandle = configStore.loadApplicantHandle()
       customPinHash = configStore.loadCustomPinHash()
       val (incHistory, fullHistory) = configStore.loadDownloadHistory()
       downloadManager.restoreHistory(incHistory, fullHistory)
@@ -239,8 +254,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               isWifiConnected = if (!savedManualOverride) telemetry.isWifiConnected else state.updater.isWifiConnected,
               localPackages = localFiles,
               applications = savedApplications,
+              trackControls = savedTrackControls,
               applicantName = savedAppName,
               applicantEmail = savedAppEmail,
+              applicantHandle = savedAppHandle,
             ),
           admin =
             state.admin.copy(
@@ -263,6 +280,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               telemetrySettings = telemetrySettings,
               telemetryStats = telemetryStats,
               applications = savedApplications,
+              trackControls = savedTrackControls,
               builder = state.admin.builder.copy(device = resolvedAdminDevice),
               inspector =
                 state.admin.inspector.copy(
@@ -802,7 +820,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         it.copy(
           updater =
             it.updater.copy(
-              errorMessage = "OTA update feed is not configured yet. Set the repository in Developer Mode."
+              errorMessage = "Update unavailable right now. Please try again later."
             )
         )
       }
@@ -813,7 +831,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         it.copy(
           updater =
             it.updater.copy(
-              errorMessage = "Select or enter a device codename and region code."
+              errorMessage = "Select your phone model and region to check for updates."
             )
         )
       }
@@ -835,7 +853,14 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val rawRegionInput = updater.region.trim()
       val preDevice = resolveDeviceCodename(rawDeviceInput)
       val preRegion = rawRegionInput.lowercase(Locale.US)
-      val repoSummary = "${config.owner}/${config.repo}@${config.branch} (${config.dataRoot}/)"
+      val repoSummary =
+        SecretMasker.maskRepoSummary(
+          owner = config.owner,
+          repo = config.repo,
+          branch = config.branch,
+          dataRoot = config.dataRoot,
+          isPrivateOrSensitive = true,
+        )
       diagnosticLogger.beginRun(
         source = DiagnosticSource.USER_PORTAL,
         repoSummary = repoSummary,
@@ -884,19 +909,21 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val roToken =
         _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
       val hasReadToken = roToken.isNotBlank()
-      gitHubClient.fetchBetaApplications(
+      gitHubClient.fetchAccessControlBundle(
         config = config,
         cacheBust = latestUpdater.cacheBust,
         readOnlyToken = roToken,
-      ).onSuccess { remoteApps ->
-        val mergedApps = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteApps)
+      ).onSuccess { remoteBundle ->
+        val mergedApps = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteBundle.applications)
+        val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
         _uiState.update { st ->
           st.copy(
-            updater = st.updater.copy(applications = mergedApps),
-            admin = st.admin.copy(applications = mergedApps),
+            updater = st.updater.copy(applications = mergedApps, trackControls = mergedControls),
+            admin = st.admin.copy(applications = mergedApps, trackControls = mergedControls),
           )
         }
         configStore.saveBetaApplications(mergedApps)
+        configStore.saveTrackControls(mergedControls)
       }
 
       val result =
@@ -984,7 +1011,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   rawManifestPreview = rawJson,
                   errorMessage =
                     if (servedStale) {
-                      "Offline or CDN error — showing last verified snapshot."
+                      "Check internet connection. Showing your last saved update check."
                     } else {
                       null
                     },
@@ -1035,8 +1062,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                     it.updater.copy(
                       resolution =
                         UpdateResolution.NoUpdateAvailable(
-                          reason =
-                            "No releases have been published yet for $effectiveDevice (${effectiveRegion.uppercase()}).",
+                          reason = "Update unavailable right now.",
                           trace = emptyList(),
                         )
                     )
@@ -1078,8 +1104,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                         hasPreviousSnapshot -> it.updater.resolution
                         isNotPublishedYet ->
                           UpdateResolution.NoUpdateAvailable(
-                            reason =
-                              "No releases published yet for $effectiveDevice (${effectiveRegion.uppercase()}). Missing '$manifestPath' and '$userFeedPath'.",
+                            reason = "Update unavailable right now.",
                             trace = emptyList(),
                           )
                         else -> null
@@ -1087,8 +1112,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                     errorMessage =
                       when {
                         isNotPublishedYet -> null
-                        hasPreviousSnapshot -> "$msg (Showing last verified snapshot.)"
-                        else -> msg
+                        hasPreviousSnapshot -> "Check internet connection. Showing your last saved update check."
+                        else -> "Check internet connection and try again."
                       },
                   )
               )
@@ -1125,9 +1150,11 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         device = effectiveDevice,
         region = updater.region,
         aliases = devAliases,
+        trackControls = updater.trackControls,
       )
 
-    // Keep Beta & CB completely isolated from Stable / Early Access, and require Developer approval for Beta/CB.
+    // Keep Early Access open (no application) unless explicitly locked in Admin;
+    // keep Closed Beta & CB isolated and require approval / allowlist.
     val visibleReleases =
       BetaProgramManager.filterPublicOrApprovedReleases(
         releases = releases,
@@ -1137,7 +1164,25 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         applicantEmail = updater.applicantEmail,
         applications = updater.applications,
         aliases = devAliases,
+        trackControls = updater.trackControls,
+        userHandle = updater.applicantHandle,
       )
+
+    if (selectedTrack == ReleaseChannel.STAGED && !trackAvailability.earlyAccessOpen) {
+      _uiState.update {
+        it.copy(
+          updater =
+            it.updater.copy(
+              resolution =
+                UpdateResolution.NoUpdateAvailable(
+                  reason = "Early Access is not open for this phone right now.",
+                  trace = emptyList(),
+                )
+            )
+        )
+      }
+      return
+    }
 
     if (BetaProgramManager.isApplicationRequired(selectedTrack) && selectedTrack != null) {
       val trackOpen = trackAvailability.isTrackOpen(selectedTrack)
@@ -1149,7 +1194,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           region = updater.region,
           applicantEmail = updater.applicantEmail,
           aliases = devAliases,
+          trackControls = updater.trackControls,
+          userHandle = updater.applicantHandle,
         )
+      val trackDisplayName = if (selectedTrack == ReleaseChannel.BETA) "Closed Beta" else selectedTrack.label
       if (!trackOpen) {
         _uiState.update {
           it.copy(
@@ -1157,7 +1205,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               it.updater.copy(
                 resolution =
                   UpdateResolution.NoUpdateAvailable(
-                    reason = "${selectedTrack.label} program is closed right now for $effectiveDevice (${updater.region.uppercase()}). Switch to Stable or Early Access.",
+                    reason = "$trackDisplayName is locked right now.",
                     trace = emptyList(),
                   )
               )
@@ -1174,15 +1222,18 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             region = updater.region,
             applicantEmail = updater.applicantEmail,
             aliases = devAliases,
+            userHandle = updater.applicantHandle,
           )
         val gatingMsg =
           when (matchingApp?.status) {
             BetaApplicationStatus.PENDING ->
-              "${selectedTrack.label} application is waiting for developer approval (${matchingApp.applicantEmail})."
+              "Your $trackDisplayName application is pending approval. Downloads stay locked until approved."
+            BetaApplicationStatus.REVOKED ->
+              "Your $trackDisplayName access has been revoked. Downloads are locked."
             BetaApplicationStatus.DECLINED ->
-              "${selectedTrack.label} application was not approved for this round${matchingApp.reviewNote.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "."}"
+              "Your $trackDisplayName application was not approved for this round."
             else ->
-              "${selectedTrack.label} is open for $effectiveDevice — fill out the Application Form below so the developer can approve your access."
+              "$trackDisplayName requires an approved application before downloads unlock."
           }
         _uiState.update {
           it.copy(
@@ -4591,6 +4642,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   // -------------------- LIVE DIAGNOSTICS & ROOT CAUSE --------------------
 
   fun openDiagnostics() {
+    val s = _uiState.value
+    if (s.portalRoute != PortalRoute.DEVELOPER || !s.admin.isDeveloperUnlocked) {
+      return
+    }
     _uiState.update { it.copy(showDiagnosticsSheet = true) }
   }
 
@@ -4599,6 +4654,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun clearDiagnostics() {
+    val s = _uiState.value
+    if (s.portalRoute != PortalRoute.DEVELOPER || !s.admin.isDeveloperUnlocked) {
+      return
+    }
     diagnosticLogger.clear()
   }
 
@@ -4606,11 +4665,22 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     val s = _uiState.value
     return diagnosticLogger.formatReport(
       extraSecrets =
-        listOfNotNull(
-          s.admin.tokenInput.takeIf { it.isNotBlank() },
-          s.admin.readOnlyTokenInput.takeIf { it.isNotBlank() },
-          s.admin.aiAssistant.apiKeyInput.takeIf { it.isNotBlank() },
-        ),
+        buildSet {
+          if (s.admin.tokenInput.isNotBlank()) add(s.admin.tokenInput)
+          if (s.admin.readOnlyTokenInput.isNotBlank()) add(s.admin.readOnlyTokenInput)
+          if (s.admin.aiAssistant.apiKeyInput.isNotBlank()) add(s.admin.aiAssistant.apiKeyInput)
+          if (s.updater.applicantEmail.isNotBlank()) add(s.updater.applicantEmail)
+          if (s.updater.applicantName.isNotBlank()) add(s.updater.applicantName)
+          if (s.updater.applicantHandle.isNotBlank()) add(s.updater.applicantHandle)
+          s.admin.applications.forEach { app ->
+            if (app.applicantEmail.isNotBlank()) add(app.applicantEmail)
+            if (app.applicantName.isNotBlank()) add(app.applicantName)
+            if (app.userHandle.isNotBlank()) add(app.userHandle)
+          }
+          if (s.gitHubConfig.owner.isNotBlank() && s.gitHubConfig.repo.isNotBlank()) {
+            add("${s.gitHubConfig.owner.trim()}/${s.gitHubConfig.repo.trim()}")
+          }
+        },
     )
   }
 
@@ -4950,16 +5020,39 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     name: String,
     email: String,
     note: String,
+  ): BetaApplication? =
+    submitBetaApplication(
+      track = track,
+      name = name,
+      email = email,
+      handle = _uiState.value.updater.applicantHandle,
+      device = _uiState.value.updater.device,
+      region = _uiState.value.updater.region,
+      currentBuild = _uiState.value.updater.currentIncremental,
+      note = note,
+    )
+
+  fun submitBetaApplication(
+    track: ReleaseChannel,
+    name: String,
+    email: String,
+    handle: String,
+    device: String,
+    region: String,
+    currentBuild: String,
+    note: String,
   ): BetaApplication? {
     val cleanName = name.trim()
     val cleanEmail = email.trim().lowercase(Locale.US)
-    if (cleanName.isBlank() || cleanEmail.isBlank() || !cleanEmail.contains("@")) {
-      emitMessage("Please enter your full name and a valid email address.")
+    val cleanHandle = handle.trim().removePrefix("@")
+    val hasValidEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@") && cleanEmail.contains(".")
+    if (cleanName.isBlank() || (!hasValidEmail && cleanHandle.isBlank())) {
+      emitMessage("Please enter your name and either a valid email or tester ID/handle.")
       return null
     }
     val updater = _uiState.value.updater
-    val cleanDevice = resolveDeviceCodename(updater.device).trim().lowercase(Locale.US)
-    val cleanRegion = updater.region.trim().lowercase(Locale.US)
+    val cleanDevice = resolveDeviceCodename(device.ifBlank { updater.device }).trim().lowercase(Locale.US)
+    val cleanRegion = region.ifBlank { updater.region }.trim().lowercase(Locale.US)
     val normalizedTrack = if (track == ReleaseChannel.CB) ReleaseChannel.CB else ReleaseChannel.BETA
 
     val app =
@@ -4967,19 +5060,22 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         applicationId = "app-${cleanDevice.ifBlank { "phone" }}-${normalizedTrack.wireValue}-${System.currentTimeMillis()}",
         applicantName = cleanName,
         applicantEmail = cleanEmail,
+        userHandle = cleanHandle,
         device = cleanDevice,
         region = cleanRegion,
         track = normalizedTrack,
-        currentBuild = updater.currentIncremental.trim(),
+        currentBuild = currentBuild.ifBlank { updater.currentIncremental }.trim(),
         note = note.trim(),
         status = BetaApplicationStatus.PENDING,
         submittedAt = currentUtcIso(),
+        consentAccepted = true,
       )
 
     val merged =
       BetaProgramManager.mergeApplications(
         localApps = listOf(app) + _uiState.value.admin.applications.filterNot {
-          it.applicantEmail.equals(cleanEmail, ignoreCase = true) &&
+          ((cleanEmail.isNotBlank() && it.applicantEmail.equals(cleanEmail, ignoreCase = true)) ||
+            (cleanHandle.isNotBlank() && it.userHandle.equals(cleanHandle, ignoreCase = true))) &&
             it.device.equals(cleanDevice, ignoreCase = true) &&
             it.track == normalizedTrack
         },
@@ -4993,6 +5089,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             applications = merged,
             applicantName = cleanName,
             applicantEmail = cleanEmail,
+            applicantHandle = cleanHandle,
             showBetaApplicationDialog = false,
             channelFilter = normalizedTrack,
           ),
@@ -5000,17 +5097,17 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       )
     }
     viewModelScope.launch {
-      configStore.saveApplicantIdentity(cleanName, cleanEmail)
+      configStore.saveApplicantIdentity(cleanName, cleanEmail, cleanHandle)
       configStore.saveBetaApplications(merged)
     }
     logAdminActivity(
-      action = "${normalizedTrack.label} application received",
-      detail = "$cleanName ($cleanEmail) for $cleanDevice/${cleanRegion.uppercase()}",
+      action = "Closed Beta application received",
+      detail = "$cleanDevice/${cleanRegion.uppercase()}",
     )
     if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
       reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
     }
-    emitMessage("Application submitted! Developer review is now required before download opens.")
+    emitMessage("Application submitted. Downloads unlock once your request is approved.")
     return app
   }
 
@@ -5026,7 +5123,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           )
         }
         viewModelScope.launch { configStore.saveBetaApplications(merged) }
-        logAdminActivity("Imported applicant", "${app.applicantName} (${app.track.label} • ${app.device})")
+        logAdminActivity("Imported applicant", "${app.track.label} • ${app.device}")
         emitMessage("Added ${app.applicantName} to ${app.track.label} review list.")
         true
       },
@@ -5035,6 +5132,71 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         false
       },
     )
+  }
+
+  fun updateTrackControl(
+    device: String,
+    region: String,
+    transform: (TrackControlState) -> TrackControlState,
+  ) {
+    touchDeveloperActivity()
+    val cleanDevice = resolveDeviceCodename(device).trim().lowercase(Locale.US)
+    val cleanRegion = region.trim().lowercase(Locale.US)
+    if (cleanDevice.isBlank() || cleanRegion.isBlank()) {
+      emitMessage("Enter a device and region first.")
+      return
+    }
+    val existing =
+      BetaProgramManager.findTrackControl(_uiState.value.admin.trackControls, cleanDevice, cleanRegion)
+        ?: TrackControlState(device = cleanDevice, region = cleanRegion)
+    val next =
+      transform(existing).copy(
+        device = cleanDevice,
+        region = cleanRegion,
+        updatedAt = currentUtcIso(),
+      )
+    val merged = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, listOf(next))
+    _uiState.update { state ->
+      state.copy(
+        updater = state.updater.copy(trackControls = merged),
+        admin = state.admin.copy(trackControls = merged),
+      )
+    }
+    viewModelScope.launch { configStore.saveTrackControls(merged) }
+    if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
+      reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
+    }
+    logAdminActivity(
+      action = "Updated track controls",
+      detail = "$cleanDevice/${cleanRegion.uppercase()} • EA=${!next.earlyAccessLocked && next.earlyAccessEnabled}, CB=${!next.closedBetaLocked && next.closedBetaEnabled} (${next.closedBetaAllowlist.size} allowlisted)",
+    )
+  }
+
+  fun addClosedBetaAllowlistEntry(device: String, region: String, identifier: String) {
+    val clean = identifier.trim()
+    if (clean.isBlank()) return
+    updateTrackControl(device, region) { curr ->
+      val updatedList =
+        (curr.closedBetaAllowlist + clean)
+          .map { it.trim() }
+          .filter { it.isNotBlank() }
+          .distinctBy { it.lowercase(Locale.US).removePrefix("@") }
+      curr.copy(closedBetaAllowlist = updatedList)
+    }
+    emitMessage("Added selected user to Closed Beta allowlist.")
+  }
+
+  fun removeClosedBetaAllowlistEntry(device: String, region: String, identifier: String) {
+    val key = identifier.trim().lowercase(Locale.US).removePrefix("@")
+    updateTrackControl(device, region) { curr ->
+      curr.copy(
+        closedBetaAllowlist =
+          curr.closedBetaAllowlist.filterNot {
+            it.trim().lowercase(Locale.US).removePrefix("@") == key
+          }
+      )
+    }
+    emitMessage("Removed user from Closed Beta allowlist.")
   }
 
   fun reviewBetaApplication(
@@ -5055,18 +5217,51 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         } else app
       }
     val target = updated.firstOrNull { it.applicationId == applicationId }
+    val updatedControls =
+      if (target != null && target.track == ReleaseChannel.BETA && target.device.isNotBlank() && target.region.isNotBlank()) {
+        val idsToSync =
+          listOfNotNull(
+            target.applicantEmail.takeIf { it.isNotBlank() },
+            target.userHandle.takeIf { it.isNotBlank() },
+          )
+        val existingCtrl =
+          BetaProgramManager.findTrackControl(_uiState.value.admin.trackControls, target.device, target.region)
+            ?: TrackControlState(device = target.device, region = target.region)
+        val nextAllowlist =
+          when (nextStatus) {
+            BetaApplicationStatus.APPROVED ->
+              (existingCtrl.closedBetaAllowlist + idsToSync)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase(Locale.US).removePrefix("@") }
+            BetaApplicationStatus.REVOKED, BetaApplicationStatus.DECLINED -> {
+              val dropSet = idsToSync.map { it.trim().lowercase(Locale.US).removePrefix("@") }.toSet()
+              existingCtrl.closedBetaAllowlist.filterNot {
+                it.trim().lowercase(Locale.US).removePrefix("@") in dropSet
+              }
+            }
+            BetaApplicationStatus.PENDING -> existingCtrl.closedBetaAllowlist
+          }
+        val nextCtrl = existingCtrl.copy(closedBetaAllowlist = nextAllowlist, updatedAt = reviewedIso)
+        BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, listOf(nextCtrl))
+      } else {
+        _uiState.value.admin.trackControls
+      }
     _uiState.update { state ->
       state.copy(
-        updater = state.updater.copy(applications = updated),
-        admin = state.admin.copy(applications = updated),
+        updater = state.updater.copy(applications = updated, trackControls = updatedControls),
+        admin = state.admin.copy(applications = updated, trackControls = updatedControls),
       )
     }
-    viewModelScope.launch { configStore.saveBetaApplications(updated) }
+    viewModelScope.launch {
+      configStore.saveBetaApplications(updated)
+      configStore.saveTrackControls(updatedControls)
+    }
     if (target != null) {
       logAdminActivity(
         action = "${target.track.label} applicant ${nextStatus.label.lowercase()}",
-        detail = "${target.applicantName} (${target.applicantEmail}) • ${target.device}",
-        isWarning = nextStatus == BetaApplicationStatus.DECLINED,
+        detail = "${target.device}/${target.region.uppercase()}",
+        isWarning = nextStatus == BetaApplicationStatus.DECLINED || nextStatus == BetaApplicationStatus.REVOKED,
       )
     }
     if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
@@ -5088,47 +5283,51 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
         if (token.isBlank()) {
           _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-          emitMessage("Add your GitHub token in Setup before saving the tester list online.")
+          emitMessage("Add your GitHub token in Setup before publishing access controls online.")
           return@launch
         }
         val apps = _uiState.value.admin.applications
-        gitHubClient.commitBetaApplications(
+        val controls = _uiState.value.admin.trackControls
+        gitHubClient.commitAccessControlBundle(
           config = cfg,
           token = token,
           applications = apps,
+          trackControls = controls,
           updatedAtIso = currentUtcIso(),
-          commitMessage = "Update Beta & CB tester approvals (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
+          commitMessage = "Update Early Access & Closed Beta controls (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
         ).fold(
           onSuccess = {
-            logAdminActivity("Synced tester list", "Saved ${apps.size} applicant(s) to ${cfg.applicationsPath()}")
+            logAdminActivity("Published access controls", "Saved ${apps.size} applicant(s) & ${controls.size} track control(s)")
             _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-            emitMessage("Saved Beta/CB tester approvals directly to ${cfg.applicationsPath()}.")
+            emitMessage("Published Early Access & Closed Beta controls online.")
           },
           onFailure = { err ->
             _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-            emitMessage("Could not save tester list online: ${err.message ?: "Error"}")
+            emitMessage("Could not publish controls online: ${err.message ?: "Error"}")
           },
         )
       } else {
         val roToken = _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
-        gitHubClient.fetchBetaApplications(cfg, cacheBust = true, readOnlyToken = roToken).fold(
-          onSuccess = { remoteApps ->
-            val merged = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteApps)
+        gitHubClient.fetchAccessControlBundle(cfg, cacheBust = true, readOnlyToken = roToken).fold(
+          onSuccess = { remoteBundle ->
+            val mergedApps = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteBundle.applications)
+            val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
             _uiState.update { state ->
               state.copy(
-                updater = state.updater.copy(applications = merged),
-                admin = state.admin.copy(applications = merged, isSyncingApplications = false),
+                updater = state.updater.copy(applications = mergedApps, trackControls = mergedControls),
+                admin = state.admin.copy(applications = mergedApps, trackControls = mergedControls, isSyncingApplications = false),
               )
             }
-            configStore.saveBetaApplications(merged)
+            configStore.saveBetaApplications(mergedApps)
+            configStore.saveTrackControls(mergedControls)
             if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
               reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
             }
-            emitMessage("Loaded ${remoteApps.size} applicant(s) from ${cfg.applicationsPath()}.")
+            emitMessage("Loaded ${remoteBundle.applications.size} applicant(s) & ${remoteBundle.trackControls.size} track control(s).")
           },
           onFailure = { err ->
             _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-            emitMessage("No online tester list yet or fetch failed: ${err.message ?: "Not found"}")
+            emitMessage("No online controls yet or fetch failed: ${err.message ?: "Not found"}")
           },
         )
       }

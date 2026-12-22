@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -123,6 +122,9 @@ fun OtaForgeRootScreen(
   LaunchedEffect(uiState.portalRoute, uiState.admin.isDeveloperUnlocked) {
     if (uiState.portalRoute != PortalRoute.DEVELOPER || !uiState.admin.isDeveloperUnlocked) {
       showGuideDialog = false
+      if (uiState.showDiagnosticsSheet) {
+        viewModel.dismissDiagnostics()
+      }
     }
   }
 
@@ -153,7 +155,9 @@ fun OtaForgeRootScreen(
     )
   }
 
-  if (uiState.showDiagnosticsSheet) {
+  if (uiState.showDiagnosticsSheet &&
+      uiState.portalRoute == PortalRoute.DEVELOPER &&
+      uiState.admin.isDeveloperUnlocked) {
     OtaDiagnosticsSheet(
       classification = diagnosticClassification,
       logs = diagnosticLogs,
@@ -220,22 +224,55 @@ fun OtaForgeRootScreen(
               }
             }
           val topTrackAvailability =
-            remember(updaterState.fetchedReleases, topEffectiveDevice, updaterState.region, topAliases) {
+            remember(
+              updaterState.fetchedReleases,
+              topEffectiveDevice,
+              updaterState.region,
+              topAliases,
+              updaterState.trackControls,
+            ) {
               BetaProgramManager.computeTrackAvailability(
                 releases = updaterState.fetchedReleases,
                 device = topEffectiveDevice,
                 region = updaterState.region,
                 aliases = topAliases,
+                trackControls = updaterState.trackControls,
               )
             }
           val topBetaApplication =
-            remember(updaterState.applications, topEffectiveDevice, updaterState.region, updaterState.applicantEmail, topAliases) {
+            remember(
+              updaterState.applications,
+              topEffectiveDevice,
+              updaterState.region,
+              updaterState.applicantEmail,
+              updaterState.applicantHandle,
+              topAliases,
+            ) {
               BetaProgramManager.findMatchingApplication(
                 applications = updaterState.applications,
                 track = ReleaseChannel.BETA,
                 device = topEffectiveDevice,
                 region = updaterState.region,
                 applicantEmail = updaterState.applicantEmail,
+                aliases = topAliases,
+                userHandle = updaterState.applicantHandle,
+              )
+            }
+          val topBetaAllowlisted =
+            remember(
+              updaterState.trackControls,
+              topEffectiveDevice,
+              updaterState.region,
+              updaterState.applicantEmail,
+              updaterState.applicantHandle,
+              topAliases,
+            ) {
+              BetaProgramManager.isUserAllowlisted(
+                trackControls = updaterState.trackControls,
+                device = topEffectiveDevice,
+                region = updaterState.region,
+                applicantEmail = updaterState.applicantEmail,
+                userHandle = updaterState.applicantHandle,
                 aliases = topAliases,
               )
             }
@@ -283,7 +320,7 @@ fun OtaForgeRootScreen(
                         val activeTrackLabel =
                           when (updaterState.channelFilter) {
                             ReleaseChannel.STAGED -> "Early Access"
-                            ReleaseChannel.BETA -> "Beta"
+                            ReleaseChannel.BETA -> "Closed Beta"
                             else -> "Stable"
                           }
                         Text(
@@ -410,22 +447,27 @@ fun OtaForgeRootScreen(
                                 Text(
                                   text =
                                     when {
-                                      !betaEnabled -> "Beta (Unavailable)"
-                                      topBetaApplication?.status == BetaApplicationStatus.APPROVED -> "Beta • Approved"
-                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Beta • Pending"
-                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> "Beta • Declined"
-                                      else -> "Beta"
+                                      !betaEnabled -> "Closed Beta (Locked)"
+                                      topBetaApplication?.status == BetaApplicationStatus.APPROVED ||
+                                        (topBetaApplication == null && topBetaAllowlisted) -> "Closed Beta • Approved"
+                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Closed Beta • Pending"
+                                      topBetaApplication?.status == BetaApplicationStatus.REVOKED -> "Closed Beta • Revoked"
+                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> "Closed Beta • Rejected"
+                                      else -> "Closed Beta"
                                     },
                                   style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
                                   text =
                                     when {
-                                      !betaEnabled -> "No active Beta release published"
+                                      !betaEnabled -> "Not open right now"
                                       betaSelected -> "Active right now"
-                                      topBetaApplication?.status == BetaApplicationStatus.APPROVED -> "Approved tester access"
-                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Application waiting for approval"
-                                      else -> "Available — submit application to join"
+                                      topBetaApplication?.status == BetaApplicationStatus.APPROVED ||
+                                        (topBetaApplication == null && topBetaAllowlisted) -> "Approved tester access"
+                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Application waiting for review"
+                                      topBetaApplication?.status == BetaApplicationStatus.REVOKED -> "Access was revoked"
+                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> "Application was not approved"
+                                      else -> "Application required to join"
                                     },
                                   style = MaterialTheme.typography.labelSmall,
                                   color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -446,37 +488,11 @@ fun OtaForgeRootScreen(
                             onClick = {
                               showUserOverflowMenu = false
                               viewModel.updateUpdaterContext(channelFilter = ReleaseChannel.BETA)
-                              if (topBetaApplication == null) {
+                              if (topBetaApplication == null && !topBetaAllowlisted) {
                                 viewModel.openBetaApplicationForm(ReleaseChannel.BETA)
                               }
                             },
                             modifier = Modifier.testTag("user_menu_beta"),
-                          )
-                          HorizontalDivider()
-                          DropdownMenuItem(
-                            text = {
-                              Column {
-                                Text("Live Logs & Root Cause", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                  text =
-                                    diagnosticClassification?.let { "Verdict: ${it.verdict.code}" }
-                                      ?: "Inspect fetch headers & diagnosis",
-                                  style = MaterialTheme.typography.labelSmall,
-                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                              }
-                            },
-                            leadingIcon = {
-                              Icon(
-                                imageVector = Icons.Filled.BugReport,
-                                contentDescription = null,
-                              )
-                            },
-                            onClick = {
-                              showUserOverflowMenu = false
-                              viewModel.openDiagnostics()
-                            },
-                            modifier = Modifier.testTag("user_menu_diagnostics"),
                           )
                         }
                       }
@@ -502,7 +518,9 @@ fun OtaForgeRootScreen(
               onCheckUpdates = viewModel::checkForUpdates,
               onOpenApplicationForm = viewModel::openBetaApplicationForm,
               onDismissApplicationForm = viewModel::dismissBetaApplicationForm,
-              onSubmitApplication = viewModel::submitBetaApplication,
+              onSubmitApplication = { track, name, email, handle, dev, reg, build, note ->
+                viewModel.submitBetaApplication(track, name, email, handle, dev, reg, build, note)
+              },
               onStartDownload = viewModel::startOrResumeDownload,
               onPauseDownload = viewModel::pauseDownload,
               onCancelDownload = viewModel::cancelDownload,
@@ -514,7 +532,6 @@ fun OtaForgeRootScreen(
               onRefreshLocalPackages = viewModel::refreshLocalPackages,
               onDeleteLocalPackage = viewModel::deleteLocalPackage,
               onClearLocalPackages = viewModel::clearDownloadedPackages,
-              onOpenDiagnostics = viewModel::openDiagnostics,
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               modifier = Modifier.padding(innerPadding),
             )

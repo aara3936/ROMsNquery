@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.OtaRelease
+import com.example.data.model.TrackControlState
 import com.example.domain.BulkAdminAction
 import com.example.domain.OtaAdminOperations
 import com.example.domain.ScheduleWatchCategory
@@ -84,6 +85,9 @@ fun DeveloperAdminHealthScreen(
   onReviewApplication: (String, BetaApplicationStatus, String) -> Unit = { _, _, _ -> },
   onImportApplicationRequest: (String) -> Boolean = { false },
   onSyncApplications: (Boolean) -> Unit = {},
+  onUpdateTrackControl: (String, String, (TrackControlState) -> TrackControlState) -> Unit = { _, _, _ -> },
+  onAddAllowlistEntry: (String, String, String) -> Unit = { _, _, _ -> },
+  onRemoveAllowlistEntry: (String, String, String) -> Unit = { _, _, _ -> },
   onNavigateSection: (DeveloperSection) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -229,11 +233,20 @@ fun DeveloperAdminHealthScreen(
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         DeveloperBetaApplicationsCard(
           applications = admin.applications,
+          trackControls = admin.trackControls,
+          availableReleases = allReleases,
+          devices = admin.devices,
+          regions = admin.regions,
+          defaultDevice = uiState.updater.device.ifBlank { admin.devices.firstOrNull()?.codename ?: "x10" },
+          defaultRegion = uiState.updater.region.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" },
           applicationsFilePath = uiState.gitHubConfig.applicationsPath(),
           isSyncingApplications = admin.isSyncingApplications,
           onReviewApplication = onReviewApplication,
           onImportApplicationRequest = onImportApplicationRequest,
           onSyncApplications = onSyncApplications,
+          onUpdateTrackControl = onUpdateTrackControl,
+          onAddAllowlistEntry = onAddAllowlistEntry,
+          onRemoveAllowlistEntry = onRemoveAllowlistEntry,
         )
       }
     }

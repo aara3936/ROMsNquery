@@ -65,7 +65,7 @@ data class DiagnosticClassification(
  * secrets so sensitive values can never appear in logs, UI drawers, or copied reports.
  */
 object SecretMasker {
-  private const val REDACTED = "***REDACTED***"
+  private const val REDACTED = "***"
 
   private val headerSecretRegex =
     Regex(
@@ -87,14 +87,37 @@ object SecretMasker {
     Regex(
       pattern = """(?i)([?&](?:key|api_key|apikey|token|access_token|auth|pat)=)([^&#\s]+)""",
     )
+  private val emailRegex =
+    Regex(
+      pattern = """\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b""",
+    )
+  private val phoneRegex =
+    Regex(
+      pattern = """(?<!\w)(?:\+?\d[\d\s\-()]{8,16}\d)(?!\w)""",
+    )
+  private val rawGithubUrlRegex =
+    Regex(
+      pattern = """(https?://raw\.githubusercontent\.com/)([^/\s]+)/([^/\s]+)/""",
+      option = RegexOption.IGNORE_CASE,
+    )
+  private val apiGithubRepoRegex =
+    Regex(
+      pattern = """(https?://api\.github\.com/repos/)([^/\s]+)/([^/\s]+)""",
+      option = RegexOption.IGNORE_CASE,
+    )
+  private val webGithubRepoRegex =
+    Regex(
+      pattern = """(https?://github\.com/)([^/\s]+)/([^/\s]+)""",
+      option = RegexOption.IGNORE_CASE,
+    )
 
   fun mask(raw: String, explicitSecrets: Collection<String> = emptyList()): String {
     if (raw.isEmpty()) return raw
     var out = raw
     for (secret in explicitSecrets) {
       val trimmed = secret.trim()
-      if (trimmed.length >= 6) {
-        out = out.replace(trimmed, REDACTED)
+      if (trimmed.length >= 4) {
+        out = out.replace(trimmed, REDACTED, ignoreCase = true)
       }
     }
     out = querySecretRegex.replace(out) { m -> "${m.groupValues[1]}$REDACTED" }
@@ -102,12 +125,38 @@ object SecretMasker {
     out = bearerRegex.replace(out) { m -> "${m.groupValues[1]} $REDACTED" }
     out = githubTokenRegex.replace(out, REDACTED)
     out = googleKeyRegex.replace(out, REDACTED)
+    out = rawGithubUrlRegex.replace(out) { m -> "${m.groupValues[1]}$REDACTED/$REDACTED/" }
+    out = apiGithubRepoRegex.replace(out) { m -> "${m.groupValues[1]}$REDACTED/$REDACTED" }
+    out = webGithubRepoRegex.replace(out) { m -> "${m.groupValues[1]}$REDACTED/$REDACTED" }
+    out = emailRegex.replace(out, REDACTED)
+    out = phoneRegex.replace(out) { match ->
+      val digitsOnly = match.value.count { it.isDigit() }
+      val looksLikeTimestampOrDate =
+        Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(match.value) ||
+          Regex("""^\d{1,3}\.\d{1,3}\.\d{1,3}""").containsMatchIn(match.value)
+      if (digitsOnly in 10..15 && !looksLikeTimestampOrDate) REDACTED else match.value
+    }
     return out
   }
 
   fun maskUrl(rawUrl: String, explicitSecrets: Collection<String> = emptyList()): String {
     if (rawUrl.isBlank()) return rawUrl
     return mask(rawUrl, explicitSecrets)
+  }
+
+  fun maskRepoSummary(
+    owner: String,
+    repo: String,
+    branch: String,
+    dataRoot: String,
+    isPrivateOrSensitive: Boolean = true,
+  ): String {
+    val cleanOwner = if (isPrivateOrSensitive || owner.isBlank()) REDACTED else owner.trim()
+    val cleanRepo = if (isPrivateOrSensitive || repo.isBlank()) REDACTED else repo.trim()
+    val cleanBranch = branch.trim().ifBlank { "main" }
+    val cleanRoot = dataRoot.trim().trim('/')
+    return if (cleanRoot.isEmpty()) "$cleanOwner/$cleanRepo@$cleanBranch"
+    else "$cleanOwner/$cleanRepo@$cleanBranch ($cleanRoot/)"
   }
 
   fun maskSnippet(

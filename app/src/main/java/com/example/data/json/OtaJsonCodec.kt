@@ -1,5 +1,6 @@
 package com.example.data.json
 
+import com.example.data.model.AccessControlBundle
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.BootloaderRequirement
@@ -14,6 +15,7 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TrackControlState
 import com.example.data.model.UserDownloadFeed
 import com.example.data.model.UserDownloadPackage
 import com.example.domain.OtaResolver
@@ -837,6 +839,8 @@ object OtaJsonCodec {
       put("submitted_at", app.submittedAt)
       if (app.reviewedAt.isNotBlank()) put("reviewed_at", app.reviewedAt)
       if (app.reviewNote.isNotBlank()) put("review_note", app.reviewNote)
+      if (app.userHandle.isNotBlank()) put("user_handle", app.userHandle.trim())
+      put("consent_accepted", app.consentAccepted)
     }
 
   private fun jsonToApplication(o: JSONObject): BetaApplication =
@@ -853,46 +857,133 @@ object OtaJsonCodec {
       submittedAt = o.optString("submitted_at", o.optString("submittedAt")),
       reviewedAt = o.optString("reviewed_at", o.optString("reviewedAt")),
       reviewNote = o.optString("review_note", o.optString("reviewNote")),
+      userHandle = o.optString("user_handle", o.optString("userHandle")),
+      consentAccepted = o.optBoolean("consent_accepted", o.optBoolean("consentAccepted", true)),
     )
 
-  fun serializeBetaApplications(
-    applications: List<BetaApplication>,
-    updatedAtIso: String = "",
+  private fun trackControlToJson(ctrl: TrackControlState): JSONObject =
+    JSONObject().apply {
+      put("device", ctrl.device.trim().lowercase())
+      put("region", ctrl.region.trim().lowercase())
+      val earlyObj =
+        JSONObject().apply {
+          put("enabled", ctrl.earlyAccessEnabled)
+          put("published", ctrl.earlyAccessPublished)
+          put("locked", ctrl.earlyAccessLocked)
+          if (ctrl.earlyAccessReleaseId.isNotBlank()) put("release_id", ctrl.earlyAccessReleaseId)
+        }
+      val closedObj =
+        JSONObject().apply {
+          put("enabled", ctrl.closedBetaEnabled)
+          put("published", ctrl.closedBetaPublished)
+          put("locked", ctrl.closedBetaLocked)
+          if (ctrl.closedBetaReleaseId.isNotBlank()) put("release_id", ctrl.closedBetaReleaseId)
+          val allowArr = JSONArray()
+          ctrl.closedBetaAllowlist
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.lowercase().removePrefix("@") }
+            .forEach { allowArr.put(it) }
+          put("allowlist", allowArr)
+        }
+      put("early_access", earlyObj)
+      put("closed_beta", closedObj)
+      if (ctrl.updatedAt.isNotBlank()) put("updated_at", ctrl.updatedAt)
+    }
+
+  private fun jsonToTrackControl(o: JSONObject): TrackControlState {
+    val earlyObj = o.optJSONObject("early_access")
+    val closedObj = o.optJSONObject("closed_beta")
+    val allowArr = closedObj?.optJSONArray("allowlist") ?: o.optJSONArray("closed_beta_allowlist") ?: JSONArray()
+    val allowlist =
+      buildList {
+        for (i in 0 until allowArr.length()) {
+          val entry = allowArr.optString(i).trim()
+          if (entry.isNotBlank()) add(entry)
+        }
+      }
+    return TrackControlState(
+      device = o.optString("device").trim().lowercase(),
+      region = o.optString("region").trim().lowercase(),
+      earlyAccessEnabled = earlyObj?.optBoolean("enabled", true) ?: o.optBoolean("early_access_enabled", true),
+      earlyAccessPublished = earlyObj?.optBoolean("published", false) ?: o.optBoolean("early_access_published", false),
+      earlyAccessLocked = earlyObj?.optBoolean("locked", false) ?: o.optBoolean("early_access_locked", false),
+      earlyAccessReleaseId = earlyObj?.optString("release_id") ?: o.optString("early_access_release_id"),
+      closedBetaEnabled = closedObj?.optBoolean("enabled", true) ?: o.optBoolean("closed_beta_enabled", true),
+      closedBetaPublished = closedObj?.optBoolean("published", false) ?: o.optBoolean("closed_beta_published", false),
+      closedBetaLocked = closedObj?.optBoolean("locked", true) ?: o.optBoolean("closed_beta_locked", true),
+      closedBetaReleaseId = closedObj?.optString("release_id") ?: o.optString("closed_beta_release_id"),
+      closedBetaAllowlist = allowlist,
+      updatedAt = o.optString("updated_at", o.optString("updatedAt")),
+    )
+  }
+
+  fun serializeAccessControlBundle(
+    bundle: AccessControlBundle,
+    updatedAtIso: String = bundle.updatedAt,
   ): String {
-    val arr = JSONArray()
-    applications.forEach { arr.put(applicationToJson(it)) }
+    val appArr = JSONArray()
+    bundle.applications.forEach { appArr.put(applicationToJson(it)) }
+    val ctrlArr = JSONArray()
+    bundle.trackControls.forEach { ctrlArr.put(trackControlToJson(it)) }
     val root =
       JSONObject().apply {
-        put("schema", "otaforge.beta_applications.v1")
+        put("schema", "otaforge.beta_applications.v2")
         if (updatedAtIso.isNotBlank()) put("updated_at", updatedAtIso)
-        put("applications", arr)
+        put("track_controls", ctrlArr)
+        put("applications", appArr)
       }
     return normalizePrettyJson(root.toString(2))
   }
 
-  fun parseBetaApplications(rawJson: String): Result<List<BetaApplication>> = runCatching {
+  fun parseAccessControlBundle(rawJson: String): Result<AccessControlBundle> = runCatching {
     val trimmed = rawJson.trimStart('\uFEFF').trim()
-    if (trimmed.isEmpty()) return@runCatching emptyList()
+    if (trimmed.isEmpty()) return@runCatching AccessControlBundle()
     if (trimmed.startsWith("[")) {
-      val arr = JSONArray(trimmed)
-      return@runCatching buildList {
-        for (i in 0 until arr.length()) {
-          val o = arr.optJSONObject(i) ?: continue
-          val parsed = jsonToApplication(o)
-          if (parsed.applicationId.isNotBlank() && parsed.applicantEmail.isNotBlank()) add(parsed)
-        }
-      }
+      return@runCatching AccessControlBundle(applications = parseBetaApplications(trimmed).getOrThrow())
     }
     val root = JSONObject(trimmed)
-    val arr = root.optJSONArray("applications") ?: JSONArray()
-    buildList {
-      for (i in 0 until arr.length()) {
-        val o = arr.optJSONObject(i) ?: continue
-        val parsed = jsonToApplication(o)
-        if (parsed.applicationId.isNotBlank() && parsed.applicantEmail.isNotBlank()) add(parsed)
+    val appArr = root.optJSONArray("applications") ?: JSONArray()
+    val apps =
+      buildList {
+        for (i in 0 until appArr.length()) {
+          val o = appArr.optJSONObject(i) ?: continue
+          val parsed = jsonToApplication(o)
+          if (parsed.applicationId.isNotBlank() &&
+              (parsed.applicantEmail.isNotBlank() || parsed.userHandle.isNotBlank() || parsed.applicantName.isNotBlank())) {
+            add(parsed)
+          }
+        }
       }
-    }
+    val ctrlArr = root.optJSONArray("track_controls") ?: JSONArray()
+    val controls =
+      buildList {
+        for (i in 0 until ctrlArr.length()) {
+          val o = ctrlArr.optJSONObject(i) ?: continue
+          val parsed = jsonToTrackControl(o)
+          if (parsed.device.isNotBlank() && parsed.region.isNotBlank()) {
+            add(parsed)
+          }
+        }
+      }
+    AccessControlBundle(
+      applications = apps,
+      trackControls = controls,
+      updatedAt = root.optString("updated_at", root.optString("updatedAt")),
+    )
   }
+
+  fun serializeBetaApplications(
+    applications: List<BetaApplication>,
+    updatedAtIso: String = "",
+  ): String =
+    serializeAccessControlBundle(
+      bundle = AccessControlBundle(applications = applications, updatedAt = updatedAtIso),
+      updatedAtIso = updatedAtIso,
+    )
+
+  fun parseBetaApplications(rawJson: String): Result<List<BetaApplication>> =
+    parseAccessControlBundle(rawJson).map { it.applications }
 
   fun serializeSingleApplication(app: BetaApplication): String =
     normalizePrettyJson(applicationToJson(app).toString(2))

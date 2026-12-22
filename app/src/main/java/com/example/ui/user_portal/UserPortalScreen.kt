@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MyLocation
@@ -93,7 +93,7 @@ fun UserPortalScreen(
   onCheckUpdates: () -> Unit,
   onOpenApplicationForm: (ReleaseChannel) -> Unit = {},
   onDismissApplicationForm: () -> Unit = {},
-  onSubmitApplication: (ReleaseChannel, String, String, String) -> Unit = { _, _, _, _ -> },
+  onSubmitApplication: (ReleaseChannel, String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
   onStartDownload: (OtaRelease) -> Unit,
   onPauseDownload: (PackageType) -> Unit,
   onCancelDownload: (PackageType) -> Unit,
@@ -105,7 +105,6 @@ fun UserPortalScreen(
   onRefreshLocalPackages: () -> Unit = {},
   onDeleteLocalPackage: (String) -> Unit = {},
   onClearLocalPackages: (Boolean) -> Unit = {},
-  onOpenDiagnostics: () -> Unit = {},
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -202,17 +201,31 @@ fun UserPortalScreen(
     }
 
   val trackAvailability =
-    remember(updater.fetchedReleases, effectiveDevice, updater.region, deviceAliases) {
+    remember(
+      updater.fetchedReleases,
+      effectiveDevice,
+      updater.region,
+      deviceAliases,
+      updater.trackControls,
+    ) {
       BetaProgramManager.computeTrackAvailability(
         releases = updater.fetchedReleases,
         device = effectiveDevice,
         region = updater.region,
         aliases = deviceAliases,
+        trackControls = updater.trackControls,
       )
     }
 
   val betaApplication =
-    remember(updater.applications, effectiveDevice, updater.region, updater.applicantEmail, deviceAliases) {
+    remember(
+      updater.applications,
+      effectiveDevice,
+      updater.region,
+      updater.applicantEmail,
+      updater.applicantHandle,
+      deviceAliases,
+    ) {
       BetaProgramManager.findMatchingApplication(
         applications = updater.applications,
         track = ReleaseChannel.BETA,
@@ -220,17 +233,38 @@ fun UserPortalScreen(
         region = updater.region,
         applicantEmail = updater.applicantEmail,
         aliases = deviceAliases,
+        userHandle = updater.applicantHandle,
+      )
+    }
+
+  val betaAllowlisted =
+    remember(
+      updater.trackControls,
+      effectiveDevice,
+      updater.region,
+      updater.applicantEmail,
+      updater.applicantHandle,
+      deviceAliases,
+    ) {
+      BetaProgramManager.isUserAllowlisted(
+        trackControls = updater.trackControls,
+        device = effectiveDevice,
+        region = updater.region,
+        applicantEmail = updater.applicantEmail,
+        userHandle = updater.applicantHandle,
+        aliases = deviceAliases,
       )
     }
 
   if (updater.showBetaApplicationDialog) {
     BetaApplicationFormDialog(
       track = updater.pendingApplicationTrack,
-      device = updater.device.ifBlank { effectiveDevice },
-      region = updater.region,
-      currentIncremental = updater.currentIncremental,
+      initialDevice = updater.device.ifBlank { effectiveDevice },
+      initialRegion = updater.region,
+      initialBuild = updater.currentIncremental,
       initialName = updater.applicantName,
       initialEmail = updater.applicantEmail,
+      initialHandle = updater.applicantHandle,
       onDismiss = onDismissApplicationForm,
       onSubmit = onSubmitApplication,
     )
@@ -252,7 +286,9 @@ fun UserPortalScreen(
       effectiveDevice,
       updater.region,
       updater.applicantEmail,
+      updater.applicantHandle,
       updater.applications,
+      updater.trackControls,
       deviceAliases,
     ) {
       BetaProgramManager.filterPublicOrApprovedReleases(
@@ -263,6 +299,8 @@ fun UserPortalScreen(
         applicantEmail = updater.applicantEmail,
         applications = updater.applications,
         aliases = deviceAliases,
+        trackControls = updater.trackControls,
+        userHandle = updater.applicantHandle,
       )
     }
   val visibleDownloadPackages =
@@ -272,13 +310,17 @@ fun UserPortalScreen(
       effectiveDevice,
       updater.region,
       updater.applicantEmail,
+      updater.applicantHandle,
       updater.applications,
+      updater.trackControls,
       deviceAliases,
+      trackAvailability,
     ) {
       updater.userDownloadPackages.filter { pkg ->
         when (pkg.channel) {
           ReleaseChannel.BETA ->
             activeTrack == ReleaseChannel.BETA &&
+              trackAvailability.betaOpen &&
               BetaProgramManager.isUserApprovedForTrack(
                 applications = updater.applications,
                 track = ReleaseChannel.BETA,
@@ -286,8 +328,11 @@ fun UserPortalScreen(
                 region = updater.region,
                 applicantEmail = updater.applicantEmail,
                 aliases = deviceAliases,
+                trackControls = updater.trackControls,
+                userHandle = updater.applicantHandle,
               )
-          ReleaseChannel.STAGED -> activeTrack == ReleaseChannel.STAGED
+          ReleaseChannel.STAGED ->
+            activeTrack == ReleaseChannel.STAGED && trackAvailability.earlyAccessOpen
           ReleaseChannel.STABLE -> activeTrack == ReleaseChannel.STABLE
           else -> false
         }
@@ -347,7 +392,29 @@ fun UserPortalScreen(
       }
     }
 
-    // 2b. Subtle optional track indicator (shown ONLY when Early Access or Beta is actively selected)
+    // 2a. Friendly 30% battery safety gate banner (non-technical, privacy-safe)
+    if (updater.batteryPercent < 30) {
+      item(key = "user_battery_gate_banner") {
+        ForgeGlassBanner(
+          accentColor = StatusAmber,
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_battery_gate_banner"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(Icons.Filled.BatteryAlert, contentDescription = null, tint = StatusAmber)
+            Text(
+              text = "Battery below 30% (${updater.batteryPercent}%). Charge your phone before installing an update.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
+      }
+    }
+
+    // 2b. Subtle optional track indicator (shown ONLY when Early Access or Closed Beta is actively selected)
     if (activeTrack == ReleaseChannel.STAGED || activeTrack == ReleaseChannel.BETA) {
       item(key = "user_active_track_note") {
         Column(
@@ -365,12 +432,30 @@ fun UserPortalScreen(
               )
             },
           )
+          if (activeTrack == ReleaseChannel.STAGED) {
+            EarlyAccessStatusBannerCard(
+              isUnlocked = trackAvailability.earlyAccessOpen,
+              gateStatus = trackAvailability.earlyAccessStatus,
+              device = updater.device.ifBlank { effectiveDevice },
+              region = updater.region,
+              onRefresh = onCheckUpdates,
+              onSwitchToStable = {
+                onUpdateContext(
+                  updater.device,
+                  updater.region,
+                  ReleaseChannel.STABLE,
+                  updater.cacheBust,
+                )
+              },
+            )
+          }
           if (activeTrack == ReleaseChannel.BETA && trackAvailability.betaOpen) {
             BetaEnrollmentBannerCard(
               track = ReleaseChannel.BETA,
               device = updater.device.ifBlank { effectiveDevice },
               region = updater.region,
               application = betaApplication,
+              isAllowlisted = betaAllowlisted,
               onOpenApplicationForm = onOpenApplicationForm,
               onRefreshStatus = onCheckUpdates,
               onSwitchToStable = {
@@ -392,59 +477,30 @@ fun UserPortalScreen(
       item(key = "user_error_banner") {
         ForgeGlassBanner(
           accentColor = StatusCoral,
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp),
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_error_banner"),
         ) {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
-              Text(
-                text = updater.errorMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-            }
-            ForgeOutlinedButton(
-              onClick = onOpenDiagnostics,
-              modifier = Modifier.testTag("user_error_open_diagnostics_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.BugReport,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Live Logs & Root Cause")
-            }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
+            Text(
+              text = updater.errorMessage,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
           }
         }
       }
     }
 
-    // 3. Resolution Outcome & Changelog
+    // 3. Resolution Outcome & Changelog (privacy-safe; no technical logs or diagnostics)
     if (updater.resolution != null) {
       item(key = "user_resolution") {
         Column(
           modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           UserResolutionCard(resolution = updater.resolution)
-          if (updater.resolution !is UpdateResolution.UpdateAvailable) {
-            ForgeOutlinedButton(
-              onClick = onOpenDiagnostics,
-              modifier = Modifier.testTag("user_resolution_open_diagnostics_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.BugReport,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Live Logs & Root Cause")
-            }
-          }
         }
       }
     }
@@ -669,9 +725,9 @@ fun UserPortalScreen(
             title = "Available Releases (${visibleReleases.size})",
             subtitle =
               if (hasIncompleteOnly) {
-                "Metadata-only entries found at ${config.manifestPath(updater.device.ifBlank { "device" }, updater.region)} (missing download URL, file size, or SHA-256)"
+                "Update details are being prepared for this device."
               } else {
-                "All builds published for ${updater.device.ifBlank { "device" }} (${updater.region.uppercase()})"
+                "Available builds for ${updater.device.ifBlank { "your phone" }} (${updater.region.uppercase()})"
               },
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

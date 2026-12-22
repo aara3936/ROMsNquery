@@ -6,18 +6,23 @@ import com.example.data.model.OtaRelease
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TrackControlState
+import com.example.data.model.TrackGateStatus
 
 data class TrackAvailability(
   val stableOpen: Boolean,
   val earlyAccessOpen: Boolean,
   val betaOpen: Boolean,
   val cbOpen: Boolean,
+  val earlyAccessStatus: TrackGateStatus = if (earlyAccessOpen) TrackGateStatus.ACTIVE else TrackGateStatus.UNPUBLISHED,
+  val closedBetaStatus: TrackGateStatus = if (betaOpen) TrackGateStatus.OPEN else TrackGateStatus.UNPUBLISHED,
+  val matchedControl: TrackControlState? = null,
 ) {
   fun isTrackOpen(channel: ReleaseChannel?): Boolean =
     when (channel) {
       null -> true
       ReleaseChannel.STABLE -> true
-      ReleaseChannel.STAGED -> true
+      ReleaseChannel.STAGED -> earlyAccessOpen
       ReleaseChannel.BETA -> betaOpen
       ReleaseChannel.CB -> cbOpen
       else -> false
@@ -29,10 +34,30 @@ object BetaProgramManager {
   fun isApplicationRequired(track: ReleaseChannel?): Boolean =
     track == ReleaseChannel.BETA || track == ReleaseChannel.CB
 
+  fun findTrackControl(
+    trackControls: List<TrackControlState>,
+    device: String,
+    region: String,
+    aliases: List<String> = emptyList(),
+  ): TrackControlState? {
+    val cleanReg = region.trim().lowercase()
+    val validDevices = (aliases + device).map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+    return trackControls.firstOrNull { ctrl ->
+      ctrl.device.trim().lowercase() in validDevices &&
+        ctrl.region.trim().equals(cleanReg, ignoreCase = true)
+    } ?: trackControls.firstOrNull { ctrl ->
+      ctrl.device.trim().lowercase() in validDevices &&
+        ctrl.region.isBlank()
+    }
+  }
+
   /**
-   * Computes which tracks have a real, verified, non-halted build released by the Developer
-   * for the selected phone and region. Beta and CB ONLY open when the Developer actually
-   * releases a valid build in that track.
+   * Computes deterministic track availability combining verified manifest releases with optional
+   * live-synced Admin TrackControlState overrides:
+   * - Early Access (STAGED): open opt-in (NO application required). Unlocked automatically when
+   *   a verified Early Access release is published/active and not explicitly locked in Admin.
+   * - Closed Beta (BETA): application-gated. Locked for non-approved users even when published;
+   *   requires either an APPROVED application or an allowlisted user ID/handle/email.
    */
   fun computeTrackAvailability(
     releases: List<OtaRelease>,
@@ -40,9 +65,11 @@ object BetaProgramManager {
     region: String,
     aliases: List<String> = emptyList(),
     nowMillis: Long = System.currentTimeMillis(),
+    trackControls: List<TrackControlState> = emptyList(),
   ): TrackAvailability {
     val cleanReg = region.trim().lowercase()
     val validDevices = (aliases + device).map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+    val control = findTrackControl(trackControls, device, region, aliases)
 
     val openVerified =
       releases.filter { rel ->
@@ -63,17 +90,43 @@ object BetaProgramManager {
           OtaIntegrityGuard.validateReleaseForUserDownload(rel) is IntegrityCheckResult.Valid
       }
 
+    val hasVerifiedEarly = openVerified.any { it.channel == ReleaseChannel.STAGED }
+    val hasVerifiedBeta = openVerified.any { it.channel == ReleaseChannel.BETA }
+
+    val earlyExplicitlyLocked = control != null && (control.earlyAccessLocked || !control.earlyAccessEnabled)
+    val earlyOpen = hasVerifiedEarly && !earlyExplicitlyLocked
+    val earlyStatus =
+      when {
+        earlyExplicitlyLocked -> TrackGateStatus.LOCKED
+        earlyOpen -> TrackGateStatus.ACTIVE
+        control?.earlyAccessPublished == true -> TrackGateStatus.OPEN
+        else -> TrackGateStatus.UNPUBLISHED
+      }
+
+    val betaExplicitlyLocked = control != null && (control.closedBetaLocked || !control.closedBetaEnabled)
+    val betaOpen = hasVerifiedBeta && !betaExplicitlyLocked
+    val betaStatus =
+      when {
+        betaExplicitlyLocked -> TrackGateStatus.LOCKED
+        betaOpen -> TrackGateStatus.OPEN
+        control?.closedBetaPublished == true -> TrackGateStatus.PENDING_APPROVAL
+        else -> TrackGateStatus.UNPUBLISHED
+      }
+
     return TrackAvailability(
       stableOpen = openVerified.any { it.channel == ReleaseChannel.STABLE },
-      earlyAccessOpen = openVerified.any { it.channel == ReleaseChannel.STAGED },
-      betaOpen = openVerified.any { it.channel == ReleaseChannel.BETA },
+      earlyAccessOpen = earlyOpen,
+      betaOpen = betaOpen,
       cbOpen = openVerified.any { it.channel == ReleaseChannel.CB },
+      earlyAccessStatus = earlyStatus,
+      closedBetaStatus = betaStatus,
+      matchedControl = control,
     )
   }
 
   /**
    * Finds the user's application for a given track & device.
-   * When applicantEmail is supplied, prefers applications matching that email;
+   * When applicantEmail/userHandle is supplied, prefers matching entries;
    * otherwise falls back to the latest application submitted from this device for that track/phone.
    */
   fun findMatchingApplication(
@@ -83,9 +136,11 @@ object BetaProgramManager {
     region: String,
     applicantEmail: String,
     aliases: List<String> = emptyList(),
+    userHandle: String = "",
   ): BetaApplication? {
     if (!isApplicationRequired(track)) return null
     val cleanEmail = applicantEmail.trim().lowercase()
+    val cleanHandle = userHandle.trim().lowercase().removePrefix("@")
     val validDevices = (aliases + device).map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
 
     val deviceTrackMatches =
@@ -95,22 +150,43 @@ object BetaProgramManager {
           (region.isBlank() || app.region.isBlank() || app.region.equals(region.trim(), ignoreCase = true))
       }
 
-    val emailMatches =
-      if (cleanEmail.isNotBlank()) {
-        deviceTrackMatches.filter { it.applicantEmail.trim().lowercase() == cleanEmail }
+    val identityMatches =
+      if (cleanEmail.isNotBlank() || cleanHandle.isNotBlank()) {
+        deviceTrackMatches.filter { app ->
+          (cleanEmail.isNotBlank() && app.applicantEmail.trim().lowercase() == cleanEmail) ||
+            (cleanHandle.isNotBlank() && app.userHandle.trim().lowercase().removePrefix("@") == cleanHandle)
+        }
       } else {
         deviceTrackMatches
       }
 
-    return emailMatches.sortedWith(
+    return identityMatches.sortedWith(
       compareBy<BetaApplication> {
         when (it.status) {
           BetaApplicationStatus.APPROVED -> 0
           BetaApplicationStatus.PENDING -> 1
-          BetaApplicationStatus.DECLINED -> 2
+          BetaApplicationStatus.REVOKED -> 2
+          BetaApplicationStatus.DECLINED -> 3
         }
-      }.thenByDescending { it.submittedAt }
+      }.thenByDescending { it.reviewedAt.ifBlank { it.submittedAt } }
     ).firstOrNull()
+  }
+
+  fun isUserAllowlisted(
+    trackControls: List<TrackControlState>,
+    device: String,
+    region: String,
+    applicantEmail: String,
+    userHandle: String = "",
+    aliases: List<String> = emptyList(),
+  ): Boolean {
+    val control = findTrackControl(trackControls, device, region, aliases) ?: return false
+    val allowset = control.normalizedAllowlist()
+    if (allowset.isEmpty()) return false
+    val cleanEmail = applicantEmail.trim().lowercase()
+    val cleanHandle = userHandle.trim().lowercase().removePrefix("@")
+    return (cleanEmail.isNotBlank() && cleanEmail in allowset) ||
+      (cleanHandle.isNotBlank() && cleanHandle in allowset)
   }
 
   fun isUserApprovedForTrack(
@@ -120,23 +196,45 @@ object BetaProgramManager {
     region: String,
     applicantEmail: String,
     aliases: List<String> = emptyList(),
+    trackControls: List<TrackControlState> = emptyList(),
+    userHandle: String = "",
   ): Boolean {
     if (track == null || !isApplicationRequired(track)) return true
-    return findMatchingApplication(
-      applications = applications,
-      track = track,
-      device = device,
-      region = region,
-      applicantEmail = applicantEmail,
-      aliases = aliases,
-    )?.status == BetaApplicationStatus.APPROVED
+    val matchedApp =
+      findMatchingApplication(
+        applications = applications,
+        track = track,
+        device = device,
+        region = region,
+        applicantEmail = applicantEmail,
+        aliases = aliases,
+        userHandle = userHandle,
+      )
+    // Explicit rejection or revocation overrides a stale allowlist entry.
+    if (matchedApp?.status == BetaApplicationStatus.REVOKED ||
+        matchedApp?.status == BetaApplicationStatus.DECLINED) {
+      return false
+    }
+    if (matchedApp?.status == BetaApplicationStatus.APPROVED) return true
+    if (track == ReleaseChannel.BETA &&
+        isUserAllowlisted(
+          trackControls = trackControls,
+          device = device,
+          region = region,
+          applicantEmail = applicantEmail,
+          userHandle = userHandle,
+          aliases = aliases,
+        )) {
+      return true
+    }
+    return false
   }
 
   /**
    * Keeps User Mode tracks isolated and keeps internal CB out of User Mode:
    * - STABLE shows only Stable builds.
-   * - STAGED (Early Access) shows only Early Access builds.
-   * - BETA is ONLY returned when the user is APPROVED by the Developer.
+   * - STAGED (Early Access) shows Early Access builds when not explicitly locked in Admin.
+   * - BETA (Closed Beta) is ONLY returned when the user is APPROVED / allowlisted AND not locked.
    * - CB is strictly Developer/Admin-only and returns empty in User Mode.
    */
   fun filterPublicOrApprovedReleases(
@@ -147,9 +245,14 @@ object BetaProgramManager {
     applicantEmail: String,
     applications: List<BetaApplication>,
     aliases: List<String> = emptyList(),
-  ): List<OtaRelease> =
-    when (selectedTrack) {
+    trackControls: List<TrackControlState> = emptyList(),
+    userHandle: String = "",
+  ): List<OtaRelease> {
+    val control = findTrackControl(trackControls, device, region, aliases)
+    return when (selectedTrack) {
       ReleaseChannel.BETA -> {
+        val explicitlyLocked = control != null && (control.closedBetaLocked || !control.closedBetaEnabled)
+        if (explicitlyLocked) return emptyList()
         val approved =
           isUserApprovedForTrack(
             applications = applications,
@@ -158,16 +261,38 @@ object BetaProgramManager {
             region = region,
             applicantEmail = applicantEmail,
             aliases = aliases,
+            trackControls = trackControls,
+            userHandle = userHandle,
           )
         if (!approved) emptyList()
-        else releases.filter { it.channel == ReleaseChannel.BETA }
+        else {
+          val scopedId = control?.closedBetaReleaseId.orEmpty().trim()
+          val betas = releases.filter { it.channel == ReleaseChannel.BETA }
+          if (scopedId.isNotBlank()) betas.filter { it.releaseId == scopedId }.ifEmpty { betas }
+          else betas
+        }
       }
-      ReleaseChannel.STAGED -> releases.filter { it.channel == ReleaseChannel.STAGED }
+      ReleaseChannel.STAGED -> {
+        val explicitlyLocked = control != null && (control.earlyAccessLocked || !control.earlyAccessEnabled)
+        if (explicitlyLocked) emptyList()
+        else {
+          val scopedId = control?.earlyAccessReleaseId.orEmpty().trim()
+          val early = releases.filter { it.channel == ReleaseChannel.STAGED }
+          if (scopedId.isNotBlank()) early.filter { it.releaseId == scopedId }.ifEmpty { early }
+          else early
+        }
+      }
       ReleaseChannel.CB -> emptyList()
       ReleaseChannel.STABLE -> releases.filter { it.channel == ReleaseChannel.STABLE }
-      null -> releases.filter { it.channel == ReleaseChannel.STABLE || it.channel == ReleaseChannel.STAGED }
+      null -> {
+        val earlyLocked = control != null && (control.earlyAccessLocked || !control.earlyAccessEnabled)
+        releases.filter {
+          it.channel == ReleaseChannel.STABLE || (!earlyLocked && it.channel == ReleaseChannel.STAGED)
+        }
+      }
       else -> releases.filter { it.channel == ReleaseChannel.STABLE }
     }
+  }
 
   fun mergeApplications(
     localApps: List<BetaApplication>,
@@ -186,5 +311,24 @@ object BetaProgramManager {
         }
     }
     return byId.values.sortedByDescending { it.submittedAt }
+  }
+
+  fun mergeTrackControls(
+    localControls: List<TrackControlState>,
+    remoteControls: List<TrackControlState>,
+  ): List<TrackControlState> {
+    val byKey = linkedMapOf<String, TrackControlState>()
+    localControls.forEach { byKey[it.key()] = it }
+    remoteControls.forEach { remote ->
+      val key = remote.key()
+      val existing = byKey[key]
+      byKey[key] =
+        when {
+          existing == null -> remote
+          remote.updatedAt >= existing.updatedAt -> remote
+          else -> existing
+        }
+    }
+    return byKey.values.sortedBy { it.key() }
   }
 }

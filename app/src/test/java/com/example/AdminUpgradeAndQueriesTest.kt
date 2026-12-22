@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.json.OtaJsonCodec
+import com.example.data.model.AccessControlBundle
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.DeviceRegistryEntry
@@ -11,6 +12,8 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TrackControlState
+import com.example.data.model.TrackGateStatus
 import com.example.domain.BetaProgramManager
 import com.example.domain.BulkAdminAction
 import com.example.domain.OtaAdminOperations
@@ -556,5 +559,242 @@ class AdminUpgradeAndQueriesTest {
         )
       )
     assertTrue(betaRes is UpdateResolution.BuildHalted)
+  }
+
+  @Test
+  fun channelAliases_andAccessControlBundleV2RoundTrip_andV1BackwardsCompat() {
+    assertEquals(ReleaseChannel.STAGED, ReleaseChannel.fromWire("early_access"))
+    assertEquals(ReleaseChannel.STAGED, ReleaseChannel.fromWire("earlyaccess"))
+    assertEquals(ReleaseChannel.BETA, ReleaseChannel.fromWire("closed_beta"))
+    assertEquals(ReleaseChannel.BETA, ReleaseChannel.fromWire("closedbeta"))
+    assertEquals(BetaApplicationStatus.DECLINED, BetaApplicationStatus.fromWire("rejected"))
+    assertEquals(BetaApplicationStatus.REVOKED, BetaApplicationStatus.fromWire("revoked"))
+    assertEquals("Rejected", BetaApplicationStatus.DECLINED.label)
+    assertEquals("Revoked", BetaApplicationStatus.REVOKED.label)
+
+    val bundle =
+      AccessControlBundle(
+        updatedAt = "2026-12-22T03:00:00Z",
+        trackControls =
+          listOf(
+            TrackControlState(
+              device = "x10",
+              region = "gl",
+              earlyAccessEnabled = true,
+              earlyAccessPublished = true,
+              earlyAccessLocked = false,
+              earlyAccessReleaseId = "x10-gl-ea-1",
+              closedBetaEnabled = true,
+              closedBetaPublished = true,
+              closedBetaLocked = false,
+              closedBetaReleaseId = "x10-gl-cb-1",
+              closedBetaAllowlist = listOf("tester_handle", "vip@example.com"),
+              updatedAt = "2026-12-22T03:00:00Z",
+            )
+          ),
+        applications =
+          listOf(
+            BetaApplication(
+              applicationId = "app-handle",
+              applicantName = "Zain",
+              applicantEmail = "",
+              userHandle = "tester_handle",
+              device = "x10",
+              region = "gl",
+              track = ReleaseChannel.BETA,
+              consentAccepted = true,
+              status = BetaApplicationStatus.APPROVED,
+              submittedAt = "2026-12-22T02:00:00Z",
+            )
+          ),
+      )
+
+    val serialized = OtaJsonCodec.serializeAccessControlBundle(bundle)
+    assertTrue(serialized.contains("otaforge.beta_applications.v2"))
+    val parsed = OtaJsonCodec.parseAccessControlBundle(serialized).getOrThrow()
+    assertEquals(1, parsed.trackControls.size)
+    assertEquals("x10-gl-ea-1", parsed.trackControls.first().earlyAccessReleaseId)
+    assertEquals(listOf("tester_handle", "vip@example.com"), parsed.trackControls.first().closedBetaAllowlist)
+    assertEquals(1, parsed.applications.size)
+    assertEquals("tester_handle", parsed.applications.first().userHandle)
+    assertTrue(parsed.applications.first().consentAccepted)
+
+    val v1Json = """{"schema":"otaforge.beta_applications.v1","updated_at":"2026-12-20T00:00:00Z","applications":[]}"""
+    val parsedV1 = OtaJsonCodec.parseAccessControlBundle(v1Json).getOrThrow()
+    assertTrue(parsedV1.trackControls.isEmpty())
+    assertTrue(parsedV1.applications.isEmpty())
+  }
+
+  @Test
+  fun earlyAccess_nonApplicationMode_respectsAdminLockAndPublishState() {
+    val eaRelease = sampleRelease("r-ea", device = "x10", region = "gl", channel = ReleaseChannel.STAGED)
+    val lockedControl =
+      TrackControlState(
+        device = "x10",
+        region = "gl",
+        earlyAccessEnabled = true,
+        earlyAccessPublished = false,
+        earlyAccessLocked = true,
+      )
+
+    val lockedAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(eaRelease),
+        device = "x10",
+        region = "gl",
+        trackControls = listOf(lockedControl),
+      )
+    assertFalse(lockedAvail.earlyAccessOpen)
+    assertFalse(lockedAvail.isTrackOpen(ReleaseChannel.STAGED))
+    assertEquals(TrackGateStatus.LOCKED, lockedAvail.earlyAccessStatus)
+    assertTrue(
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = listOf(eaRelease),
+        selectedTrack = ReleaseChannel.STAGED,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "",
+        applications = emptyList(),
+        trackControls = listOf(lockedControl),
+      ).isEmpty()
+    )
+
+    val openControl =
+      lockedControl.copy(
+        earlyAccessPublished = true,
+        earlyAccessLocked = false,
+        earlyAccessReleaseId = "r-ea",
+      )
+    val openAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(eaRelease),
+        device = "x10",
+        region = "gl",
+        trackControls = listOf(openControl),
+      )
+    assertTrue(openAvail.earlyAccessOpen)
+    assertTrue(openAvail.isTrackOpen(ReleaseChannel.STAGED))
+    assertEquals(TrackGateStatus.ACTIVE, openAvail.earlyAccessStatus)
+    assertEquals(
+      listOf("r-ea"),
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = listOf(eaRelease),
+        selectedTrack = ReleaseChannel.STAGED,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "",
+        applications = emptyList(),
+        trackControls = listOf(openControl),
+      ).map { it.releaseId },
+    )
+  }
+
+  @Test
+  fun closedBeta_applicationAllowlistApproveAndRevokeLifecycle() {
+    val cbRelease = sampleRelease("r-beta-1", device = "x10", region = "gl", channel = ReleaseChannel.BETA)
+    val otherBeta = sampleRelease("r-beta-2", device = "x10", region = "gl", channel = ReleaseChannel.BETA)
+    val control =
+      TrackControlState(
+        device = "x10",
+        region = "gl",
+        closedBetaEnabled = true,
+        closedBetaPublished = true,
+        closedBetaLocked = false,
+        closedBetaReleaseId = "r-beta-1",
+        closedBetaAllowlist = listOf("sara_id"),
+      )
+
+    // Pending applicant stays locked
+    val pendingApp =
+      BetaApplication(
+        applicationId = "app-omar",
+        applicantName = "Omar",
+        applicantEmail = "omar@example.com",
+        userHandle = "omar_id",
+        device = "x10",
+        region = "gl",
+        track = ReleaseChannel.BETA,
+        status = BetaApplicationStatus.PENDING,
+      )
+    assertFalse(
+      BetaProgramManager.isUserApprovedForTrack(
+        applications = listOf(pendingApp),
+        track = ReleaseChannel.BETA,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "omar@example.com",
+        userHandle = "omar_id",
+        trackControls = listOf(control),
+      )
+    )
+    val betaFeedAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(cbRelease, otherBeta),
+        device = "x10",
+        region = "gl",
+        trackControls = listOf(control),
+      )
+    assertTrue(betaFeedAvail.betaOpen)
+    assertEquals(TrackGateStatus.OPEN, betaFeedAvail.closedBetaStatus)
+    assertEquals(
+      BetaApplicationStatus.PENDING,
+      BetaProgramManager.findMatchingApplication(
+        applications = listOf(pendingApp),
+        track = ReleaseChannel.BETA,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "omar@example.com",
+        userHandle = "omar_id",
+      )?.status,
+    )
+
+    // Allowlisted user unlocks only scoped release ID
+    assertEquals(
+      listOf("r-beta-1"),
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = listOf(cbRelease, otherBeta),
+        selectedTrack = ReleaseChannel.BETA,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "",
+        applications = emptyList(),
+        trackControls = listOf(control),
+        userHandle = "sara_id",
+      ).map { it.releaseId },
+    )
+
+    // Explicit REVOKED status overrides stale allowlist entry
+    val revokedApp = pendingApp.copy(userHandle = "sara_id", applicantEmail = "sara@example.com", status = BetaApplicationStatus.REVOKED)
+    assertFalse(
+      BetaProgramManager.isUserApprovedForTrack(
+        applications = listOf(revokedApp),
+        track = ReleaseChannel.BETA,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "sara@example.com",
+        userHandle = "sara_id",
+        trackControls = listOf(control),
+      )
+    )
+  }
+
+  @Test
+  fun userPortal_excludesTechnicalDiagnostics_andGatesLogsBehindAdminUnlock() {
+    val userScreen = File("src/main/java/com/example/ui/user_portal/UserPortalScreen.kt").readText()
+    val userCards = File("src/main/java/com/example/ui/user_portal/UserPortalUpdateCards.kt").readText()
+    val mainActivity = File("src/main/java/com/example/MainActivity.kt").readText()
+    val setupScreen = File("src/main/java/com/example/ui/developer_portal/DeveloperSetupScreen.kt").readText()
+
+    assertFalse(userScreen.contains("user_error_open_diagnostics_button"))
+    assertFalse(userScreen.contains("user_resolution_open_diagnostics_button"))
+    assertFalse(userScreen.contains("manifestPath"))
+    assertFalse(userCards.contains("toggle_user_diagnostics_trace"))
+    assertFalse(userCards.contains("OemChecksBox"))
+    assertFalse(mainActivity.contains("user_menu_diagnostics"))
+    val normalizedMain = mainActivity.replace(Regex("\\s+"), " ")
+    assertTrue(
+      normalizedMain.contains("uiState.showDiagnosticsSheet && uiState.portalRoute == PortalRoute.DEVELOPER && uiState.admin.isDeveloperUnlocked")
+    )
+    assertTrue(setupScreen.contains("setup_open_diagnostics_button"))
   }
 }

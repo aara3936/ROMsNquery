@@ -17,12 +17,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Input
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,11 +47,19 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.DeviceRegistryEntry
+import com.example.data.model.OtaRelease
+import com.example.data.model.RegionRegistryEntry
+import com.example.data.model.ReleaseChannel
+import com.example.data.model.TrackControlState
+import com.example.data.model.TrackGateStatus
+import com.example.domain.BetaProgramManager
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeFilterChip
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.ForgeOutlinedButton
+import com.example.ui.components.ForgeSwitch
 import com.example.ui.components.ForgeTextField
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
@@ -62,15 +76,78 @@ import com.example.ui.theme.SystemFontCaption
 @Composable
 internal fun DeveloperBetaApplicationsCard(
   applications: List<BetaApplication>,
+  trackControls: List<TrackControlState> = emptyList(),
+  availableReleases: List<OtaRelease> = emptyList(),
+  devices: List<DeviceRegistryEntry> = emptyList(),
+  regions: List<RegionRegistryEntry> = emptyList(),
+  defaultDevice: String = "x10",
+  defaultRegion: String = "gl",
   applicationsFilePath: String,
   isSyncingApplications: Boolean,
   onReviewApplication: (String, BetaApplicationStatus, String) -> Unit,
   onImportApplicationRequest: (String) -> Boolean,
   onSyncApplications: (Boolean) -> Unit,
+  onUpdateTrackControl: (String, String, (TrackControlState) -> TrackControlState) -> Unit = { _, _, _ -> },
+  onAddAllowlistEntry: (String, String, String) -> Unit = { _, _, _ -> },
+  onRemoveAllowlistEntry: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
   var statusFilter by remember { mutableStateOf<BetaApplicationStatus?>(null) }
   var showImportDialog by remember { mutableStateOf(false) }
   var declineTarget by remember { mutableStateOf<BetaApplication?>(null) }
+
+  var selectedDevice by remember(defaultDevice, devices) {
+    mutableStateOf(
+      defaultDevice.ifBlank { devices.firstOrNull()?.codename ?: "x10" }.trim().lowercase()
+    )
+  }
+  var selectedRegion by remember(defaultRegion, regions) {
+    mutableStateOf(
+      defaultRegion.ifBlank { regions.firstOrNull { it.isActive }?.code ?: "gl" }.trim().lowercase()
+    )
+  }
+  var allowlistInput by remember { mutableStateOf("") }
+
+  val activeControl =
+    remember(trackControls, selectedDevice, selectedRegion) {
+      BetaProgramManager.findTrackControl(trackControls, selectedDevice, selectedRegion)
+        ?: TrackControlState(
+          device = selectedDevice,
+          region = selectedRegion,
+          earlyAccessEnabled = true,
+          earlyAccessPublished = false,
+          earlyAccessLocked = false,
+          closedBetaEnabled = true,
+          closedBetaPublished = false,
+          closedBetaLocked = true,
+        )
+    }
+
+  val targetAvailability =
+    remember(availableReleases, selectedDevice, selectedRegion, trackControls) {
+      BetaProgramManager.computeTrackAvailability(
+        releases = availableReleases,
+        device = selectedDevice,
+        region = selectedRegion,
+        trackControls = trackControls,
+      )
+    }
+
+  val earlyReleases =
+    remember(availableReleases, selectedDevice, selectedRegion) {
+      availableReleases.filter {
+        it.channel == ReleaseChannel.STAGED &&
+          (it.device.isBlank() || it.device.equals(selectedDevice, ignoreCase = true)) &&
+          (it.region.isBlank() || it.region.equals(selectedRegion, ignoreCase = true))
+      }
+    }
+  val closedBetaReleases =
+    remember(availableReleases, selectedDevice, selectedRegion) {
+      availableReleases.filter {
+        it.channel == ReleaseChannel.BETA &&
+          (it.device.isBlank() || it.device.equals(selectedDevice, ignoreCase = true)) &&
+          (it.region.isBlank() || it.region.equals(selectedRegion, ignoreCase = true))
+      }
+    }
 
   if (showImportDialog) {
     ImportApplicantCodeDialog(
@@ -97,6 +174,7 @@ internal fun DeveloperBetaApplicationsCard(
   val pendingCount = applications.count { it.status == BetaApplicationStatus.PENDING }
   val approvedCount = applications.count { it.status == BetaApplicationStatus.APPROVED }
   val declinedCount = applications.count { it.status == BetaApplicationStatus.DECLINED }
+  val revokedCount = applications.count { it.status == BetaApplicationStatus.REVOKED }
 
   val filteredApps =
     remember(applications, statusFilter) {
@@ -104,8 +182,8 @@ internal fun DeveloperBetaApplicationsCard(
     }
 
   SectionCard(
-    title = "Beta & CB Tester Applications (${applications.size})",
-    subtitle = "Approve or decline who gets Beta or CB updates. Approved people unlock the download.",
+    title = "Early Access & Closed Beta Controls",
+    subtitle = "Manage open Early Access, application-gated Closed Beta, allowlists, and GitHub live sync.",
     badges = {
       if (pendingCount > 0) StatusBadge("$pendingCount Pending", StatusAmber)
       if (approvedCount > 0) StatusBadge("$approvedCount Approved", StatusEmerald)
@@ -114,6 +192,7 @@ internal fun DeveloperBetaApplicationsCard(
       Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
     },
   ) {
+    // 1. Live Sync Controls
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -133,7 +212,7 @@ internal fun DeveloperBetaApplicationsCard(
       ) {
         Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Pull Online")
+        Text("Pull Live State")
       }
       ForgeButton(
         onClick = { onSyncApplications(true) },
@@ -142,18 +221,374 @@ internal fun DeveloperBetaApplicationsCard(
       ) {
         Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Save Approvals Online")
+        Text("Publish Controls Online")
       }
     }
 
     Spacer(modifier = Modifier.height(6.dp))
     Text(
-      text = "Online file: $applicationsFilePath (direct push to branch main)",
+      text = "Synced file: $applicationsFilePath",
       style = SystemFontCaption.copy(fontFamily = MonoFontFamily),
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
+    Spacer(modifier = Modifier.height(12.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 2. Device + Region Targeting for Track Controls
+    Text(
+      text = "Target Device & Region",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      ForgeTextField(
+        value = selectedDevice,
+        onValueChange = { selectedDevice = it.trim().lowercase() },
+        label = { Text("Device") },
+        singleLine = true,
+        modifier = Modifier.weight(1f).testTag("track_control_device_input"),
+      )
+      ForgeTextField(
+        value = selectedRegion,
+        onValueChange = { selectedRegion = it.trim().lowercase() },
+        label = { Text("Region") },
+        singleLine = true,
+        modifier = Modifier.weight(0.75f).testTag("track_control_region_input"),
+      )
+    }
+    if (devices.isNotEmpty() || regions.isNotEmpty()) {
+      Spacer(modifier = Modifier.height(6.dp))
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        devices.take(6).forEach { dev ->
+          ForgeFilterChip(
+            selected = selectedDevice.equals(dev.codename, ignoreCase = true),
+            onClick = { selectedDevice = dev.codename.trim().lowercase() },
+            label = { Text(dev.codename) },
+          )
+        }
+        regions.filter { it.isActive }.take(5).forEach { reg ->
+          ForgeFilterChip(
+            selected = selectedRegion.equals(reg.code, ignoreCase = true),
+            onClick = { selectedRegion = reg.code.trim().lowercase() },
+            label = { Text(reg.code.uppercase()) },
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 3. Track Release & Toggle Card: Early Access (Non-Application Mode)
+    val earlyStatusColor =
+      when (targetAvailability.earlyAccessStatus) {
+        TrackGateStatus.ACTIVE, TrackGateStatus.OPEN -> StatusEmerald
+        TrackGateStatus.LOCKED -> StatusCoral
+        else -> StatusAmber
+      }
+    Surface(
+      shape = ForgeShapeTokens.Small,
+      color = earlyStatusColor.copy(alpha = 0.08f),
+      border = BorderStroke(1.dp, earlyStatusColor.copy(alpha = 0.34f)),
+      modifier = Modifier.fillMaxWidth().testTag("admin_early_access_control_card"),
+    ) {
+      Column(
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Filled.Science, contentDescription = null, tint = earlyStatusColor, modifier = Modifier.size(18.dp))
+            Column {
+              Text(
+                text = "Early Access (early_access)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              )
+              Text(
+                text = "Open opt-in • No application form required",
+                style = SystemFontCaption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          StatusBadge(text = targetAvailability.earlyAccessStatus.label.uppercase(), color = earlyStatusColor)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text =
+              if (activeControl.earlyAccessLocked || !activeControl.earlyAccessEnabled) {
+                "Locked in User Portal"
+              } else {
+                "Unlocked automatically when published"
+              },
+            style = MaterialTheme.typography.bodySmall,
+          )
+          ForgeSwitch(
+            checked = activeControl.earlyAccessEnabled && !activeControl.earlyAccessLocked,
+            onCheckedChange = { unlocked ->
+              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                curr.copy(
+                  earlyAccessEnabled = unlocked,
+                  earlyAccessLocked = !unlocked,
+                  earlyAccessPublished = unlocked || curr.earlyAccessPublished,
+                  earlyAccessReleaseId =
+                    curr.earlyAccessReleaseId.ifBlank { earlyReleases.firstOrNull()?.releaseId.orEmpty() },
+                )
+              }
+            },
+            modifier = Modifier.testTag("toggle_early_access_unlock"),
+          )
+        }
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          ForgeOutlinedButton(
+            onClick = {
+              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                val nextPub = !curr.earlyAccessPublished
+                curr.copy(
+                  earlyAccessPublished = nextPub,
+                  earlyAccessEnabled = nextPub,
+                  earlyAccessLocked = !nextPub,
+                  earlyAccessReleaseId =
+                    if (nextPub) earlyReleases.firstOrNull()?.releaseId ?: curr.earlyAccessReleaseId else "",
+                )
+              }
+            },
+            modifier = Modifier.testTag("early_access_publish_toggle_button"),
+          ) {
+            Icon(
+              imageVector = if (activeControl.earlyAccessPublished) Icons.Filled.Lock else Icons.Filled.LockOpen,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (activeControl.earlyAccessPublished) "Unpublish & Lock" else "Publish & Open")
+          }
+          if (earlyReleases.isNotEmpty()) {
+            earlyReleases.take(3).forEach { rel ->
+              ForgeFilterChip(
+                selected = activeControl.earlyAccessReleaseId == rel.releaseId,
+                onClick = {
+                  onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                    curr.copy(
+                      earlyAccessReleaseId = rel.releaseId,
+                      earlyAccessPublished = true,
+                      earlyAccessEnabled = true,
+                      earlyAccessLocked = false,
+                    )
+                  }
+                },
+                label = { Text(rel.romVersion.ifBlank { rel.releaseId }) },
+              )
+            }
+          }
+        }
+      }
+    }
+
     Spacer(modifier = Modifier.height(10.dp))
+
+    // 4. Track Release & Toggle Card: Closed Beta (Application-Gated + Allowlist)
+    val closedStatusColor =
+      when (targetAvailability.closedBetaStatus) {
+        TrackGateStatus.OPEN, TrackGateStatus.ACTIVE -> StatusEmerald
+        TrackGateStatus.LOCKED -> StatusCoral
+        else -> StatusAmber
+      }
+    Surface(
+      shape = ForgeShapeTokens.Small,
+      color = closedStatusColor.copy(alpha = 0.08f),
+      border = BorderStroke(1.dp, closedStatusColor.copy(alpha = 0.34f)),
+      modifier = Modifier.fillMaxWidth().testTag("admin_closed_beta_control_card"),
+    ) {
+      Column(
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(Icons.Filled.Lock, contentDescription = null, tint = closedStatusColor, modifier = Modifier.size(18.dp))
+            Column {
+              Text(
+                text = "Closed Beta (closed_beta)",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              )
+              Text(
+                text = "Application-gated • Allowlist (${activeControl.closedBetaAllowlist.size} selected)",
+                style = SystemFontCaption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          StatusBadge(text = targetAvailability.closedBetaStatus.label.uppercase(), color = closedStatusColor)
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text =
+              if (activeControl.closedBetaLocked || !activeControl.closedBetaEnabled) {
+                "Locked for everyone"
+              } else {
+                "Open for approved/selected users only"
+              },
+            style = MaterialTheme.typography.bodySmall,
+          )
+          ForgeSwitch(
+            checked = activeControl.closedBetaEnabled && !activeControl.closedBetaLocked,
+            onCheckedChange = { open ->
+              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                curr.copy(
+                  closedBetaEnabled = open,
+                  closedBetaLocked = !open,
+                  closedBetaPublished = open || curr.closedBetaPublished,
+                  closedBetaReleaseId =
+                    curr.closedBetaReleaseId.ifBlank { closedBetaReleases.firstOrNull()?.releaseId.orEmpty() },
+                )
+              }
+            },
+            modifier = Modifier.testTag("toggle_closed_beta_unlock"),
+          )
+        }
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          ForgeOutlinedButton(
+            onClick = {
+              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                val nextPub = !curr.closedBetaPublished
+                curr.copy(
+                  closedBetaPublished = nextPub,
+                  closedBetaEnabled = nextPub,
+                  closedBetaLocked = !nextPub,
+                  closedBetaReleaseId =
+                    if (nextPub) closedBetaReleases.firstOrNull()?.releaseId ?: curr.closedBetaReleaseId else "",
+                )
+              }
+            },
+            modifier = Modifier.testTag("closed_beta_publish_toggle_button"),
+          ) {
+            Icon(
+              imageVector = if (activeControl.closedBetaPublished) Icons.Filled.Lock else Icons.Filled.LockOpen,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (activeControl.closedBetaPublished) "Lock & Unpublish" else "Publish for Approved")
+          }
+          if (closedBetaReleases.isNotEmpty()) {
+            closedBetaReleases.take(3).forEach { rel ->
+              ForgeFilterChip(
+                selected = activeControl.closedBetaReleaseId == rel.releaseId,
+                onClick = {
+                  onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                    curr.copy(
+                      closedBetaReleaseId = rel.releaseId,
+                      closedBetaPublished = true,
+                      closedBetaEnabled = true,
+                      closedBetaLocked = false,
+                    )
+                  }
+                },
+                label = { Text(rel.romVersion.ifBlank { rel.releaseId }) },
+              )
+            }
+          }
+        }
+
+        // Manual Selected Users / Allowlist Manager
+        HorizontalDivider(color = closedStatusColor.copy(alpha = 0.2f))
+        Text(
+          text = "Selected Approved Users (${activeControl.closedBetaAllowlist.size})",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          ForgeTextField(
+            value = allowlistInput,
+            onValueChange = { allowlistInput = it },
+            label = { Text("Add user ID, @handle, or email") },
+            singleLine = true,
+            modifier = Modifier.weight(1f).testTag("closed_beta_allowlist_input"),
+          )
+          ForgeButton(
+            onClick = {
+              val clean = allowlistInput.trim()
+              if (clean.isNotBlank()) {
+                onAddAllowlistEntry(selectedDevice, selectedRegion, clean)
+                allowlistInput = ""
+              }
+            },
+            enabled = allowlistInput.isNotBlank(),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            modifier = Modifier.testTag("closed_beta_allowlist_add_button"),
+          ) {
+            Icon(Icons.Filled.Add, contentDescription = "Add user to allowlist", modifier = Modifier.size(18.dp))
+          }
+        }
+        if (activeControl.closedBetaAllowlist.isNotEmpty()) {
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            activeControl.closedBetaAllowlist.forEach { entry ->
+              ForgeFilterChip(
+                selected = true,
+                onClick = { onRemoveAllowlistEntry(selectedDevice, selectedRegion, entry) },
+                label = { Text("$entry  ✕") },
+                glowColor = StatusEmerald,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 5. Closed Beta Applications Review Queue
+    Text(
+      text = "Applications Queue (${applications.size})",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    )
+    Spacer(modifier = Modifier.height(8.dp))
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -178,7 +613,13 @@ internal fun DeveloperBetaApplicationsCard(
       ForgeFilterChip(
         selected = statusFilter == BetaApplicationStatus.DECLINED,
         onClick = { statusFilter = BetaApplicationStatus.DECLINED },
-        label = { Text("Declined ($declinedCount)") },
+        label = { Text("Rejected ($declinedCount)") },
+        glowColor = StatusCoral,
+      )
+      ForgeFilterChip(
+        selected = statusFilter == BetaApplicationStatus.REVOKED,
+        onClick = { statusFilter = BetaApplicationStatus.REVOKED },
+        label = { Text("Revoked ($revokedCount)") },
         glowColor = StatusCoral,
       )
     }
@@ -188,7 +629,7 @@ internal fun DeveloperBetaApplicationsCard(
       Text(
         text =
           if (applications.isEmpty()) {
-            "No Beta or CB applications yet. When a user fills out the form in User Mode or you paste their request code here, you can choose who to approve."
+            "No applications yet. Users can apply from Closed Beta in User Mode, or you can add selected tester IDs above."
           } else {
             "No applications match this status filter."
           },
@@ -202,7 +643,7 @@ internal fun DeveloperBetaApplicationsCard(
             when (app.status) {
               BetaApplicationStatus.APPROVED -> StatusEmerald
               BetaApplicationStatus.PENDING -> StatusAmber
-              BetaApplicationStatus.DECLINED -> StatusCoral
+              BetaApplicationStatus.DECLINED, BetaApplicationStatus.REVOKED -> StatusCoral
             }
           Surface(
             shape = ForgeShapeTokens.Small,
@@ -225,11 +666,18 @@ internal fun DeveloperBetaApplicationsCard(
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                   )
-                  Text(
-                    text = app.applicantEmail,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  val contactLine =
+                    listOfNotNull(
+                      app.applicantEmail.takeIf { it.isNotBlank() },
+                      app.userHandle.takeIf { it.isNotBlank() }?.let { "@${it.removePrefix("@")}" },
+                    ).joinToString(" • ")
+                  if (contactLine.isNotBlank()) {
+                    Text(
+                      text = contactLine,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
                 }
                 FlowRow(
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -260,7 +708,7 @@ internal fun DeveloperBetaApplicationsCard(
               }
               if (app.reviewNote.isNotBlank()) {
                 Text(
-                  text = "Developer note: ${app.reviewNote}",
+                  text = "Admin note: ${app.reviewNote}",
                   style = SystemFontCaption,
                   color = statusColor,
                 )
@@ -282,7 +730,19 @@ internal fun DeveloperBetaApplicationsCard(
                     Text("Approve")
                   }
                 }
-                if (app.status != BetaApplicationStatus.DECLINED) {
+                if (app.status == BetaApplicationStatus.APPROVED) {
+                  ForgeOutlinedButton(
+                    onClick = { onReviewApplication(app.applicationId, BetaApplicationStatus.REVOKED, "Access revoked by admin") },
+                    glowColor = StatusCoral,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("dev_revoke_app_${app.applicationId}"),
+                  ) {
+                    Icon(Icons.Filled.Block, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Revoke")
+                  }
+                }
+                if (app.status != BetaApplicationStatus.DECLINED && app.status != BetaApplicationStatus.REVOKED) {
                   ForgeOutlinedButton(
                     onClick = { declineTarget = app },
                     glowColor = StatusCoral,
@@ -291,7 +751,7 @@ internal fun DeveloperBetaApplicationsCard(
                   ) {
                     Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Decline")
+                    Text("Reject")
                   }
                 }
                 if (app.status != BetaApplicationStatus.PENDING) {
@@ -347,7 +807,7 @@ private fun ImportApplicantCodeDialog(
           }
         }
         Text(
-          text = "Paste the JSON code copied from a user's Pending screen so you can approve or decline them and push to GitHub.",
+          text = "Paste the JSON request copied from a user's Pending screen to approve, reject, or revoke access.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -402,18 +862,18 @@ private fun DeclineApplicantNoteDialog(
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-          text = "Decline ${application.applicantName}?",
+          text = "Reject ${application.applicantName}?",
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         )
         Text(
-          text = "They will remain unable to download ${application.track.label} builds and will be advised to use Stable updates.",
+          text = "They will remain locked out of Closed Beta builds and advised to use Stable updates.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ForgeTextField(
           value = note,
           onValueChange = { note = it },
-          label = { Text("Optional Note for Applicant") },
+          label = { Text("Optional Note") },
           placeholder = { Text("e.g., First wave is full, try next build") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
@@ -430,7 +890,7 @@ private fun DeclineApplicantNoteDialog(
             glowColor = StatusCoral,
             modifier = Modifier.weight(1f),
           ) {
-            Text("Decline")
+            Text("Reject")
           }
         }
       }

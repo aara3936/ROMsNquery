@@ -5,6 +5,7 @@ import com.example.data.diagnostics.DiagnosticSeverity
 import com.example.data.diagnostics.OtaDiagnosticLogger
 import com.example.data.diagnostics.SecretMasker
 import com.example.data.json.OtaJsonCodec
+import com.example.data.model.AccessControlBundle
 import com.example.data.model.AppSelfUpdateInfo
 import com.example.data.model.AtomicFileWrite
 import com.example.data.model.BetaApplication
@@ -17,6 +18,7 @@ import com.example.data.model.OtaRelease
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.RemoteDigestProbeResult
 import com.example.data.model.RepoTreeScanResult
+import com.example.data.model.TrackControlState
 import com.example.data.model.UserDownloadFeed
 import com.example.util.Formatters
 import java.io.IOException
@@ -261,11 +263,11 @@ class GitHubOtaClient(
       }
     }
 
-  suspend fun fetchBetaApplications(
+  suspend fun fetchAccessControlBundle(
     config: GitHubConfig,
     cacheBust: Boolean = true,
     readOnlyToken: String = "",
-  ): Result<List<BetaApplication>> =
+  ): Result<AccessControlBundle> =
     withContext(Dispatchers.IO) {
       runCatching {
         require(config.isValidRepoConfig()) { "GitHub owner, repository, and branch are required." }
@@ -277,19 +279,67 @@ class GitHubOtaClient(
             cacheBust = cacheBust,
             readOnlyToken = readOnlyToken,
             notFoundMessage = "No beta applications roster at '$appPath' yet.",
-            errorPrefix = "Fetching beta applications ($appPath)",
-            stepLabel = "APPLICATIONS",
+            errorPrefix = "Fetching access controls ($appPath)",
+            stepLabel = "ACCESS_CONTROLS",
             bodyValidator = { raw ->
-              OtaJsonCodec.parseBetaApplications(raw).getOrElse { parseErr ->
+              OtaJsonCodec.parseAccessControlBundle(raw).getOrElse { parseErr ->
                 throw IOException(
-                  "Invalid applications JSON at '$appPath': ${parseErr.message ?: "Syntax error"}"
+                  "Invalid access control JSON at '$appPath': ${parseErr.message ?: "Syntax error"}"
                 )
               }
             },
           )
-        OtaJsonCodec.parseBetaApplications(body).getOrElse { emptyList() }
+        OtaJsonCodec.parseAccessControlBundle(body).getOrElse { AccessControlBundle() }
       }
     }
+
+  suspend fun commitAccessControlBundle(
+    config: GitHubConfig,
+    token: String,
+    applications: List<BetaApplication>,
+    trackControls: List<TrackControlState>,
+    updatedAtIso: String,
+    commitMessage: String,
+  ): Result<GitHubCommitResult> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val path = config.applicationsPath()
+        val remoteMeta = fetchRawContentsAtPath(config, path, token, parseAsReleases = false).getOrNull()
+        val json =
+          OtaJsonCodec.serializeAccessControlBundle(
+            bundle =
+              AccessControlBundle(
+                applications = applications,
+                trackControls = trackControls,
+                updatedAt = updatedAtIso,
+              ),
+            updatedAtIso = updatedAtIso,
+          )
+        when (
+          val res =
+            commitContentsFile(
+              config = config,
+              path = path,
+              jsonContent = json,
+              sha = remoteMeta?.sha,
+              commitMessage = commitMessage.ifBlank { "Update Early Access & Closed Beta controls" },
+              token = token,
+            )
+        ) {
+          is GitHubCommitResult.Success -> res
+          is GitHubCommitResult.Failure -> throw IOException(res.message)
+          is GitHubCommitResult.ShaConflict ->
+            throw IOException("Conflict saving access controls: ${res.message}. Pull online and try again.")
+        }
+      }
+    }
+
+  suspend fun fetchBetaApplications(
+    config: GitHubConfig,
+    cacheBust: Boolean = true,
+    readOnlyToken: String = "",
+  ): Result<List<BetaApplication>> =
+    fetchAccessControlBundle(config, cacheBust, readOnlyToken).map { it.applications }
 
   suspend fun commitBetaApplications(
     config: GitHubConfig,
@@ -298,29 +348,14 @@ class GitHubOtaClient(
     updatedAtIso: String,
     commitMessage: String,
   ): Result<GitHubCommitResult> =
-    withContext(Dispatchers.IO) {
-      runCatching {
-        val path = config.applicationsPath()
-        val remoteMeta = fetchRawContentsAtPath(config, path, token, parseAsReleases = false).getOrNull()
-        val json = OtaJsonCodec.serializeBetaApplications(applications, updatedAtIso)
-        when (
-          val res =
-            commitContentsFile(
-              config = config,
-              path = path,
-              jsonContent = json,
-              sha = remoteMeta?.sha,
-              commitMessage = commitMessage.ifBlank { "Update Beta & CB approved tester roster" },
-              token = token,
-            )
-        ) {
-          is GitHubCommitResult.Success -> res
-          is GitHubCommitResult.Failure -> throw IOException(res.message)
-          is GitHubCommitResult.ShaConflict ->
-            throw IOException("Conflict saving tester list: ${res.message}. Pull online and try again.")
-        }
-      }
-    }
+    commitAccessControlBundle(
+      config = config,
+      token = token,
+      applications = applications,
+      trackControls = emptyList(),
+      updatedAtIso = updatedAtIso,
+      commitMessage = commitMessage,
+    )
 
   private suspend fun fetchRepoJsonWithFallback(
     config: GitHubConfig,

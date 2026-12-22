@@ -44,19 +44,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.domain.TraceStep
 import com.example.domain.UpdateResolution
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeOutlinedButton
-import com.example.ui.components.ForgeTextButton
 import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.KeyValueChip
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.TraceStepRow
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import java.util.Locale
@@ -67,8 +64,6 @@ import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
 import com.example.ui.theme.TABULAR_NUMBERS
-import com.example.ui.theme.forgeCollapseExit
-import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeSnappySpring
 import kotlinx.coroutines.delay
 
@@ -255,10 +250,6 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           KeyValueChip("Min Battery", "${rel.batteryMinPercent}%", Modifier.weight(0.95f))
           KeyValueChip("Network", rel.networkPolicy.label, Modifier.weight(1.25f))
         }
-        if (resolution.oemDiagnostics.isNotEmpty()) {
-          Spacer(modifier = Modifier.height(10.dp))
-          OemChecksBox(checks = resolution.oemDiagnostics)
-        }
         val categories = rel.changelogSections.nonEmptyCategories(rel.region)
         if (categories.isNotEmpty()) {
           Spacer(modifier = Modifier.height(12.dp))
@@ -279,7 +270,6 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           Spacer(modifier = Modifier.height(10.dp))
           Text(text = rel.changelog, style = MaterialTheme.typography.bodySmall)
         }
-        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.ScheduledComingSoon -> {
@@ -296,16 +286,15 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
       val mins = (remainingSec % 3600) / 60
       val secs = remainingSec % 60
       SectionCard(
-        title = "Scheduled Release Countdown",
-        subtitle = resolution.reasonSummary,
+        title = "Update Coming Soon",
+        subtitle = "This update is scheduled and will open automatically.",
         accentColor = StatusAmber,
         trailing = { Icon(Icons.Filled.Schedule, contentDescription = null, tint = StatusAmber) },
       ) {
         Text(
-          text = String.format(Locale.US, "%02dh : %02dm : %02ds until rollout opens", hours, mins, secs),
+          text = String.format(Locale.US, "%02dh : %02dm : %02ds until update opens", hours, mins, secs),
           style =
             MaterialTheme.typography.titleMedium.copy(
-              fontFamily = MonoFontFamily,
               fontFeatureSettings = TABULAR_NUMBERS,
             ),
           color = StatusAmber,
@@ -313,150 +302,55 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         if (resolution.publishAtIso.isNotBlank()) {
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "Scheduled publication: ${resolution.publishAtIso}",
+            text = "Opening time: ${resolution.publishAtIso}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.StagedNotInSlab -> {
       SectionCard(
-        title = "Staged Rollout Active",
-        subtitle = resolution.reasonSummary,
+        title = "Rolling Out Gradually",
+        subtitle = "This update is rolling out in groups. Check back soon.",
         accentColor = StatusAmber,
-        badges = { StatusBadge("Bucket ${resolution.clientBucket}", StatusAmber) },
       ) {
         Text(
           text =
-            "This update is rolling out in staged percentage waves. Your device bucket is outside the active window right now.",
+            "Your phone will receive this update automatically as the rollout expands.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (resolution.heldReleases.isNotEmpty()) {
-          Spacer(modifier = Modifier.height(6.dp))
-          resolution.heldReleases.forEach { held ->
-            Text(
-              text =
-                "${held.fromIncremental} -> ${held.toIncremental} • Slab ${held.rolloutSlab.formattedWindow()}",
-              style =
-                MaterialTheme.typography.bodySmall.copy(
-                  fontFamily = MonoFontFamily,
-                  fontFeatureSettings = TABULAR_NUMBERS,
-                ),
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-        }
-        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.BuildHalted -> {
       SectionCard(
-        title = "Update Temporarily ${resolution.statusLabel}",
-        subtitle = resolution.reasonSummary,
+        title = "Update Temporarily Paused",
+        subtitle = "Downloads are paused for your safety right now.",
         accentColor = StatusCoral,
         trailing = { Icon(Icons.Filled.Block, contentDescription = null, tint = StatusCoral) },
       ) {
         Text(
-          text = "Downloads and installations for this build have been disabled by release engineering.",
+          text = "Please check back later for the next available update.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (resolution.haltedReleases.isNotEmpty()) {
-          Spacer(modifier = Modifier.height(6.dp))
-          resolution.haltedReleases.forEach { halted ->
-            Text(
-              text =
-                "${halted.fromIncremental} -> ${halted.toIncremental}" +
-                  if (halted.haltReason.isNotBlank()) " • ${halted.haltReason}" else "",
-              style =
-                MaterialTheme.typography.bodySmall.copy(
-                  fontFamily = MonoFontFamily,
-                  fontFeatureSettings = TABULAR_NUMBERS,
-                ),
-              color = StatusCoral,
-            )
-          }
-        }
-        ExpandableEvaluationTrace(trace = resolution.trace)
       }
     }
     is UpdateResolution.UpToDate -> {
       SectionCard(
         title = "System Up to Date",
-        subtitle = "Your device is already on the latest eligible release for this region.",
+        subtitle = "Your phone is already on the latest available software.",
         accentColor = StatusEmerald,
         trailing = { Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusEmerald) },
-      ) {
-        ExpandableEvaluationTrace(trace = resolution.trace)
-      }
+      ) {}
     }
     is UpdateResolution.NoUpdateAvailable -> {
       SectionCard(
-        title = "No Eligible Package",
-        subtitle = resolution.reason,
+        title = "Update Unavailable",
+        subtitle = resolution.reason.ifBlank { "No update is available right now." },
         accentColor = StatusSlate,
-      ) {
-        ExpandableEvaluationTrace(trace = resolution.trace)
-      }
-    }
-  }
-}
-
-@Composable
-private fun OemChecksBox(checks: List<String>) {
-  LiquidGlassSurface(
-    shape = ForgeShapeTokens.Small,
-    cornerRadius = ForgeCornerRadius.Small,
-    glowColor = MaterialTheme.colorScheme.primary,
-    contentPadding = 12.dp,
-    modifier = Modifier.fillMaxWidth(),
-  ) {
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(
-        text = "OEM Compatibility Diagnostics",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.primary,
-      )
-      checks.forEach { check ->
-        val color =
-          if (check.startsWith("Pass", ignoreCase = true)) StatusEmerald
-          else StatusCoral
-        Text(
-          text = "• $check",
-          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-          color = color,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun ExpandableEvaluationTrace(trace: List<TraceStep>) {
-  if (trace.isEmpty()) return
-  val reducedMotion = LocalPrefersReducedMotion.current
-  var expanded by remember { mutableStateOf(false) }
-  Spacer(modifier = Modifier.height(6.dp))
-  ForgeTextButton(
-    onClick = { expanded = !expanded },
-    modifier = Modifier.testTag("toggle_user_diagnostics_trace"),
-  ) {
-    Text(if (expanded) "Hide Diagnostics" else "Show Pass / Blocked Diagnostics (${trace.size})")
-    Icon(
-      imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-      contentDescription = null,
-    )
-  }
-  AnimatedVisibility(
-    visible = expanded,
-    enter = forgeExpandEnter(reducedMotion),
-    exit = forgeCollapseExit(reducedMotion),
-  ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      trace.forEach { step -> TraceStepRow(step) }
+      ) {}
     }
   }
 }

@@ -26,9 +26,13 @@ enum class ReleaseChannel(val wireValue: String, val label: String) {
     val STAGE_FILTER_CHANNELS: List<ReleaseChannel> = listOf(STABLE, BETA)
 
     fun fromWire(value: String?): ReleaseChannel {
-      val v = value?.trim()?.lowercase()
-      if (v == "alpha") return CANARY
-      return entries.firstOrNull { it.wireValue == v } ?: STABLE
+      val v = value?.trim()?.lowercase()?.replace('-', '_')
+      return when (v) {
+        "alpha" -> CANARY
+        "early_access", "earlyaccess" -> STAGED
+        "closed_beta", "closedbeta" -> BETA
+        else -> entries.firstOrNull { it.wireValue == v } ?: STABLE
+      }
     }
   }
 }
@@ -548,12 +552,26 @@ data class UserDownloadFeed(
 enum class BetaApplicationStatus(val wireValue: String, val label: String) {
   PENDING("pending", "Pending"),
   APPROVED("approved", "Approved"),
-  DECLINED("declined", "Declined");
+  DECLINED("declined", "Rejected"),
+  REVOKED("revoked", "Revoked");
 
   companion object {
     fun fromWire(value: String?): BetaApplicationStatus =
-      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: PENDING
+      when (value?.trim()?.lowercase()) {
+        "rejected", "declined" -> DECLINED
+        "revoked" -> REVOKED
+        "approved" -> APPROVED
+        else -> PENDING
+      }
   }
+}
+
+enum class TrackGateStatus(val wireValue: String, val label: String) {
+  LOCKED("locked", "Locked"),
+  OPEN("open", "Open"),
+  PENDING_APPROVAL("pending_approval", "Pending Approval"),
+  ACTIVE("active", "Active"),
+  UNPUBLISHED("unpublished", "Unpublished"),
 }
 
 data class BetaApplication(
@@ -569,7 +587,36 @@ data class BetaApplication(
   val submittedAt: String = "",
   val reviewedAt: String = "",
   val reviewNote: String = "",
+  val userHandle: String = "",
+  val consentAccepted: Boolean = true,
 )
+
+data class TrackControlState(
+  val device: String,
+  val region: String,
+  val earlyAccessEnabled: Boolean = true,
+  val earlyAccessPublished: Boolean = false,
+  val earlyAccessLocked: Boolean = false,
+  val earlyAccessReleaseId: String = "",
+  val closedBetaEnabled: Boolean = true,
+  val closedBetaPublished: Boolean = false,
+  val closedBetaLocked: Boolean = true,
+  val closedBetaReleaseId: String = "",
+  val closedBetaAllowlist: List<String> = emptyList(),
+  val updatedAt: String = "",
+) {
+  fun key(): String = "${device.trim().lowercase()}/${region.trim().lowercase()}"
+
+  fun normalizedAllowlist(): Set<String> =
+    closedBetaAllowlist.map { it.trim().lowercase().removePrefix("@") }.filter { it.isNotBlank() }.toSet()
+}
+
+data class AccessControlBundle(
+  val applications: List<BetaApplication> = emptyList(),
+  val trackControls: List<TrackControlState> = emptyList(),
+  val updatedAt: String = "",
+)
+
 
 
 

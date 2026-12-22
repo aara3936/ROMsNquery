@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeUiState
 import com.example.ui.OtaForgeViewModel
@@ -602,6 +603,11 @@ fun DeveloperPortalShell(
                       onToggleShowAiApiKey = viewModel::toggleShowAiApiKey,
                       onSaveAndTestAiApiKey = viewModel::saveAndTestAiApiKey,
                       onClearAiApiKey = viewModel::clearAiApiKey,
+                      diagnosticClassification = viewModel.diagnosticClassification.collectAsStateWithLifecycle().value,
+                      diagnosticLogCount = viewModel.diagnosticLogs.collectAsStateWithLifecycle().value.size,
+                      onOpenDiagnostics = viewModel::openDiagnostics,
+                      onBuildDiagnosticReport = viewModel::buildDiagnosticReport,
+                      onClearDiagnostics = viewModel::clearDiagnostics,
                     )
                   }
                   DeveloperSection.DEVICES -> {
@@ -723,6 +729,9 @@ fun DeveloperPortalShell(
                       onReviewApplication = viewModel::reviewBetaApplication,
                       onImportApplicationRequest = viewModel::importBetaApplicationRequest,
                       onSyncApplications = viewModel::syncApplicationsWithGitHub,
+                      onUpdateTrackControl = viewModel::updateTrackControl,
+                      onAddAllowlistEntry = viewModel::addClosedBetaAllowlistEntry,
+                      onRemoveAllowlistEntry = viewModel::removeClosedBetaAllowlistEntry,
                       onNavigateSection = viewModel::setDeveloperSection,
                     )
                   }

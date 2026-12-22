@@ -82,6 +82,12 @@ internal fun ActiveTrackIndicatorBanner(
   val accent =
     if (activeTrack == ReleaseChannel.BETA) MaterialTheme.colorScheme.secondary
     else MaterialTheme.colorScheme.primary
+  val displayLabel =
+    when (activeTrack) {
+      ReleaseChannel.BETA -> "Closed Beta"
+      ReleaseChannel.STAGED -> "Early Access"
+      else -> activeTrack.label
+    }
   Surface(
     shape = ForgeShapeTokens.Small,
     color = accent.copy(alpha = 0.10f),
@@ -105,7 +111,7 @@ internal fun ActiveTrackIndicatorBanner(
           modifier = Modifier.size(16.dp),
         )
         Text(
-          text = "Checking ${activeTrack.label} track",
+          text = "Checking $displayLabel track",
           style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
@@ -124,11 +130,70 @@ internal fun ActiveTrackIndicatorBanner(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+internal fun EarlyAccessStatusBannerCard(
+  isUnlocked: Boolean,
+  gateStatus: com.example.data.model.TrackGateStatus,
+  device: String,
+  region: String,
+  onRefresh: () -> Unit,
+  onSwitchToStable: () -> Unit,
+) {
+  val accent = if (isUnlocked) StatusEmerald else StatusAmber
+  SectionCard(
+    title = if (isUnlocked) "Early Access Open" else "Early Access Locked",
+    subtitle =
+      if (isUnlocked) "No application needed — open opt-in for ${device.ifBlank { "your phone" }} (${region.uppercase()})"
+      else "Early Access is currently ${gateStatus.label.lowercase()} for this phone.",
+    accentColor = accent,
+    badges = { StatusBadge(text = if (isUnlocked) "NO APPLICATION" else gateStatus.label.uppercase(), color = accent) },
+    trailing = {
+      Icon(
+        imageVector = if (isUnlocked) Icons.Filled.VerifiedUser else Icons.Filled.Warning,
+        contentDescription = null,
+        tint = accent,
+      )
+    },
+  ) {
+    Text(
+      text =
+        if (isUnlocked) {
+          "Early Access builds are open right now. Check below to download verified releases."
+        } else {
+          "Early Access will unlock automatically here as soon as a verified release is opened for your phone."
+        },
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      ForgeOutlinedButton(
+        onClick = onRefresh,
+        modifier = Modifier.testTag("refresh_early_access_button"),
+      ) {
+        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Refresh Status")
+      }
+      if (!isUnlocked) {
+        ForgeButton(onClick = onSwitchToStable) {
+          Text("Use Stable")
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 internal fun BetaEnrollmentBannerCard(
   track: ReleaseChannel,
   device: String,
   region: String,
   application: BetaApplication?,
+  isAllowlisted: Boolean = false,
   onOpenApplicationForm: (ReleaseChannel) -> Unit,
   onRefreshStatus: () -> Unit,
   onSwitchToStable: () -> Unit,
@@ -136,34 +201,45 @@ internal fun BetaEnrollmentBannerCard(
 ) {
   val context = LocalContext.current
   val clipboard = LocalClipboardManager.current
+  val effectiveApproved =
+    application?.status == BetaApplicationStatus.APPROVED ||
+      (application == null && isAllowlisted)
+  val trackName = if (track == ReleaseChannel.BETA) "Closed Beta" else track.label
 
   val (title, badgeText, accent, icon) =
-    when (application?.status) {
-      BetaApplicationStatus.APPROVED ->
+    when {
+      effectiveApproved ->
         Quad(
-          "${track.label} Access Approved",
+          "$trackName Access Approved",
           "APPROVED",
           StatusEmerald,
           Icons.Filled.VerifiedUser,
         )
-      BetaApplicationStatus.PENDING ->
+      application?.status == BetaApplicationStatus.PENDING ->
         Quad(
-          "${track.label} Application Pending",
-          "WAITING FOR DEVELOPER",
+          "$trackName Application Pending",
+          "PENDING REVIEW",
           StatusAmber,
           Icons.Filled.HourglassTop,
         )
-      BetaApplicationStatus.DECLINED ->
+      application?.status == BetaApplicationStatus.REVOKED ->
         Quad(
-          "${track.label} Application Not Approved",
-          "DECLINED",
+          "$trackName Access Revoked",
+          "REVOKED",
           StatusCoral,
           Icons.Filled.Warning,
         )
-      null ->
+      application?.status == BetaApplicationStatus.DECLINED ->
         Quad(
-          "${track.label} Program — Apply to Join",
-          "APPLICATION REQUIRED",
+          "$trackName Application Rejected",
+          "REJECTED",
+          StatusCoral,
+          Icons.Filled.Warning,
+        )
+      else ->
+        Quad(
+          "$trackName — Apply to Join",
+          "LOCKED",
           MaterialTheme.colorScheme.primary,
           Icons.Filled.PersonAdd,
         )
@@ -176,25 +252,23 @@ internal fun BetaEnrollmentBannerCard(
     badges = { StatusBadge(text = badgeText, color = accent) },
     trailing = { Icon(imageVector = icon, contentDescription = null, tint = accent) },
   ) {
-    when (application?.status) {
-      BetaApplicationStatus.APPROVED -> {
+    when {
+      effectiveApproved -> {
         Text(
-          text =
-            "Approved for ${application.applicantName} (${application.applicantEmail}). Your ${track.label} update and download controls are unlocked.",
+          text = "Your $trackName access is approved. Eligible downloads are now unlocked below.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurface,
         )
       }
-      BetaApplicationStatus.PENDING -> {
+      application?.status == BetaApplicationStatus.PENDING -> {
         Text(
-          text =
-            "Your request for ${application.applicantName} (${application.applicantEmail}) is waiting for the developer to approve or decline your phone.",
+          text = "Your application is waiting for review. Downloads remain locked until approved.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "If reviewed on another device, copy or share your request code so the developer can approve you right away:",
+          text = "Copy or share your request code if you are asked to verify your application:",
           style = SystemFontCaption,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -212,12 +286,12 @@ internal fun BetaEnrollmentBannerCard(
           ) {
             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Refresh Approval")
+            Text("Refresh Status")
           }
           ForgeOutlinedButton(
             onClick = {
               clipboard.setText(AnnotatedString(requestCode))
-              onCopied("Copied ${track.label} application request code")
+              onCopied("Copied $trackName application request code")
             },
             contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.testTag("copy_beta_request_code_button"),
@@ -231,10 +305,10 @@ internal fun BetaEnrollmentBannerCard(
               val sendIntent =
                 Intent(Intent.ACTION_SEND).apply {
                   type = "text/plain"
-                  putExtra(Intent.EXTRA_SUBJECT, "${track.label} Application (${application.device})")
+                  putExtra(Intent.EXTRA_SUBJECT, "$trackName Application (${application.device})")
                   putExtra(Intent.EXTRA_TEXT, requestCode)
                 }
-              context.startActivity(Intent.createChooser(sendIntent, "Send ${track.label} Request"))
+              context.startActivity(Intent.createChooser(sendIntent, "Send $trackName Request"))
             },
             contentPadding = PaddingValues(horizontal = 12.dp),
           ) {
@@ -250,11 +324,18 @@ internal fun BetaEnrollmentBannerCard(
           }
         }
       }
-      BetaApplicationStatus.DECLINED -> {
+      application?.status == BetaApplicationStatus.REVOKED ||
+        application?.status == BetaApplicationStatus.DECLINED -> {
         Text(
           text =
             buildString {
-              append("The developer did not select your phone for this ${track.label} round.")
+              append(
+                if (application.status == BetaApplicationStatus.REVOKED) {
+                  "Your access to this $trackName round was revoked. Downloads are locked."
+                } else {
+                  "Your request was not approved for this $trackName round."
+                }
+              )
               if (application.reviewNote.isNotBlank()) {
                 append(" Note: ${application.reviewNote}")
               }
@@ -282,10 +363,10 @@ internal fun BetaEnrollmentBannerCard(
           }
         }
       }
-      null -> {
+      else -> {
         Text(
           text =
-            "A ${track.label} release is open for this phone. Fill in the short application form so the developer can approve your download access.",
+            "$trackName is open for applications on this phone. Downloads stay locked until your application is approved.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -296,7 +377,7 @@ internal fun BetaEnrollmentBannerCard(
         ) {
           Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Open ${track.label} Application Form", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text("Apply for $trackName", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -306,21 +387,43 @@ internal fun BetaEnrollmentBannerCard(
 @Composable
 internal fun BetaApplicationFormDialog(
   track: ReleaseChannel,
-  device: String,
-  region: String,
-  currentIncremental: String,
+  initialDevice: String,
+  initialRegion: String,
+  initialBuild: String,
   initialName: String,
   initialEmail: String,
+  initialHandle: String = "",
   onDismiss: () -> Unit,
-  onSubmit: (ReleaseChannel, String, String, String) -> Unit,
+  onSubmit: (
+    track: ReleaseChannel,
+    name: String,
+    email: String,
+    handle: String,
+    device: String,
+    region: String,
+    currentBuild: String,
+    note: String,
+  ) -> Unit,
 ) {
   var name by remember(initialName) { mutableStateOf(initialName) }
   var email by remember(initialEmail) { mutableStateOf(initialEmail) }
+  var handle by remember(initialHandle) { mutableStateOf(initialHandle) }
+  var device by remember(initialDevice) { mutableStateOf(initialDevice) }
+  var region by remember(initialRegion) { mutableStateOf(initialRegion) }
+  var currentBuild by remember(initialBuild) { mutableStateOf(initialBuild) }
   var note by remember { mutableStateOf("") }
   var acceptedTerms by remember { mutableStateOf(false) }
 
-  val validEmail = email.trim().contains("@") && email.trim().contains(".")
-  val canSubmit = name.trim().isNotEmpty() && validEmail && acceptedTerms
+  val trackName = if (track == ReleaseChannel.BETA) "Closed Beta" else track.label
+  val hasValidContact =
+    (email.trim().isNotBlank() && email.trim().contains("@") && email.trim().contains(".")) ||
+      handle.trim().isNotBlank()
+  val canSubmit =
+    name.trim().isNotEmpty() &&
+      device.trim().isNotEmpty() &&
+      region.trim().isNotEmpty() &&
+      hasValidContact &&
+      acceptedTerms
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -333,7 +436,7 @@ internal fun BetaApplicationFormDialog(
       accentHighlighted = true,
       isModalBackdrop = true,
       contentPadding = 20.dp,
-      modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 520.dp).heightIn(max = 680.dp),
+      modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 520.dp).heightIn(max = 720.dp),
     ) {
       Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -346,11 +449,11 @@ internal fun BetaApplicationFormDialog(
         ) {
           Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
-              text = "${track.label} Program Application",
+              text = "$trackName Application",
               style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             Text(
-              text = "Your details go to the developer to approve or decline access.",
+              text = "Downloads unlock only after your request is approved.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -363,34 +466,39 @@ internal fun BetaApplicationFormDialog(
           }
         }
 
-        Surface(
-          shape = ForgeShapeTokens.Small,
-          color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+        Row(
           modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Text(
-              text = "Phone & Build Details",
-              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-              text =
-                "Track: ${track.label} • Phone: ${device.ifBlank { "not set" }} • Region: ${region.uppercase()} • Build: ${currentIncremental.ifBlank { "auto" }}",
-              style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
+          ForgeTextField(
+            value = device,
+            onValueChange = { device = it },
+            label = { Text("Device Model") },
+            singleLine = true,
+            modifier = Modifier.weight(1f).testTag("beta_form_device_input"),
+          )
+          ForgeTextField(
+            value = region,
+            onValueChange = { region = it },
+            label = { Text("Region") },
+            singleLine = true,
+            modifier = Modifier.weight(0.75f).testTag("beta_form_region_input"),
+          )
         }
+
+        ForgeTextField(
+          value = currentBuild,
+          onValueChange = { currentBuild = it },
+          label = { Text("Current Build") },
+          placeholder = { Text("e.g., 100") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("beta_form_build_input"),
+        )
 
         ForgeTextField(
           value = name,
           onValueChange = { name = it },
-          label = { Text("Your Full Name") },
+          label = { Text("Your Name") },
           placeholder = { Text("e.g., Alex Kumar") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("beta_form_name_input"),
@@ -399,21 +507,26 @@ internal fun BetaApplicationFormDialog(
         ForgeTextField(
           value = email,
           onValueChange = { email = it },
-          label = { Text("Email Address") },
+          label = { Text("Email Address (Optional if handle entered)") },
           placeholder = { Text("you@example.com") },
           singleLine = true,
-          isError = email.isNotBlank() && !validEmail,
-          supportingText =
-            if (email.isNotBlank() && !validEmail) {
-              { Text("Enter a valid email address so the developer can identify you.") }
-            } else null,
+          isError = email.isNotBlank() && !(email.trim().contains("@") && email.trim().contains(".")),
           modifier = Modifier.fillMaxWidth().testTag("beta_form_email_input"),
+        )
+
+        ForgeTextField(
+          value = handle,
+          onValueChange = { handle = it },
+          label = { Text("Tester ID / Handle (Optional if email entered)") },
+          placeholder = { Text("@tester_id") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("beta_form_handle_input"),
         )
 
         ForgeTextField(
           value = note,
           onValueChange = { note = it },
-          label = { Text("Why do you want to test ${track.label}? (Optional)") },
+          label = { Text("Optional Note") },
           placeholder = { Text("Daily driver testing, bug reports, battery feedback...") },
           minLines = 2,
           maxLines = 4,
@@ -429,7 +542,7 @@ internal fun BetaApplicationFormDialog(
         ) {
           Text(
             text =
-              "I understand ${track.label} software is pre-release and downloads unlock only after the developer approves my application.",
+              "I understand $trackName software is pre-release and downloads unlock only after approval.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).padding(end = 10.dp),
@@ -452,7 +565,9 @@ internal fun BetaApplicationFormDialog(
             Text("Cancel")
           }
           ForgeButton(
-            onClick = { onSubmit(track, name, email, note) },
+            onClick = {
+              onSubmit(track, name, email, handle, device, region, currentBuild, note)
+            },
             enabled = canSubmit,
             modifier = Modifier.weight(1.3f).testTag("beta_form_submit_button"),
           ) {

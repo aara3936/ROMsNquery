@@ -25,6 +25,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.RolloutTelemetrySettings
 import com.example.data.model.RolloutTelemetryStats
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TrackControlState
 import com.example.data.model.UserDownloadPackage
 import com.example.data.network.GitHubCommitEntry
 import com.example.data.network.RepoConnectionStatus
@@ -78,10 +79,12 @@ data class UpdaterUiState(
   val rawManifestPreview: String = "",
   val localPackages: List<LocalPackageFileInfo> = emptyList(),
   val pendingMismatchExportType: PackageType? = null,
-  // Beta & CB Application Gate
+  // Early Access & Closed Beta Access Gate
   val applications: List<BetaApplication> = emptyList(),
+  val trackControls: List<TrackControlState> = emptyList(),
   val applicantName: String = "",
   val applicantEmail: String = "",
+  val applicantHandle: String = "",
   val showBetaApplicationDialog: Boolean = false,
   val pendingApplicationTrack: ReleaseChannel = ReleaseChannel.BETA,
 ) {
@@ -389,6 +392,7 @@ data class AdminUiState(
   val localSnapshots: List<LocalReleaseSnapshot> = emptyList(),
   val lastBulkActionSummary: String? = null,
   val applications: List<BetaApplication> = emptyList(),
+  val trackControls: List<TrackControlState> = emptyList(),
   val isSyncingApplications: Boolean = false,
   // Developer AI Assistant
   val aiAssistant: AiAssistantUiState = AiAssistantUiState(),

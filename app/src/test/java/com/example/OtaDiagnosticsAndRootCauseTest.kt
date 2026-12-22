@@ -118,7 +118,36 @@ class OtaDiagnosticsAndRootCauseTest {
     assertFalse(masked.contains(fakeClassic))
     assertFalse(masked.contains(fakeGemini))
     assertFalse(masked.contains(customSecret))
-    assertTrue(masked.contains("***REDACTED***"))
+    assertTrue(masked.contains("***"))
+    assertFalse(masked.contains("***REDACTED***"))
+  }
+
+  @Test
+  fun secretMaskerRedactsPiiAndPrivateRepoUrlsAsTripleAsterisk() {
+    val email = "tester.alice@example.com"
+    val phone = "+92 300 1234567"
+    val rawUrl = "https://raw.githubusercontent.com/privateOwner/secretRepo/main/releases/x10/gl.json"
+    val apiUrl = "https://api.github.com/repos/privateOwner/secretRepo/contents/releases/applications.json"
+    val webUrl = "https://github.com/privateOwner/secretRepo/commit/abc1234"
+    val fakeGemini = "AIzaSyFakeKeyForRedactionCheck1234567890"
+    val text =
+      "User=$email phone=$phone raw=$rawUrl api=$apiUrl web=$webUrl key=$fakeGemini ts=2026-12-22T03:00:00Z"
+
+    val masked = SecretMasker.mask(text, explicitSecrets = listOf("privateOwner/secretRepo"))
+
+    assertFalse(masked.contains(email))
+    assertFalse(masked.contains("300 1234567"))
+    assertFalse(masked.contains("privateOwner"))
+    assertFalse(masked.contains("secretRepo"))
+    assertFalse(masked.contains(fakeGemini))
+    assertTrue(masked.contains("2026-12-22T03:00:00Z"))
+    assertTrue(masked.contains("***"))
+    assertFalse(masked.contains("***REDACTED***"))
+
+    val summary = SecretMasker.maskRepoSummary("privateOwner", "secretRepo", "main", "releases")
+    assertFalse(summary.contains("privateOwner"))
+    assertFalse(summary.contains("secretRepo"))
+    assertTrue(summary.contains("***"))
   }
 
   @Test
@@ -346,7 +375,8 @@ class OtaDiagnosticsAndRootCauseTest {
 
     val report = logger.formatReport(extraSecrets = listOf(fakeReadToken))
     assertFalse(report.contains(fakeReadToken))
-    assertTrue(report.contains("***REDACTED***"))
+    assertTrue(report.contains("***"))
+    assertFalse(report.contains("***REDACTED***"))
     assertTrue(report.contains("304_CACHE_HIT"))
   }
 }

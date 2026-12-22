@@ -16,13 +16,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
@@ -45,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,6 +56,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.AiKeyStatus
+import com.example.data.diagnostics.DiagnosticClassification
+import com.example.data.diagnostics.RootCauseVerdict
 import com.example.data.security.DeveloperAccessConfig
 import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeUiState
@@ -112,9 +118,15 @@ fun DeveloperSetupScreen(
   onToggleShowAiApiKey: () -> Unit = {},
   onSaveAndTestAiApiKey: () -> Unit = {},
   onClearAiApiKey: () -> Unit = {},
+  diagnosticClassification: DiagnosticClassification? = null,
+  diagnosticLogCount: Int = 0,
+  onOpenDiagnostics: () -> Unit = {},
+  onBuildDiagnosticReport: () -> String = { "" },
+  onClearDiagnostics: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val clipboard = LocalClipboardManager.current
+  val context = LocalContext.current
   val admin = uiState.admin
   val config = uiState.gitHubConfig
   val reducedMotion = LocalPrefersReducedMotion.current
@@ -785,6 +797,95 @@ fun DeveloperSetupScreen(
             Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
             Text("Open AI Assistant", maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+        }
+      }
+    }
+
+    item(key = "setup_diagnostics") {
+      val verdict = diagnosticClassification?.verdict ?: RootCauseVerdict.UNKNOWN
+      val diagAccent =
+        when (verdict) {
+          RootCauseVerdict.HEALTHY -> StatusEmerald
+          RootCauseVerdict.GITHUB_ISSUE -> StatusCoral
+          RootCauseVerdict.APP_ISSUE, RootCauseVerdict.BOTH -> StatusAmber
+          RootCauseVerdict.UNKNOWN -> MaterialTheme.colorScheme.primary
+        }
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        SectionCard(
+          title = "5. Live Logs & Root Cause (Admin Only)",
+          subtitle = "Inspect ETag, rate-limit headers, HTTP status & verdicts. PATs, keys, emails & private repo URLs are masked as ***.",
+          accentColor = diagAccent,
+          badges = {
+            StatusBadge(text = verdict.code, color = diagAccent)
+            StatusBadge(text = "$diagnosticLogCount events", color = MaterialTheme.colorScheme.primary)
+          },
+          trailing = {
+            Icon(Icons.Filled.BugReport, contentDescription = null, tint = diagAccent)
+          },
+        ) {
+          diagnosticClassification?.let { cls ->
+            Text(
+              text = cls.summaryEn,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+          }
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            ForgeButton(
+              onClick = onOpenDiagnostics,
+              glowColor = diagAccent,
+              modifier = Modifier.testTag("setup_open_diagnostics_button"),
+            ) {
+              Icon(Icons.Filled.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Open Live Logs")
+            }
+            ForgeOutlinedButton(
+              onClick = {
+                val report = onBuildDiagnosticReport()
+                clipboard.setText(AnnotatedString(report))
+                onCopied("Diagnostic report copied (masked as ***).")
+              },
+              modifier = Modifier.testTag("setup_copy_diagnostics_button"),
+            ) {
+              Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Copy Diagnostic Report")
+            }
+            ForgeOutlinedButton(
+              onClick = {
+                val report = onBuildDiagnosticReport()
+                val sendIntent =
+                  Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "OTA Forge Admin Diagnostic Report")
+                    putExtra(Intent.EXTRA_TEXT, report)
+                  }
+                context.startActivity(Intent.createChooser(sendIntent, "Export Diagnostic Report"))
+              },
+              modifier = Modifier.testTag("setup_export_diagnostics_button"),
+            ) {
+              Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Export")
+            }
+            ForgeOutlinedButton(
+              onClick = {
+                onClearDiagnostics()
+                onCopied("Admin diagnostic logs cleared.")
+              },
+              glowColor = StatusCoral,
+              modifier = Modifier.testTag("setup_clear_diagnostics_button"),
+            ) {
+              Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Clear")
+            }
           }
         }
       }
