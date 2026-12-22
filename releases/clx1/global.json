@@ -57,8 +57,7 @@
       "start_percent": 50,
       "end_percent": 100
     },
-    "schedule_mode": "scheduled",
-    "publish_at": "2026-12-22T15:59:22Z",
+    "schedule_mode": "immediate",
     "status": "scheduled",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
