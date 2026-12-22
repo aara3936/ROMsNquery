@@ -1,6 +1,6 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-22T12:44:40Z",
+  "updated_at": "2026-12-22T12:45:18Z",
   "track_controls": [
     {
       "device": "clx1",
@@ -15,9 +15,11 @@
         "enabled": true,
         "published": true,
         "locked": false,
-        "allowlist": []
+        "allowlist": [
+          "@AaR"
+        ]
       },
-      "updated_at": "2026-12-22T12:43:54Z"
+      "updated_at": "2026-12-22T12:44:59Z"
     },
     {
       "device": "x10",
