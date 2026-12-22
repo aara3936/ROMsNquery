@@ -14,8 +14,8 @@
     "rom_version": "RUSTOS6",
     "build_type": "user",
     "rollout_slab": {
-      "start_percent": 25,
-      "end_percent": 50
+      "start_percent": 0,
+      "end_percent": 100
     },
     "schedule_mode": "immediate",
     "status": "active",
