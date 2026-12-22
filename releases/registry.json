@@ -1,5 +1,19 @@
 {
-  "devices": [],
+  "devices": [
+    {
+      "codename": "clx1",
+      "display_name": "CloudX8",
+      "soc": "XS 1",
+      "partition_type": "A/B/C Virtual",
+      "dynamic_partitions": true,
+      "build_tags": "release-keys",
+      "default_rom_props": "GLO/OP1",
+      "default_fallback_to_full": true,
+      "aliases": [
+        "CLX2"
+      ]
+    }
+  ],
   "regions": [
     {
       "code": "global",
