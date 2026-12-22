@@ -2,7 +2,7 @@
   "schema": "otaforge.user_downloads.v1",
   "device": "clx1",
   "region": "in",
-  "updated_at": "2026-12-22T12:32:08Z",
+  "updated_at": "2026-12-22T12:34:36Z",
   "package_count": 1,
   "packages": [
     {
@@ -18,13 +18,13 @@
       "rom_version": "RUSTOS6",
       "android_version": "18B",
       "security_patch": "2027-01-01",
-      "channel": "stable",
+      "channel": "staged",
       "file_name": "838890ed0d7a43f6baad2cbca0bb59cc.zip",
       "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
       "size_bytes": 7661653475,
       "sha256": "01e710924975e91d128970c983590d635d646305be885fbeeeac25b0d6fe5383",
       "mandatory_update": false,
-      "rollout_window": "0–90%",
+      "rollout_window": "0–10%",
       "network_policy": "wifi_and_cellular",
       "battery_min_percent": 30,
       "changelog": "N/A"

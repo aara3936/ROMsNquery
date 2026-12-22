@@ -4,7 +4,7 @@
     "build_id": "AP3A.261205.001",
     "device": "clx1",
     "region": "in",
-    "channel": "stable",
+    "channel": "staged",
     "type": "full",
     "package_type": "full",
     "from_incremental": "*",
@@ -15,7 +15,7 @@
     "build_type": "user",
     "rollout_slab": {
       "start_percent": 0,
-      "end_percent": 90
+      "end_percent": 10
     },
     "schedule_mode": "immediate",
     "status": "active",

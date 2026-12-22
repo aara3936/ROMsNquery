@@ -12,6 +12,24 @@
       "aliases": [
         "CLX2"
       ]
+    },
+    {
+      "codename": "a6x",
+      "display_name": "A6X",
+      "soc": "Unspecified",
+      "partition_type": "A/B Virtual",
+      "dynamic_partitions": true,
+      "build_tags": "release-keys",
+      "default_fallback_to_full": true
+    },
+    {
+      "codename": "poco_c71",
+      "display_name": "POCO C71",
+      "soc": "Unspecified",
+      "partition_type": "A/B Virtual",
+      "dynamic_partitions": true,
+      "build_tags": "release-keys",
+      "default_fallback_to_full": true
     }
   ],
   "regions": [
@@ -25,6 +43,76 @@
     {
       "code": "in",
       "carrier_tag": "IN",
+      "active": true
+    },
+    {
+      "code": "pk",
+      "carrier_tag": "PK",
+      "active": true
+    },
+    {
+      "code": "br",
+      "carrier_tag": "BR",
+      "active": true
+    },
+    {
+      "code": "eu",
+      "carrier_tag": "EU",
+      "active": true
+    },
+    {
+      "code": "id",
+      "carrier_tag": "ID",
+      "active": true
+    },
+    {
+      "code": "jp",
+      "carrier_tag": "JP",
+      "active": true
+    },
+    {
+      "code": "kr",
+      "carrier_tag": "KR",
+      "active": true
+    },
+    {
+      "code": "mea",
+      "carrier_tag": "MEA",
+      "active": true
+    },
+    {
+      "code": "mx",
+      "carrier_tag": "MX",
+      "active": true
+    },
+    {
+      "code": "ph",
+      "carrier_tag": "PH",
+      "active": true
+    },
+    {
+      "code": "ru",
+      "carrier_tag": "RU",
+      "active": true
+    },
+    {
+      "code": "th",
+      "carrier_tag": "TH",
+      "active": true
+    },
+    {
+      "code": "tr",
+      "carrier_tag": "TR",
+      "active": true
+    },
+    {
+      "code": "tw",
+      "carrier_tag": "TW",
+      "active": true
+    },
+    {
+      "code": "vn",
+      "carrier_tag": "VN",
       "active": true
     }
   ]
