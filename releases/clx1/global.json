@@ -38,5 +38,47 @@
       "size_bytes": 7661653475,
       "sha256": "01e710924975e91d128970c983590d635d646305be885fbeeeac25b0d6fe5383"
     }
+  },
+  {
+    "release_id": "clx1-in-incremental-100-to-105",
+    "build_id": "AP3A.261205.001",
+    "device": "clx1",
+    "region": "global",
+    "channel": "cb",
+    "type": "incremental",
+    "package_type": "incremental",
+    "from_incremental": "2",
+    "to_incremental": "105",
+    "android_version": "15",
+    "security_patch": "2026-12-05",
+    "rom_version": "ForgeOS 3.2",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 50,
+      "end_percent": 100
+    },
+    "schedule_mode": "scheduled",
+    "publish_at": "2026-12-22T15:55:52Z",
+    "status": "scheduled",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
+    "size": 3620199,
+    "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+    "download": {
+      "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
+      "size": 3620199,
+      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+      "changelog": "Not only major updates, it changes how system are!"
+    },
+    "user_download": {
+      "available": false,
+      "title": "ForgeOS 3.2 • 105 (INCREMENTAL OTA)",
+      "file_name": "838890ed0d7a43f6baad2cbca0bb59cc.zip",
+      "direct_url": "",
+      "size_bytes": 3620199,
+      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+      "unavailable_reason": "Release status is Scheduled"
+    }
   }
 ]
