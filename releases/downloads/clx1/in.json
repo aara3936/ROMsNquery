@@ -2,7 +2,7 @@
   "schema": "otaforge.user_downloads.v1",
   "device": "clx1",
   "region": "in",
-  "updated_at": "2026-12-22T12:34:36Z",
+  "updated_at": "2026-12-22T12:39:01Z",
   "package_count": 1,
   "packages": [
     {
@@ -24,7 +24,7 @@
       "size_bytes": 7661653475,
       "sha256": "01e710924975e91d128970c983590d635d646305be885fbeeeac25b0d6fe5383",
       "mandatory_update": false,
-      "rollout_window": "0–10%",
+      "rollout_window": "25–50%",
       "network_policy": "wifi_and_cellular",
       "battery_min_percent": 30,
       "changelog": "N/A"
