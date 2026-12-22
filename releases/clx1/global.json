@@ -45,9 +45,9 @@
     "device": "clx1",
     "region": "global",
     "channel": "cb",
-    "type": "incremental",
-    "package_type": "incremental",
-    "from_incremental": "2",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
     "to_incremental": "105",
     "android_version": "15",
     "security_patch": "2026-12-05",
@@ -58,26 +58,25 @@
       "end_percent": 100
     },
     "schedule_mode": "scheduled",
-    "publish_at": "2026-12-22T15:55:52Z",
+    "publish_at": "2026-12-22T15:59:22Z",
     "status": "scheduled",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
     "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-    "size": 3620199,
-    "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+    "size": 1424524,
+    "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15",
     "download": {
       "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-      "size": 3620199,
-      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
-      "changelog": "Not only major updates, it changes how system are!"
+      "size": 1424524,
+      "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15"
     },
     "user_download": {
       "available": false,
-      "title": "ForgeOS 3.2 • 105 (INCREMENTAL OTA)",
+      "title": "ForgeOS 3.2 • 105 (FULL ROM)",
       "file_name": "838890ed0d7a43f6baad2cbca0bb59cc.zip",
       "direct_url": "",
-      "size_bytes": 3620199,
-      "sha256": "0653825f29d3fda4c3c0320ac29fa4b9a5ab4a2c0565e15198739c65819cad7b",
+      "size_bytes": 1424524,
+      "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15",
       "unavailable_reason": "Release status is Scheduled"
     }
   }
