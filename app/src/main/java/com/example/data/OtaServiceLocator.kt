@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.data.ai.GeminiAgentClient
+import com.example.data.diagnostics.OtaDiagnosticLogger
 import com.example.data.download.DownloadHistoryItem
 import com.example.data.download.DownloadStatus
 import com.example.data.download.IndependentDownloadManager
@@ -14,11 +15,22 @@ object OtaServiceLocator {
   @Volatile private var geminiAgentClientInstance: GeminiAgentClient? = null
   @Volatile private var secureStoreInstance: SecureConfigStore? = null
   @Volatile private var downloadManagerInstance: IndependentDownloadManager? = null
+  @Volatile private var diagnosticLoggerInstance: OtaDiagnosticLogger? = null
+
+  fun diagnosticLogger(): OtaDiagnosticLogger {
+    return diagnosticLoggerInstance
+      ?: synchronized(this) {
+        diagnosticLoggerInstance ?: OtaDiagnosticLogger().also { diagnosticLoggerInstance = it }
+      }
+  }
 
   fun gitHubClient(): GitHubOtaClient {
     return gitHubClientInstance
       ?: synchronized(this) {
-        gitHubClientInstance ?: GitHubOtaClient().also { gitHubClientInstance = it }
+        gitHubClientInstance
+          ?: GitHubOtaClient(diagnosticLogger = diagnosticLogger()).also {
+            gitHubClientInstance = it
+          }
       }
   }
 

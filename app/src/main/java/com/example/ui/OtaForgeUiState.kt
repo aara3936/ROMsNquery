@@ -397,6 +397,7 @@ data class AdminUiState(
 data class OtaForgeUiState(
   val portalRoute: PortalRoute = PortalRoute.ENTRY,
   val isDarkTheme: Boolean = true,
+  val showDiagnosticsSheet: Boolean = false,
   val gitHubConfig: GitHubConfig = GitHubConfig(),
   val updater: UpdaterUiState = UpdaterUiState(),
   val admin: AdminUiState = AdminUiState(),

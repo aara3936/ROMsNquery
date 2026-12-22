@@ -1,6 +1,9 @@
 package com.example.data.network
 
 import android.util.Base64
+import com.example.data.diagnostics.DiagnosticSeverity
+import com.example.data.diagnostics.OtaDiagnosticLogger
+import com.example.data.diagnostics.SecretMasker
 import com.example.data.json.OtaJsonCodec
 import com.example.data.model.AppSelfUpdateInfo
 import com.example.data.model.AtomicFileWrite
@@ -88,6 +91,7 @@ class GitHubOtaClient(
       .build(),
   private val apiBaseUrl: String = DEFAULT_API_BASE_URL,
   private val rawBaseUrl: String = DEFAULT_RAW_BASE_URL,
+  val diagnosticLogger: OtaDiagnosticLogger? = null,
 ) {
 
   data class CachedSnapshotInfo(
@@ -158,6 +162,7 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = notFoundMsg,
             errorPrefix = "Checking update feed ($manifestPath)",
+            stepLabel = "MANIFEST",
             bodyValidator = { raw ->
               OtaJsonCodec.parseReleases(raw).getOrElse { parseErr ->
                 throw IOException(
@@ -203,6 +208,7 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = notFoundMsg,
             errorPrefix = "Fetching user download feed ($feedPath)",
+            stepLabel = "USER_DOWNLOADS_FEED",
             bodyValidator = { raw ->
               OtaJsonCodec.parseUserDownloadFeed(raw).getOrElse { parseErr ->
                 throw IOException(
@@ -238,6 +244,7 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = notFoundMsg,
             errorPrefix = "Fetching registry ($regPath)",
+            stepLabel = "REGISTRY",
             bodyValidator = { raw ->
               OtaJsonCodec.parseRegistry(raw).getOrElse { parseErr ->
                 throw IOException(
@@ -271,6 +278,7 @@ class GitHubOtaClient(
             readOnlyToken = readOnlyToken,
             notFoundMessage = "No beta applications roster at '$appPath' yet.",
             errorPrefix = "Fetching beta applications ($appPath)",
+            stepLabel = "APPLICATIONS",
             bodyValidator = { raw ->
               OtaJsonCodec.parseBetaApplications(raw).getOrElse { parseErr ->
                 throw IOException(
@@ -321,6 +329,7 @@ class GitHubOtaClient(
     readOnlyToken: String,
     notFoundMessage: String,
     errorPrefix: String,
+    stepLabel: String = "FETCH",
     bodyValidator: ((String) -> Unit)? = null,
   ): String {
     val cacheKey = buildRawFileUrl(config, path)
@@ -332,6 +341,7 @@ class GitHubOtaClient(
         notFoundMessage = notFoundMessage,
         cacheKey = cacheKey,
         cacheBust = cacheBust,
+        stepLabel = "$stepLabel • API_AUTH",
         bodyValidator = bodyValidator,
       )
     }
@@ -345,6 +355,7 @@ class GitHubOtaClient(
         cacheBust = cacheBust,
         notFoundMessage = notFoundMessage,
         errorPrefix = errorPrefix,
+        stepLabel = "$stepLabel • RAW_CDN",
         bodyValidator = bodyValidator,
       )
     } catch (e: HttpStatusException) {
@@ -357,6 +368,7 @@ class GitHubOtaClient(
           notFoundMessage = notFoundMessage,
           cacheKey = cacheKey,
           cacheBust = cacheBust,
+          stepLabel = "$stepLabel • API_FALLBACK",
           bodyValidator = bodyValidator,
         )
       } else {
@@ -843,6 +855,7 @@ class GitHubOtaClient(
     notFoundMessage: String,
     cacheKey: String = buildRawFileUrl(config, path),
     cacheBust: Boolean = true,
+    stepLabel: String = "GITHUB_API",
     bodyValidator: ((String) -> Unit)? = null,
   ): String {
     val cached = rawEtagCache[cacheKey]
@@ -852,19 +865,60 @@ class GitHubOtaClient(
       cached.etag?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-None-Match", it) }
       cached.lastModified?.takeIf { it.isNotBlank() }?.let { reqBuilder.header("If-Modified-Since", it) }
     }
+    val request = reqBuilder.build()
+    val reqCacheHdr = formatRequestCacheHeaders(request)
+    val authMasked = SecretMasker.describeAuthHeader(token, "Read-Only Token")
+    val startedAt = System.currentTimeMillis()
+    var lastRespCode: Int? = null
+    var lastRespCacheHdr = ""
+    var lastRateLimit = ""
     return try {
-      executeWithRetry(reqBuilder.build()) { resp ->
+      executeWithRetry(request) { resp ->
+        lastRespCode = resp.code
+        lastRespCacheHdr = formatResponseCacheHeaders(resp)
+        lastRateLimit = formatRateLimitHeaders(resp)
+        val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
         if (resp.code == 304 && cached != null) {
           staleFallbackKeys.remove(cacheKey)
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = authMasked,
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = 304,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            schemaValid = true,
+            snippet = "304 Not Modified — reusing verified cached payload (${cached.body.length} chars)",
+            severity = DiagnosticSeverity.OK,
+            fromEtagCache304 = true,
+          )
           return@executeWithRetry cached.body
         }
         val body = resp.body?.string().orEmpty()
         if (!resp.isSuccessful) {
-          if (resp.code == 404) throw HttpStatusException(404, notFoundMessage)
           val apiMsg =
             runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null }
               ?: resp.message
-          throw HttpStatusException(resp.code, apiMsg)
+          val errMsg = if (resp.code == 404) notFoundMessage else apiMsg
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = authMasked,
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = resp.code,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            schemaValid = false,
+            snippet = body,
+            failureReason = errMsg,
+            severity = if (resp.code == 404) DiagnosticSeverity.WARN else DiagnosticSeverity.ERROR,
+          )
+          throw HttpStatusException(resp.code, errMsg)
         }
         val json = JSONObject(body)
         val decoded =
@@ -877,7 +931,26 @@ class GitHubOtaClient(
         if (decoded.isBlank()) {
           throw IOException("Empty contents payload returned for '$path'.")
         }
-        bodyValidator?.invoke(decoded)
+        try {
+          bodyValidator?.invoke(decoded)
+        } catch (schemaErr: IOException) {
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = authMasked,
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = resp.code,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            schemaValid = false,
+            snippet = decoded,
+            failureReason = schemaErr.message ?: "Schema validation failed",
+            severity = DiagnosticSeverity.ERROR,
+          )
+          throw schemaErr
+        }
         rawEtagCache[cacheKey] =
           CachedHttpPayload(
             cacheKey = cacheKey,
@@ -887,13 +960,59 @@ class GitHubOtaClient(
             savedAtMillis = System.currentTimeMillis(),
           )
         staleFallbackKeys.remove(cacheKey)
+        diagnosticLogger?.record(
+          step = stepLabel,
+          method = "GET",
+          url = url,
+          authModeMasked = authMasked,
+          requestCacheHeaders = reqCacheHdr,
+          responseCode = resp.code,
+          responseCacheHeaders = lastRespCacheHdr,
+          rateLimitInfo = lastRateLimit,
+          durationMs = elapsedMs,
+          schemaValid = true,
+          snippet = decoded,
+          severity = DiagnosticSeverity.OK,
+        )
         decoded
       }
     } catch (e: IOException) {
+      val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
       if (cached != null && isTransientOrCorruptFallbackEligible(e)) {
         staleFallbackKeys.add(cacheKey)
+        diagnosticLogger?.record(
+          step = "$stepLabel • STALE_FALLBACK",
+          method = "GET",
+          url = url,
+          authModeMasked = authMasked,
+          requestCacheHeaders = reqCacheHdr,
+          responseCode = (e as? HttpStatusException)?.code ?: lastRespCode,
+          responseCacheHeaders = lastRespCacheHdr,
+          rateLimitInfo = lastRateLimit,
+          durationMs = elapsedMs,
+          schemaValid = true,
+          snippet = "Served stale verified snapshot (${cached.body.length} chars)",
+          failureReason = e.message ?: "Transient error — fell back to cache",
+          severity = DiagnosticSeverity.WARN,
+          usedStaleCache = true,
+        )
         cached.body
       } else {
+        if (lastRespCode == null) {
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = authMasked,
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = (e as? HttpStatusException)?.code,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            failureReason = e.message ?: "Network error",
+            severity = DiagnosticSeverity.ERROR,
+          )
+        }
         throw e
       }
     }
@@ -905,6 +1024,7 @@ class GitHubOtaClient(
     cacheBust: Boolean,
     notFoundMessage: String,
     errorPrefix: String,
+    stepLabel: String = "RAW_CDN",
     bodyValidator: ((String) -> Unit)? = null,
   ): String {
     val cached = rawEtagCache[cacheKey]
@@ -927,26 +1047,83 @@ class GitHubOtaClient(
       }
     }
 
+    val request = requestBuilder.build()
+    val reqCacheHdr = formatRequestCacheHeaders(request)
+    val startedAt = System.currentTimeMillis()
+    var lastRespCode: Int? = null
+    var lastRespCacheHdr = ""
+    var lastRateLimit = ""
+
     return try {
-      executeWithRetry(requestBuilder.build()) { response ->
+      executeWithRetry(request) { response ->
+        lastRespCode = response.code
+        lastRespCacheHdr = formatResponseCacheHeaders(response)
+        lastRateLimit = formatRateLimitHeaders(response)
+        val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
         if (response.code == 304 && cached != null) {
           staleFallbackKeys.remove(cacheKey)
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = "NONE (public raw CDN)",
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = 304,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            schemaValid = true,
+            snippet = "304 Not Modified — reusing cached payload (${cached.body.length} chars)",
+            severity = DiagnosticSeverity.OK,
+            fromEtagCache304 = true,
+          )
           return@executeWithRetry cached.body
         }
         val body = response.body?.string().orEmpty()
         if (!response.isSuccessful) {
-          if (response.code == 404) {
-            throw HttpStatusException(404, notFoundMessage)
-          }
-          throw HttpStatusException(
-            response.code,
-            "$errorPrefix failed (HTTP ${response.code}): ${response.message}",
+          val errMsg =
+            if (response.code == 404) notFoundMessage
+            else "$errorPrefix failed (HTTP ${response.code}): ${response.message}"
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = "NONE (public raw CDN)",
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = response.code,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            schemaValid = false,
+            snippet = body,
+            failureReason = errMsg,
+            severity = if (response.code == 404) DiagnosticSeverity.WARN else DiagnosticSeverity.ERROR,
           )
+          throw HttpStatusException(response.code, errMsg)
         }
         if (body.isBlank()) {
           throw IOException("$errorPrefix returned an empty response body.")
         }
-        bodyValidator?.invoke(body)
+        try {
+          bodyValidator?.invoke(body)
+        } catch (schemaErr: IOException) {
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = "NONE (public raw CDN)",
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = response.code,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            schemaValid = false,
+            snippet = body,
+            failureReason = schemaErr.message ?: "Schema validation failed",
+            severity = DiagnosticSeverity.ERROR,
+          )
+          throw schemaErr
+        }
         val newEtag = response.header("ETag")?.trim()?.ifBlank { null }
         val newLastModified = response.header("Last-Modified")?.trim()?.ifBlank { null }
         rawEtagCache[cacheKey] =
@@ -958,17 +1135,91 @@ class GitHubOtaClient(
             savedAtMillis = System.currentTimeMillis(),
           )
         staleFallbackKeys.remove(cacheKey)
+        diagnosticLogger?.record(
+          step = stepLabel,
+          method = "GET",
+          url = url,
+          authModeMasked = "NONE (public raw CDN)",
+          requestCacheHeaders = reqCacheHdr,
+          responseCode = response.code,
+          responseCacheHeaders = lastRespCacheHdr,
+          rateLimitInfo = lastRateLimit,
+          durationMs = elapsedMs,
+          schemaValid = true,
+          snippet = body,
+          severity = DiagnosticSeverity.OK,
+        )
         body
       }
     } catch (e: IOException) {
+      val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
       if (cached != null && isTransientOrCorruptFallbackEligible(e)) {
         staleFallbackKeys.add(cacheKey)
+        diagnosticLogger?.record(
+          step = "$stepLabel • STALE_FALLBACK",
+          method = "GET",
+          url = url,
+          authModeMasked = "NONE (public raw CDN)",
+          requestCacheHeaders = reqCacheHdr,
+          responseCode = (e as? HttpStatusException)?.code ?: lastRespCode,
+          responseCacheHeaders = lastRespCacheHdr,
+          rateLimitInfo = lastRateLimit,
+          durationMs = elapsedMs,
+          schemaValid = true,
+          snippet = "Served stale verified snapshot (${cached.body.length} chars)",
+          failureReason = e.message ?: "Transient error — fell back to cache",
+          severity = DiagnosticSeverity.WARN,
+          usedStaleCache = true,
+        )
         cached.body
       } else {
+        if (lastRespCode == null) {
+          diagnosticLogger?.record(
+            step = stepLabel,
+            method = "GET",
+            url = url,
+            authModeMasked = "NONE (public raw CDN)",
+            requestCacheHeaders = reqCacheHdr,
+            responseCode = (e as? HttpStatusException)?.code,
+            responseCacheHeaders = lastRespCacheHdr,
+            rateLimitInfo = lastRateLimit,
+            durationMs = elapsedMs,
+            failureReason = e.message ?: "Network error",
+            severity = DiagnosticSeverity.ERROR,
+          )
+        }
         throw e
       }
     }
   }
+
+  private fun formatRequestCacheHeaders(request: Request): String =
+    buildList {
+      request.header("Cache-Control")?.takeIf { it.isNotBlank() }?.let { add("Cache-Control: $it") }
+      request.header("If-None-Match")?.takeIf { it.isNotBlank() }?.let { add("If-None-Match: $it") }
+      request.header("If-Modified-Since")?.takeIf { it.isNotBlank() }?.let { add("If-Modified-Since: $it") }
+    }.joinToString(" | ")
+
+  private fun formatResponseCacheHeaders(response: Response): String =
+    buildList {
+      response.header("ETag")?.takeIf { it.isNotBlank() }?.let { add("ETag: $it") }
+      response.header("Last-Modified")?.takeIf { it.isNotBlank() }?.let { add("Last-Modified: $it") }
+      response.header("Cache-Control")?.takeIf { it.isNotBlank() }?.let { add("Cache-Control: $it") }
+      response.header("X-Cache")?.takeIf { it.isNotBlank() }?.let { add("X-Cache: $it") }
+      response.header("Age")?.takeIf { it.isNotBlank() }?.let { add("Age: ${it}s") }
+    }.joinToString(" | ")
+
+  private fun formatRateLimitHeaders(response: Response): String =
+    buildList {
+      val rem = response.header("X-RateLimit-Remaining")?.trim()?.ifBlank { null }
+      val lim = response.header("X-RateLimit-Limit")?.trim()?.ifBlank { null }
+      val reset = response.header("X-RateLimit-Reset")?.trim()?.ifBlank { null }
+      val retryAfter = response.header("Retry-After")?.trim()?.ifBlank { null }
+      if (rem != null) add("remaining=$rem")
+      if (lim != null) add("limit=$lim")
+      if (reset != null) add("reset=$reset")
+      if (retryAfter != null) add("retryAfter=${retryAfter}s")
+    }.joinToString(" | ")
 
   private fun isTransientOrCorruptFallbackEligible(error: IOException): Boolean {
     if (error is HttpStatusException) {

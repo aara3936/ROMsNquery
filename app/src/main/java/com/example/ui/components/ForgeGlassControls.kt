@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -43,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -355,20 +357,28 @@ fun ForgeTextField(
     value = value,
     onValueChange = onValueChange,
     modifier =
-      modifier.drawBehind {
-        if (focusGlow > 0.01f && size.width > 1f && size.height > 1f) {
-          drawCircle(
-            brush =
-              Brush.radialGradient(
-                colors = listOf(activeGlow.copy(alpha = 0.18f * focusGlow), Color.Transparent),
-                center = Offset(size.width * 0.5f, size.height * 0.5f),
-                radius = (size.maxDimension * 0.65f).coerceAtLeast(1f),
-              ),
-            radius = (size.maxDimension * 0.65f).coerceAtLeast(1f),
-            center = Offset(size.width * 0.5f, size.height * 0.5f),
-          )
-        }
-      },
+      modifier
+        .liveLightReactivity(
+          cornerRadius = ForgeCornerRadius.Small,
+          glowColor = activeGlow,
+          isDark = isDark,
+          surfaceGlowBoost = 0.65f,
+          borderGlowBoost = 0.9f,
+        )
+        .drawBehind {
+          if (focusGlow > 0.01f && size.width > 1f && size.height > 1f) {
+            drawCircle(
+              brush =
+                Brush.radialGradient(
+                  colors = listOf(activeGlow.copy(alpha = 0.18f * focusGlow), Color.Transparent),
+                  center = Offset(size.width * 0.5f, size.height * 0.5f),
+                  radius = (size.maxDimension * 0.65f).coerceAtLeast(1f),
+                ),
+              radius = (size.maxDimension * 0.65f).coerceAtLeast(1f),
+              center = Offset(size.width * 0.5f, size.height * 0.5f),
+            )
+          }
+        },
     enabled = enabled,
     readOnly = readOnly,
     textStyle = textStyle,
@@ -463,6 +473,21 @@ fun ForgeGlassAlertDialog(
   confirmTestTag: String? = null,
   dismissTestTag: String? = null,
 ) {
+  val reducedMotion = LocalPrefersReducedMotion.current
+  val entered = remember { androidx.compose.runtime.mutableStateOf(false) }
+  androidx.compose.runtime.LaunchedEffect(Unit) { entered.value = true }
+  val dialogScale by
+    animateFloatAsState(
+      targetValue = if (entered.value || reducedMotion) 1f else 0.94f,
+      animationSpec = forgeSnappySpring(reducedMotion),
+      label = "dialog_scale_in",
+    )
+  val dialogAlpha by
+    animateFloatAsState(
+      targetValue = if (entered.value || reducedMotion) 1f else 0f,
+      animationSpec = forgeSnappySpring(reducedMotion),
+      label = "dialog_alpha_in",
+    )
   Dialog(
     onDismissRequest = onDismissRequest,
     properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -474,7 +499,15 @@ fun ForgeGlassAlertDialog(
       accentHighlighted = true,
       isModalBackdrop = true,
       contentPadding = 22.dp,
-      modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 460.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth(0.92f)
+          .widthIn(max = 460.dp)
+          .graphicsLayer {
+            scaleX = dialogScale
+            scaleY = dialogScale
+            alpha = dialogAlpha
+          },
     ) {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(

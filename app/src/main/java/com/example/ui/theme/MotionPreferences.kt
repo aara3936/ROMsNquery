@@ -41,15 +41,22 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 
 object ForgeMotionTokens {
-  const val SCREEN_ENTER_FADE_MS = 240
-  const val SCREEN_EXIT_FADE_MS = 180
-  const val RELEASE_GLOW_MS = 220
-  const val EXPAND_DAMPING = 0.78f
-  const val EXPAND_STIFFNESS = 360f
-  const val SCREEN_SCALE_DAMPING = 0.80f
-  const val SCREEN_SCALE_STIFFNESS = 380f
-  const val PRESS_DAMPING = 0.65f
-  const val PRESS_STIFFNESS = 500f
+  const val SCREEN_ENTER_FADE_MS = 230
+  const val SCREEN_EXIT_FADE_MS = 170
+  const val TAB_ENTER_FADE_MS = 200
+  const val TAB_EXIT_FADE_MS = 140
+  const val RELEASE_GLOW_MS = 260
+  const val LIGHT_DECAY_MS = 460
+  const val LIGHT_FOLLOW_DAMPING = 0.86f
+  const val LIGHT_FOLLOW_STIFFNESS = 420f
+  const val FLOW_DAMPING = 0.82f
+  const val FLOW_STIFFNESS = 300f
+  const val EXPAND_DAMPING = 0.80f
+  const val EXPAND_STIFFNESS = 340f
+  const val SCREEN_SCALE_DAMPING = 0.84f
+  const val SCREEN_SCALE_STIFFNESS = 340f
+  const val PRESS_DAMPING = 0.68f
+  const val PRESS_STIFFNESS = 480f
 }
 
 val LocalPrefersReducedMotion = compositionLocalOf { false }
@@ -116,6 +123,18 @@ fun <T> forgeSpring(
   if (reducedMotion) snap()
   else spring(dampingRatio = dampingRatio, stiffness = stiffness, visibilityThreshold = visibilityThreshold)
 
+fun <T> forgeFlowSpring(
+  reducedMotion: Boolean = false,
+  visibilityThreshold: T? = null,
+): FiniteAnimationSpec<T> =
+  if (reducedMotion) snap()
+  else
+    spring(
+      dampingRatio = ForgeMotionTokens.FLOW_DAMPING,
+      stiffness = ForgeMotionTokens.FLOW_STIFFNESS,
+      visibilityThreshold = visibilityThreshold,
+    )
+
 fun <T> forgeSnappySpring(
   reducedMotion: Boolean = false,
   visibilityThreshold: T? = null,
@@ -132,23 +151,23 @@ fun forgeSpatialSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<IntS
   if (reducedMotion) snap()
   else
     spring(
-      dampingRatio = ForgeMotionTokens.EXPAND_DAMPING,
-      stiffness = ForgeMotionTokens.EXPAND_STIFFNESS,
+      dampingRatio = ForgeMotionTokens.FLOW_DAMPING,
+      stiffness = ForgeMotionTokens.FLOW_STIFFNESS,
     )
 
 fun forgeListPlacementSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<IntOffset> =
   if (reducedMotion) snap()
   else
     spring(
-      dampingRatio = ForgeMotionTokens.EXPAND_DAMPING,
-      stiffness = ForgeMotionTokens.EXPAND_STIFFNESS,
+      dampingRatio = ForgeMotionTokens.FLOW_DAMPING,
+      stiffness = ForgeMotionTokens.FLOW_STIFFNESS,
     )
 
 fun LazyItemScope.forgeItemMotion(reducedMotion: Boolean = false): Modifier =
   Modifier.animateItem(
-    fadeInSpec = forgeTween<Float>(reducedMotion = reducedMotion),
+    fadeInSpec = forgeTween<Float>(durationMillis = 220, reducedMotion = reducedMotion),
     placementSpec = forgeListPlacementSpring(reducedMotion),
-    fadeOutSpec = forgeTween<Float>(reducedMotion = reducedMotion),
+    fadeOutSpec = forgeTween<Float>(durationMillis = 160, reducedMotion = reducedMotion),
   )
 
 fun forgeExpandEnter(reducedMotion: Boolean = false): EnterTransition =
@@ -158,6 +177,40 @@ fun forgeExpandEnter(reducedMotion: Boolean = false): EnterTransition =
 fun forgeCollapseExit(reducedMotion: Boolean = false): ExitTransition =
   fadeOut(forgeTween(ForgeMotionTokens.SCREEN_EXIT_FADE_MS, reducedMotion)) +
     shrinkVertically(forgeSpatialSpring(reducedMotion))
+
+fun forgeTabTransition(
+  forward: Boolean = true,
+  reducedMotion: Boolean = false,
+): ContentTransform =
+  if (reducedMotion) {
+    fadeIn(snap()) togetherWith fadeOut(snap())
+  } else {
+    val enter =
+      fadeIn(tween(ForgeMotionTokens.TAB_ENTER_FADE_MS, easing = FastOutSlowInEasing)) +
+        scaleIn(
+          initialScale = 0.975f,
+          animationSpec =
+            spring(
+              dampingRatio = ForgeMotionTokens.FLOW_DAMPING,
+              stiffness = ForgeMotionTokens.FLOW_STIFFNESS,
+            ),
+        ) +
+        slideInHorizontally(
+          animationSpec =
+            spring(
+              dampingRatio = ForgeMotionTokens.SCREEN_SCALE_DAMPING,
+              stiffness = ForgeMotionTokens.SCREEN_SCALE_STIFFNESS,
+            ),
+        ) { w -> if (forward) w / 18 else -w / 18 }
+
+    val exit =
+      fadeOut(tween(ForgeMotionTokens.TAB_EXIT_FADE_MS, easing = FastOutSlowInEasing)) +
+        slideOutHorizontally(
+          animationSpec = tween(ForgeMotionTokens.TAB_EXIT_FADE_MS, easing = FastOutSlowInEasing),
+        ) { w -> if (forward) -w / 24 else w / 24 }
+
+    enter togetherWith exit
+  }
 
 fun forgeScreenTransition(
   forward: Boolean = true,
@@ -169,7 +222,7 @@ fun forgeScreenTransition(
     val enter =
       fadeIn(tween(ForgeMotionTokens.SCREEN_ENTER_FADE_MS, easing = FastOutSlowInEasing)) +
         scaleIn(
-          initialScale = 0.96f,
+          initialScale = 0.965f,
           animationSpec =
             spring(
               dampingRatio = ForgeMotionTokens.SCREEN_SCALE_DAMPING,
@@ -179,16 +232,16 @@ fun forgeScreenTransition(
         slideInHorizontally(
           animationSpec =
             spring(
-              dampingRatio = ForgeMotionTokens.SCREEN_SCALE_DAMPING,
-              stiffness = ForgeMotionTokens.SCREEN_SCALE_STIFFNESS,
+              dampingRatio = ForgeMotionTokens.FLOW_DAMPING,
+              stiffness = ForgeMotionTokens.FLOW_STIFFNESS,
             ),
-        ) { w -> if (forward) w / 16 else -w / 16 }
+        ) { w -> if (forward) w / 14 else -w / 14 }
 
     val exit =
       fadeOut(tween(ForgeMotionTokens.SCREEN_EXIT_FADE_MS, easing = FastOutSlowInEasing)) +
         slideOutHorizontally(
           animationSpec = tween(ForgeMotionTokens.SCREEN_EXIT_FADE_MS, easing = FastOutSlowInEasing),
-        ) { w -> if (forward) -w / 20 else w / 20 }
+        ) { w -> if (forward) -w / 18 else w / 18 }
 
     enter togetherWith exit
   }

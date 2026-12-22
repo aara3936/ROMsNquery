@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -101,6 +102,7 @@ import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeScreenTransition
 import com.example.ui.theme.forgeSnappySpring
 import com.example.ui.theme.forgeSpring
+import com.example.ui.theme.forgeTabTransition
 import com.example.ui.user_portal.openExternalUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -348,13 +350,25 @@ fun DeveloperPortalShell(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                       ) {
+                        val iconScale by
+                          androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (selected && !reducedMotion) 1.12f else 1f,
+                            animationSpec = forgeSpring(reducedMotion = reducedMotion),
+                            label = "bottom_nav_icon_scale_${item.section.name}",
+                          )
                         Icon(
                           imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                           contentDescription = item.section.label,
                           tint =
                             if (selected) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                          modifier = Modifier.size(20.dp),
+                          modifier =
+                            Modifier
+                              .size(20.dp)
+                              .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                              },
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
@@ -546,7 +560,7 @@ fun DeveloperPortalShell(
                 targetState = admin.section,
                 transitionSpec = {
                   val forward = targetState.ordinal >= initialState.ordinal
-                  forgeScreenTransition(forward = forward, reducedMotion = reducedMotion)
+                  forgeTabTransition(forward = forward, reducedMotion = reducedMotion)
                 },
                 label = "developer_section_transition",
               ) { section ->
@@ -687,6 +701,8 @@ fun DeveloperPortalShell(
                       onPromoteSlab = viewModel::promoteReleaseSlab,
                       onToggleStop = viewModel::toggleGlobalKillSwitch,
                       onLogActivity = viewModel::logAdminActivity,
+                      onRunPhoneTestDiagnostics = viewModel::runAdminPhoneTestDiagnostics,
+                      onOpenDiagnostics = viewModel::openDiagnostics,
                       onNavigateSection = viewModel::setDeveloperSection,
                       onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                     )

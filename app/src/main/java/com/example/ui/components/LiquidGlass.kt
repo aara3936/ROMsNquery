@@ -14,8 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -30,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
@@ -132,12 +132,25 @@ fun Modifier.glowyInteractive(
       label = "glowy_scale",
     )
 
+  val pressOffsetY by
+    animateFloatAsState(
+      targetValue = if (enabled && isPressed && !reducedMotion) 2f else 0f,
+      animationSpec =
+        if (reducedMotion) tween(0)
+        else
+          spring(
+            dampingRatio = ForgeMotionTokens.PRESS_DAMPING,
+            stiffness = ForgeMotionTokens.PRESS_STIFFNESS,
+          ),
+      label = "glowy_press_depth",
+    )
+
   val targetInteractionGlow =
     when {
       !enabled -> 0f
       isPressed -> 1f
       isFocused -> 0.72f
-      isHovered -> 0.45f
+      isHovered -> 0.48f
       else -> 0f
     }
   val interactionGlow by
@@ -145,7 +158,7 @@ fun Modifier.glowyInteractive(
       targetValue = targetInteractionGlow,
       animationSpec =
         if (reducedMotion) tween(0)
-        else if (isPressed) spring(dampingRatio = 0.75f, stiffness = 550f)
+        else if (isPressed) spring(dampingRatio = 0.78f, stiffness = 540f)
         else tween(durationMillis = ForgeMotionTokens.RELEASE_GLOW_MS, easing = FastOutSlowInEasing),
       label = "glowy_touch_alpha",
     )
@@ -164,9 +177,9 @@ fun Modifier.glowyInteractive(
       targetValue =
         when {
           !enabled -> 0.10f
-          isPressed || isFocused -> 0.55f
+          isPressed || isFocused -> 0.62f
           isSelected -> 0.48f
-          isHovered -> 0.34f
+          isHovered -> 0.36f
           else -> 0.20f
         },
       animationSpec =
@@ -179,12 +192,24 @@ fun Modifier.glowyInteractive(
     .graphicsLayer {
       scaleX = scale
       scaleY = scale
+      translationY = pressOffsetY
     }
     .pointerInput(enabled) {
       if (!enabled) return@pointerInput
-      awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        touchOffset = down.position
+      awaitPointerEventScope {
+        while (true) {
+          val event = awaitPointerEvent(PointerEventPass.Initial)
+          val change = event.changes.firstOrNull { it.pressed } ?: event.changes.firstOrNull()
+          when (event.type) {
+            PointerEventType.Press,
+            PointerEventType.Move,
+            PointerEventType.Enter,
+            -> {
+              if (change != null) touchOffset = change.position
+            }
+            else -> Unit
+          }
+        }
       }
     }
     .drawBehind {
@@ -274,6 +299,8 @@ fun LiquidGlassBackdrop(
   content: @Composable BoxScope.() -> Unit,
 ) {
   val reducedMotion = LocalPrefersReducedMotion.current
+  val liveLight = rememberLiveLightState()
+
   val phase: Float
   val pulse: Float
   if (reducedMotion) {
@@ -285,16 +312,16 @@ fun LiquidGlassBackdrop(
       transition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(durationMillis = 24_000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(durationMillis = 28_000, easing = LinearEasing)),
         label = "aurora_phase",
       )
     val animatedPulse by
       transition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.10f,
+        initialValue = 0.94f,
+        targetValue = 1.06f,
         animationSpec =
           infiniteRepeatable(
-            tween(durationMillis = 7_200, easing = LinearEasing),
+            tween(durationMillis = 8_000, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
           ),
         label = "aurora_pulse",
@@ -304,82 +331,92 @@ fun LiquidGlassBackdrop(
   }
 
   val baseTop = if (isDarkTheme) ForgeBgDark else ForgeBgLight
-  val baseBottom = if (isDarkTheme) Color(0xFF0B1222) else Color(0xFFFFFFFF)
+  val baseBottom = if (isDarkTheme) Color(0xFF0A1120) else Color(0xFFFFFFFF)
   val cyanOrb =
-    if (isDarkTheme) CyanPrimaryDark.copy(alpha = 0.17f) else CyanPrimaryLight.copy(alpha = 0.11f)
+    if (isDarkTheme) CyanPrimaryDark.copy(alpha = 0.13f) else CyanPrimaryLight.copy(alpha = 0.085f)
   val indigoOrb =
-    if (isDarkTheme) IndigoSecondaryDark.copy(alpha = 0.15f) else IndigoSecondaryLight.copy(alpha = 0.085f)
+    if (isDarkTheme) IndigoSecondaryDark.copy(alpha = 0.12f) else IndigoSecondaryLight.copy(alpha = 0.07f)
   val violetOrb =
-    if (isDarkTheme) StatusViolet.copy(alpha = 0.085f) else StatusViolet.copy(alpha = 0.05f)
+    if (isDarkTheme) StatusViolet.copy(alpha = 0.07f) else StatusViolet.copy(alpha = 0.04f)
   val emeraldOrb =
-    if (isDarkTheme) StatusEmerald.copy(alpha = 0.085f) else StatusEmerald.copy(alpha = 0.05f)
+    if (isDarkTheme) StatusEmerald.copy(alpha = 0.07f) else StatusEmerald.copy(alpha = 0.04f)
+  val pointerOrbPrimary =
+    if (isDarkTheme) CyanPrimaryDark.copy(alpha = 0.24f) else CyanPrimaryLight.copy(alpha = 0.14f)
+  val pointerOrbSecondary =
+    if (isDarkTheme) IndigoSecondaryDark.copy(alpha = 0.14f) else IndigoSecondaryLight.copy(alpha = 0.08f)
 
-  Box(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .background(Brush.verticalGradient(colors = listOf(baseTop, baseBottom))),
-  ) {
-    // Hardware-blurred ambient radial light washes (isolated to backdrop layer)
-    Canvas(modifier = Modifier.fillMaxSize().forgeLiveBlur(38.dp)) {
-      val w = size.width
-      val h = size.height
-      if (w <= 1f || h <= 1f) return@Canvas
+  CompositionLocalProvider(LocalLiveLightState provides liveLight) {
+    Box(
+      modifier =
+        modifier
+          .fillMaxSize()
+          .background(Brush.verticalGradient(colors = listOf(baseTop, baseBottom)))
+          .observeGlobalLiveLight(liveLight),
+    ) {
+      // Hardware-blurred ambient + live pointer-reactive radial light washes (isolated to backdrop layer)
+      Canvas(modifier = Modifier.fillMaxSize().forgeLiveBlur(42.dp)) {
+        val w = size.width
+        val h = size.height
+        if (w <= 1f || h <= 1f) return@Canvas
 
-      val r1 = (w * 0.72f * pulse).coerceAtLeast(1f)
-      val c1 = Offset(w * (0.18f + 0.08f * cos(phase)), h * (0.14f + 0.05f * sin(phase)))
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(cyanOrb, Color.Transparent),
-            center = c1,
-            radius = r1,
-          ),
-        radius = r1,
-        center = c1,
-      )
+        // Gentle atmospheric washes
+        val r1 = (w * 0.72f * pulse).coerceAtLeast(1f)
+        val c1 = Offset(w * (0.20f + 0.07f * cos(phase)), h * (0.16f + 0.04f * sin(phase)))
+        drawCircle(
+          brush = Brush.radialGradient(colors = listOf(cyanOrb, Color.Transparent), center = c1, radius = r1),
+          radius = r1,
+          center = c1,
+        )
 
-      val r2 = (w * 0.68f).coerceAtLeast(1f)
-      val c2 = Offset(w * (0.85f - 0.07f * sin(phase)), h * (0.34f + 0.06f * cos(phase)))
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(indigoOrb, Color.Transparent),
-            center = c2,
-            radius = r2,
-          ),
-        radius = r2,
-        center = c2,
-      )
+        val r2 = (w * 0.66f).coerceAtLeast(1f)
+        val c2 = Offset(w * (0.84f - 0.06f * sin(phase)), h * (0.36f + 0.05f * cos(phase)))
+        drawCircle(
+          brush = Brush.radialGradient(colors = listOf(indigoOrb, Color.Transparent), center = c2, radius = r2),
+          radius = r2,
+          center = c2,
+        )
 
-      val r3 = (w * 0.62f * pulse).coerceAtLeast(1f)
-      val c3 = Offset(w * (0.26f + 0.08f * sin(phase * 0.7f)), h * (0.78f - 0.05f * cos(phase)))
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(emeraldOrb, Color.Transparent),
-            center = c3,
-            radius = r3,
-          ),
-        radius = r3,
-        center = c3,
-      )
+        val r3 = (w * 0.60f * pulse).coerceAtLeast(1f)
+        val c3 = Offset(w * (0.26f + 0.07f * sin(phase * 0.7f)), h * (0.78f - 0.04f * cos(phase)))
+        drawCircle(
+          brush = Brush.radialGradient(colors = listOf(emeraldOrb, Color.Transparent), center = c3, radius = r3),
+          radius = r3,
+          center = c3,
+        )
 
-      val r4 = (w * 0.54f).coerceAtLeast(1f)
-      val c4 = Offset(w * (0.76f + 0.05f * cos(phase)), h * (0.88f + 0.04f * sin(phase)))
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(violetOrb, Color.Transparent),
-            center = c4,
-            radius = r4,
-          ),
-        radius = r4,
-        center = c4,
-      )
+        val r4 = (w * 0.52f).coerceAtLeast(1f)
+        val c4 = Offset(w * (0.78f + 0.05f * cos(phase)), h * (0.88f + 0.03f * sin(phase)))
+        drawCircle(
+          brush = Brush.radialGradient(colors = listOf(violetOrb, Color.Transparent), center = c4, radius = r4),
+          radius = r4,
+          center = c4,
+        )
+
+        // Real-time touch/drag/hover light orb smoothly gliding behind glass surfaces
+        val pointerAlpha = liveLight.intensity
+        val pointerPos = liveLight.position
+        if (pointerAlpha > 0.01f && pointerPos != Offset.Unspecified) {
+          val pr1 = (w * 0.58f).coerceAtLeast(240f)
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors =
+                  listOf(
+                    pointerOrbPrimary.copy(alpha = pointerOrbPrimary.alpha * pointerAlpha),
+                    pointerOrbSecondary.copy(alpha = pointerOrbSecondary.alpha * pointerAlpha),
+                    Color.Transparent,
+                  ),
+                center = pointerPos,
+                radius = pr1,
+              ),
+            radius = pr1,
+            center = pointerPos,
+          )
+        }
+      }
+
+      content()
     }
-
-    content()
   }
 }
 
@@ -411,31 +448,31 @@ fun LiquidGlassSurface(
   val isDark = MaterialTheme.colorScheme.background.red < 0.2f
 
   val fillTop =
-    if (isDark) Color(0xFFBBD6FF).copy(alpha = if (accentHighlighted) 0.22f else 0.17f)
-    else Color.White.copy(alpha = 0.78f)
+    if (isDark) Color(0xFFC2DCFF).copy(alpha = if (accentHighlighted) 0.21f else 0.16f)
+    else Color.White.copy(alpha = 0.82f)
   val fillMid =
-    if (isDark) Color(0xFF4C6B99).copy(alpha = if (accentHighlighted) 0.16f else 0.13f)
-    else Color(0xFFF6F9FF).copy(alpha = 0.67f)
+    if (isDark) Color(0xFF4C6B99).copy(alpha = if (accentHighlighted) 0.15f else 0.12f)
+    else Color(0xFFF6F9FF).copy(alpha = 0.70f)
   val fillBottom =
-    if (isDark) Color(0xFF1F3252).copy(alpha = 0.10f)
-    else Color(0xFFEAF2FD).copy(alpha = 0.55f)
+    if (isDark) Color(0xFF1D3050).copy(alpha = 0.10f)
+    else Color(0xFFEAF2FD).copy(alpha = 0.58f)
 
   val rimTopLeft =
     if (accentHighlighted) {
-      Color.White.copy(alpha = 0.32f)
+      Color.White.copy(alpha = if (isDark) 0.34f else 0.82f)
     } else {
-      Color.White.copy(alpha = if (isDark) 0.32f else 0.72f)
+      Color.White.copy(alpha = if (isDark) 0.28f else 0.76f)
     }
   val rimMid =
     if (accentHighlighted) animatedGlow.copy(alpha = if (isDark) 0.42f else 0.34f)
-    else Color.White.copy(alpha = if (isDark) 0.14f else 0.35f)
+    else Color.White.copy(alpha = if (isDark) 0.13f else 0.38f)
   val rimBottomRight =
     if (accentHighlighted) animatedGlow.copy(alpha = if (isDark) 0.18f else 0.14f)
-    else Color.White.copy(alpha = 0.06f)
+    else Color.White.copy(alpha = if (isDark) 0.06f else 0.22f)
 
   val topSheenColor =
-    if (isDark) Color.White.copy(alpha = 0.09f)
-    else Color.White.copy(alpha = 0.55f)
+    if (isDark) Color.White.copy(alpha = 0.07f)
+    else Color.White.copy(alpha = 0.58f)
 
   Box(modifier = modifier) {
     if (isModalBackdrop) {
@@ -445,8 +482,8 @@ fun LiquidGlassSurface(
             .matchParentSize()
             .clip(shape)
             .background(
-              if (isDark) ForgeBgDark.copy(alpha = 0.72f)
-              else ForgeBgLight.copy(alpha = 0.80f),
+              if (isDark) ForgeBgDark.copy(alpha = 0.76f)
+              else ForgeBgLight.copy(alpha = 0.84f),
             ),
       )
     }
@@ -467,7 +504,7 @@ fun LiquidGlassSurface(
                   Brush.radialGradient(
                     colors =
                       listOf(
-                        animatedGlow.copy(alpha = if (isDark) 0.14f else 0.08f),
+                        animatedGlow.copy(alpha = if (isDark) 0.12f else 0.07f),
                         Color.Transparent,
                       ),
                     center = Offset(size.width * 0.5f, size.height * 0.5f),
@@ -479,7 +516,15 @@ fun LiquidGlassSurface(
     }
 
     Surface(
-      modifier = Modifier.clip(shape),
+      modifier =
+        Modifier
+          .clip(shape)
+          .liveLightReactivity(
+            cornerRadius = cornerRadius,
+            glowColor = animatedGlow,
+            isDark = isDark,
+            accentHighlighted = accentHighlighted,
+          ),
       shape = shape,
       color = Color.Transparent,
       border =
@@ -495,25 +540,11 @@ fun LiquidGlassSurface(
             .background(brush = Brush.linearGradient(colors = listOf(fillTop, fillMid, fillBottom)))
             .drawBehind {
               if (size.width <= 2f || size.height <= 2f) return@drawBehind
-              val glowAlpha =
-                if (accentHighlighted) (if (isDark) 0.14f else 0.09f)
-                else (if (isDark) 0.045f else 0.025f)
-              val radialRadius = (size.width * 0.85f).coerceAtLeast(1f)
-              drawCircle(
-                brush =
-                  Brush.radialGradient(
-                    colors = listOf(animatedGlow.copy(alpha = glowAlpha), Color.Transparent),
-                    center = Offset(size.width * 0.16f, 0f),
-                    radius = radialRadius,
-                  ),
-                radius = radialRadius,
-                center = Offset(size.width * 0.16f, 0f),
-              )
               val r = cornerRadius.toPx()
               drawRoundRect(
                 brush = Brush.verticalGradient(colors = listOf(topSheenColor, Color.Transparent)),
                 topLeft = Offset(1f, 1f),
-                size = Size((size.width - 2f).coerceAtLeast(1f), (size.height * 0.24f).coerceAtLeast(1f)),
+                size = Size((size.width - 2f).coerceAtLeast(1f), (size.height * 0.22f).coerceAtLeast(1f)),
                 cornerRadius = CornerRadius(r, r),
               )
             }
@@ -526,25 +557,26 @@ fun LiquidGlassSurface(
 
 /**
  * Floating translucent glass chrome surface for top app bars, bottom navigation pills,
- * and navigation rails, combining a soft blurred glow halo with crisp 1.dp luminous borders.
+ * and navigation rails, combining soft frosted readability with live touch-reactive refraction.
  */
 @Composable
 fun FloatingGlassBarSurface(
   modifier: Modifier = Modifier,
   shape: Shape = ForgeShapeTokens.Medium,
+  cornerRadius: Dp = ForgeCornerRadius.Medium,
   glowColor: Color = MaterialTheme.colorScheme.primary,
   content: @Composable BoxScope.() -> Unit,
 ) {
   val isDark = MaterialTheme.colorScheme.background.red < 0.2f
   val fillTop =
-    if (isDark) Color(0xFFBBD6FF).copy(alpha = 0.20f)
-    else Color.White.copy(alpha = 0.78f)
+    if (isDark) Color(0xFFC2DCFF).copy(alpha = 0.19f)
+    else Color.White.copy(alpha = 0.82f)
   val fillMid =
-    if (isDark) Color(0xFF4C6B99).copy(alpha = 0.15f)
-    else Color(0xFFF6FAFF).copy(alpha = 0.68f)
+    if (isDark) Color(0xFF4C6B99).copy(alpha = 0.14f)
+    else Color(0xFFF6FAFF).copy(alpha = 0.72f)
   val fillBottom =
-    if (isDark) Color(0xFF1F3252).copy(alpha = 0.12f)
-    else Color(0xFFEAF2FC).copy(alpha = 0.58f)
+    if (isDark) Color(0xFF1D3050).copy(alpha = 0.11f)
+    else Color(0xFFEAF2FC).copy(alpha = 0.62f)
 
   Box(modifier = modifier) {
     // Blurred luminous backing halo (never blurs foreground labels/icons)
@@ -559,9 +591,9 @@ fun FloatingGlassBarSurface(
               Brush.horizontalGradient(
                 colors =
                   listOf(
-                    glowColor.copy(alpha = if (isDark) 0.18f else 0.09f),
-                    MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.13f else 0.06f),
-                    glowColor.copy(alpha = if (isDark) 0.15f else 0.08f),
+                    glowColor.copy(alpha = if (isDark) 0.13f else 0.07f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.10f else 0.05f),
+                    glowColor.copy(alpha = if (isDark) 0.12f else 0.06f),
                   ),
               ),
             shape = shape,
@@ -575,13 +607,23 @@ fun FloatingGlassBarSurface(
           .matchParentSize()
           .clip(shape)
           .background(
-            if (isDark) ForgeBgDark.copy(alpha = 0.58f)
-            else ForgeBgLight.copy(alpha = 0.68f),
+            if (isDark) ForgeBgDark.copy(alpha = 0.62f)
+            else ForgeBgLight.copy(alpha = 0.72f),
           ),
     )
 
     Surface(
-      modifier = Modifier.clip(shape),
+      modifier =
+        Modifier
+          .clip(shape)
+          .liveLightReactivity(
+            cornerRadius = cornerRadius,
+            glowColor = glowColor,
+            isDark = isDark,
+            accentHighlighted = true,
+            surfaceGlowBoost = 0.9f,
+            borderGlowBoost = 1.15f,
+          ),
       shape = shape,
       color = Color.Transparent,
       border =
@@ -591,9 +633,9 @@ fun FloatingGlassBarSurface(
             Brush.linearGradient(
               colors =
                 listOf(
-                  Color.White.copy(alpha = if (isDark) 0.32f else 0.72f),
-                  glowColor.copy(alpha = 0.22f),
-                  Color.White.copy(alpha = 0.06f),
+                  Color.White.copy(alpha = if (isDark) 0.28f else 0.78f),
+                  glowColor.copy(alpha = if (isDark) 0.20f else 0.18f),
+                  Color.White.copy(alpha = if (isDark) 0.06f else 0.24f),
                 ),
             ),
         ),

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -63,6 +64,7 @@ import com.example.ui.PortalRoute
 import com.example.ui.components.FloatingGlassBarSurface
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.OtaDiagnosticsSheet
 import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.OtaGuideDialog
 import com.example.ui.developer_portal.DeveloperPortalShell
@@ -104,6 +106,8 @@ fun OtaForgeRootScreen(
   viewModel: OtaForgeViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
+  val diagnosticClassification by viewModel.diagnosticClassification.collectAsStateWithLifecycle()
   val isDarkTheme = uiState.isDarkTheme
   val reducedMotion = LocalPrefersReducedMotion.current
   val snackbarHostState = remember { SnackbarHostState() }
@@ -146,6 +150,17 @@ fun OtaForgeRootScreen(
         viewModel.checkSelfAppUpdate()
       },
       onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+    )
+  }
+
+  if (uiState.showDiagnosticsSheet) {
+    OtaDiagnosticsSheet(
+      classification = diagnosticClassification,
+      logs = diagnosticLogs,
+      onBuildReport = viewModel::buildDiagnosticReport,
+      onClearLogs = viewModel::clearDiagnostics,
+      onDismiss = viewModel::dismissDiagnostics,
+      onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
     )
   }
 
@@ -437,6 +452,32 @@ fun OtaForgeRootScreen(
                             },
                             modifier = Modifier.testTag("user_menu_beta"),
                           )
+                          HorizontalDivider()
+                          DropdownMenuItem(
+                            text = {
+                              Column {
+                                Text("Live Logs & Root Cause", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                  text =
+                                    diagnosticClassification?.let { "Verdict: ${it.verdict.code}" }
+                                      ?: "Inspect fetch headers & diagnosis",
+                                  style = MaterialTheme.typography.labelSmall,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                              }
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = Icons.Filled.BugReport,
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              showUserOverflowMenu = false
+                              viewModel.openDiagnostics()
+                            },
+                            modifier = Modifier.testTag("user_menu_diagnostics"),
+                          )
                         }
                       }
                     }
@@ -473,6 +514,7 @@ fun OtaForgeRootScreen(
               onRefreshLocalPackages = viewModel::refreshLocalPackages,
               onDeleteLocalPackage = viewModel::deleteLocalPackage,
               onClearLocalPackages = viewModel::clearDownloadedPackages,
+              onOpenDiagnostics = viewModel::openDiagnostics,
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               modifier = Modifier.padding(innerPadding),
             )

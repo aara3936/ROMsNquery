@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.MyLocation
@@ -104,6 +105,7 @@ fun UserPortalScreen(
   onRefreshLocalPackages: () -> Unit = {},
   onDeleteLocalPackage: (String) -> Unit = {},
   onClearLocalPackages: (Boolean) -> Unit = {},
+  onOpenDiagnostics: () -> Unit = {},
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -392,16 +394,30 @@ fun UserPortalScreen(
           accentColor = StatusCoral,
           modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
-            Text(
-              text = updater.errorMessage,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
+              Text(
+                text = updater.errorMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            ForgeOutlinedButton(
+              onClick = onOpenDiagnostics,
+              modifier = Modifier.testTag("user_error_open_diagnostics_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.BugReport,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Live Logs & Root Cause")
+            }
           }
         }
       }
@@ -410,8 +426,25 @@ fun UserPortalScreen(
     // 3. Resolution Outcome & Changelog
     if (updater.resolution != null) {
       item(key = "user_resolution") {
-        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth()) {
+        Column(
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           UserResolutionCard(resolution = updater.resolution)
+          if (updater.resolution !is UpdateResolution.UpdateAvailable) {
+            ForgeOutlinedButton(
+              onClick = onOpenDiagnostics,
+              modifier = Modifier.testTag("user_resolution_open_diagnostics_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.BugReport,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Live Logs & Root Cause")
+            }
+          }
         }
       }
     }

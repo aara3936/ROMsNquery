@@ -12,6 +12,10 @@ import com.example.data.ai.AiAssistantUiState
 import com.example.data.ai.AiMemoryCategory
 import com.example.data.background.OtaJobScheduler
 import com.example.data.background.OtaNotificationHelper
+import com.example.data.diagnostics.DiagnosticClassification
+import com.example.data.diagnostics.DiagnosticLogEntry
+import com.example.data.diagnostics.DiagnosticSeverity
+import com.example.data.diagnostics.DiagnosticSource
 import com.example.data.download.DownloadStatus
 import com.example.data.download.MismatchExportBlockedException
 import com.example.data.json.ConfigShareCodec
@@ -47,6 +51,8 @@ import com.example.domain.ManifestSyncMerger
 import com.example.domain.OtaAdminOperations
 import com.example.domain.OtaIntegrityGuard
 import com.example.domain.OtaResolver
+import com.example.domain.OtaRootCauseClassifier
+import com.example.domain.RootCauseDiagnosticInput
 import com.example.domain.SessionActivityEntry
 import com.example.domain.UpdateQueryFilter
 import com.example.domain.UpdateResolution
@@ -78,6 +84,7 @@ import org.json.JSONObject
 class OtaForgeViewModel(application: Application) : AndroidViewModel(application) {
 
   private val configStore = OtaServiceLocator.secureStore(application.applicationContext)
+  private val diagnosticLogger = OtaServiceLocator.diagnosticLogger()
   private val gitHubClient = OtaServiceLocator.gitHubClient()
   private val geminiClient = OtaServiceLocator.geminiAgentClient()
   private val downloadManager =
@@ -97,6 +104,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
   private val _uiState = MutableStateFlow(OtaForgeUiState())
   val uiState: StateFlow<OtaForgeUiState> = _uiState.asStateFlow()
+
+  val diagnosticLogs: StateFlow<List<DiagnosticLogEntry>> = diagnosticLogger.logs
+  val diagnosticClassification: StateFlow<DiagnosticClassification?> =
+    diagnosticLogger.classification
 
   private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
   val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
@@ -149,6 +160,14 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   init {
+    diagnosticLogger.setSecretsProvider {
+      val s = _uiState.value
+      listOfNotNull(
+        s.admin.tokenInput.takeIf { it.isNotBlank() },
+        s.admin.readOnlyTokenInput.takeIf { it.isNotBlank() },
+        s.admin.aiAssistant.apiKeyInput.takeIf { it.isNotBlank() },
+      )
+    }
     viewModelScope.launch {
       val initialConfig = configStore.configFlow.first()
       val initialBucket = configStore.clientBucketFlow.first()
@@ -812,6 +831,17 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         )
       }
 
+      val rawDeviceInput = updater.device.trim()
+      val rawRegionInput = updater.region.trim()
+      val preDevice = resolveDeviceCodename(rawDeviceInput)
+      val preRegion = rawRegionInput.lowercase(Locale.US)
+      val repoSummary = "${config.owner}/${config.repo}@${config.branch} (${config.dataRoot}/)"
+      diagnosticLogger.beginRun(
+        source = DiagnosticSource.USER_PORTAL,
+        repoSummary = repoSummary,
+        querySummary = "device=$rawDeviceInput→$preDevice, region=$rawRegionInput→$preRegion, build=${updater.currentIncremental.ifBlank { "<blank>" }}, bucket=${updater.clientBucket}%, track=${updater.channelFilter?.label ?: "Stable (default)"}",
+      )
+
       // Live sync registry when cacheBust is active or device aliases aren't resolved yet.
       if (updater.cacheBust ||
           _uiState.value.admin.devices.none { it.codename.equals(updater.device.trim(), ignoreCase = true) }) {
@@ -822,7 +852,30 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val effectiveDevice = resolveDeviceCodename(latestUpdater.device)
       val effectiveRegion = latestUpdater.region.trim().lowercase(Locale.US)
       val manifestPath = config.manifestPath(effectiveDevice, effectiveRegion)
+      val userFeedPath = config.userDownloadsPath(effectiveDevice, effectiveRegion)
       val rawUrl = config.rawUrl(effectiveDevice, effectiveRegion)
+
+      val adminSnapshot = _uiState.value.admin
+      val regRegion =
+        adminSnapshot.regions.firstOrNull { it.code.trim().equals(effectiveRegion, ignoreCase = true) }
+      val regDevice =
+        adminSnapshot.devices.firstOrNull { d ->
+          d.codename.trim().equals(effectiveDevice, ignoreCase = true) ||
+            d.aliases.any { it.trim().equals(latestUpdater.device.trim(), ignoreCase = true) }
+        }
+      diagnosticLogger.record(
+        step = "REGISTRY_LOOKUP",
+        url = config.registryPath(),
+        snippet =
+          "device=${latestUpdater.device}→$effectiveDevice (listed=${regDevice != null}), " +
+            "region=${latestUpdater.region}→$effectiveRegion (listed=${regRegion != null}, active=${regRegion?.isActive})",
+        severity =
+          when {
+            regRegion != null && !regRegion.isActive -> DiagnosticSeverity.ERROR
+            regDevice == null || regRegion == null -> DiagnosticSeverity.WARN
+            else -> DiagnosticSeverity.OK
+          },
+      )
 
       _uiState.update {
         it.copy(updater = it.updater.copy(lastCheckedUrl = rawUrl))
@@ -830,6 +883,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
       val roToken =
         _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
+      val hasReadToken = roToken.isNotBlank()
       gitHubClient.fetchBetaApplications(
         config = config,
         cacheBust = latestUpdater.cacheBust,
@@ -863,6 +917,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           readOnlyToken = roToken,
         )
       val dedicatedUserFeed = dedicatedFeedResult.getOrNull()
+      val manifestErrText = result.exceptionOrNull()?.message
+      val feedErrText = dedicatedFeedResult.exceptionOrNull()?.message
 
       result.fold(
         onSuccess = { (rawJson, releases) ->
@@ -904,6 +960,20 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             gitHubClient.isStaleFallbackActive(buildRawKey(config, manifestCacheKey)) ||
               gitHubClient.isStaleFallbackActive(buildRawKey(config, feedCacheKey))
 
+          diagnosticLogger.record(
+            step = "MANIFEST_VS_FEED",
+            snippet =
+              "manifest=$manifestPath (${releases.size} releases) | " +
+                "feed=$userFeedPath (${dedicatedUserFeed?.packages?.size ?: 0} pkgs, err=${feedErrText ?: "none"}) | " +
+                "staleCache=$servedStale",
+            severity =
+              when {
+                dedicatedUserFeed == null -> DiagnosticSeverity.WARN
+                servedStale -> DiagnosticSeverity.WARN
+                else -> DiagnosticSeverity.OK
+              },
+          )
+
           _uiState.update {
             it.copy(
               updater =
@@ -922,6 +992,20 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             )
           }
           reEvaluateUpdater(releases)
+          recordDiagnosticClassification(
+            source = DiagnosticSource.USER_PORTAL,
+            config = config,
+            rawDeviceInput = rawDeviceInput,
+            resolvedDevice = effectiveDevice,
+            rawRegionInput = rawRegionInput,
+            normalizedRegion = effectiveRegion,
+            hasReadToken = hasReadToken,
+            manifestError = null,
+            manifestReleases = releases,
+            feedError = feedErrText,
+            userDownloadFeed = dedicatedUserFeed,
+            servedStaleCache = servedStale,
+          )
         },
         onFailure = { err ->
           if (dedicatedUserFeed != null) {
@@ -959,8 +1043,21 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                 )
               }
             }
+            recordDiagnosticClassification(
+              source = DiagnosticSource.USER_PORTAL,
+              config = config,
+              rawDeviceInput = rawDeviceInput,
+              resolvedDevice = effectiveDevice,
+              rawRegionInput = rawRegionInput,
+              normalizedRegion = effectiveRegion,
+              hasReadToken = hasReadToken,
+              manifestError = manifestErrText,
+              manifestReleases = emptyList(),
+              feedError = null,
+              userDownloadFeed = dedicatedUserFeed,
+              servedStaleCache = false,
+            )
           } else {
-            val userFeedPath = config.userDownloadsPath(effectiveDevice, effectiveRegion)
             val msg = err.message ?: "Failed to fetch OTA manifest ($manifestPath)."
             val isNotPublishedYet =
               msg.contains("404", ignoreCase = true) ||
@@ -996,6 +1093,20 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   )
               )
             }
+            recordDiagnosticClassification(
+              source = DiagnosticSource.USER_PORTAL,
+              config = config,
+              rawDeviceInput = rawDeviceInput,
+              resolvedDevice = effectiveDevice,
+              rawRegionInput = rawRegionInput,
+              normalizedRegion = effectiveRegion,
+              hasReadToken = hasReadToken,
+              manifestError = manifestErrText ?: msg,
+              manifestReleases = emptyList(),
+              feedError = feedErrText,
+              userDownloadFeed = null,
+              servedStaleCache = !isNotPublishedYet && _uiState.value.updater.fetchedReleases.isNotEmpty(),
+            )
           }
         },
       )
@@ -1159,6 +1270,29 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     val resolution = OtaIntegrityGuard.guardUserDownloadResolution(rawResolution)
 
     _uiState.update { it.copy(updater = it.updater.copy(resolution = resolution)) }
+
+    diagnosticLogger.record(
+      step = "RESOLUTION_GATE",
+      snippet =
+        "channel=${effectiveChannelForResolver.label}, currBuild=${updater.currentIncremental.ifBlank { "<blank>" }}, " +
+          "bucket=${updater.clientBucket}%, visible=${visibleReleases.size}/${releases.size}, " +
+          "outcome=${resolution::class.simpleName}",
+      failureReason =
+        when (resolution) {
+          is UpdateResolution.BuildHalted -> resolution.reasonSummary
+          is UpdateResolution.NoUpdateAvailable -> resolution.reason
+          is UpdateResolution.StagedNotInSlab -> resolution.reasonSummary
+          is UpdateResolution.ScheduledComingSoon -> resolution.reasonSummary
+          else -> ""
+        },
+      severity =
+        when (resolution) {
+          is UpdateResolution.UpdateAvailable -> DiagnosticSeverity.OK
+          is UpdateResolution.BuildHalted -> DiagnosticSeverity.ERROR
+          is UpdateResolution.UpToDate -> DiagnosticSeverity.INFO
+          else -> DiagnosticSeverity.WARN
+        },
+    )
 
     if (resolution is UpdateResolution.UpdateAvailable) {
       if (resolution.primaryRelease.packageType == PackageType.INCREMENTAL) {
@@ -4452,6 +4586,166 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     if (dev.isBlank() || reg.isBlank()) return false
     val path = cfg.manifestPath(dev, reg)
     return gitHubClient.isStaleFallbackActive(buildRawKey(cfg, path))
+  }
+
+  // -------------------- LIVE DIAGNOSTICS & ROOT CAUSE --------------------
+
+  fun openDiagnostics() {
+    _uiState.update { it.copy(showDiagnosticsSheet = true) }
+  }
+
+  fun dismissDiagnostics() {
+    _uiState.update { it.copy(showDiagnosticsSheet = false) }
+  }
+
+  fun clearDiagnostics() {
+    diagnosticLogger.clear()
+  }
+
+  fun buildDiagnosticReport(): String {
+    val s = _uiState.value
+    return diagnosticLogger.formatReport(
+      extraSecrets =
+        listOfNotNull(
+          s.admin.tokenInput.takeIf { it.isNotBlank() },
+          s.admin.readOnlyTokenInput.takeIf { it.isNotBlank() },
+          s.admin.aiAssistant.apiKeyInput.takeIf { it.isNotBlank() },
+        ),
+    )
+  }
+
+  fun runAdminPhoneTestDiagnostics(
+    rawDevice: String,
+    rawRegion: String,
+    currentBuild: String,
+    bucket: Int,
+    allReleases: List<OtaRelease>,
+    resolution: UpdateResolution,
+  ) {
+    val state = _uiState.value
+    val cfg = state.gitHubConfig
+    val resolvedDev = resolveDeviceCodename(rawDevice)
+    val normReg = rawRegion.trim().lowercase(Locale.US)
+    diagnosticLogger.beginRun(
+      source = DiagnosticSource.ADMIN_TEST_PHONE,
+      repoSummary = "${cfg.owner}/${cfg.repo}@${cfg.branch} (${cfg.dataRoot}/)",
+      querySummary = "device=$rawDevice→$resolvedDev, region=$rawRegion→$normReg, build=${currentBuild.ifBlank { "<blank>" }}, bucket=$bucket%",
+    )
+    val regRegion =
+      state.admin.regions.firstOrNull { it.code.trim().equals(normReg, ignoreCase = true) }
+    val matchingReleases =
+      allReleases.filter { rel ->
+        rel.device.trim().equals(resolvedDev, ignoreCase = true) &&
+          rel.region.trim().equals(normReg, ignoreCase = true)
+      }
+    diagnosticLogger.record(
+      step = "ADMIN_PHONE_TEST",
+      snippet =
+        "stagedReleases=${allReleases.size}, matchingScope=${matchingReleases.size}, " +
+          "regionListed=${regRegion != null}, regionActive=${regRegion?.isActive}, outcome=${resolution::class.simpleName}",
+      failureReason =
+        when (resolution) {
+          is UpdateResolution.BuildHalted -> resolution.reasonSummary
+          is UpdateResolution.NoUpdateAvailable -> resolution.reason
+          is UpdateResolution.StagedNotInSlab -> resolution.reasonSummary
+          is UpdateResolution.ScheduledComingSoon -> resolution.reasonSummary
+          else -> ""
+        },
+      severity =
+        when (resolution) {
+          is UpdateResolution.UpdateAvailable -> DiagnosticSeverity.OK
+          is UpdateResolution.BuildHalted -> DiagnosticSeverity.ERROR
+          else -> DiagnosticSeverity.WARN
+        },
+    )
+    val hasToken =
+      state.admin.readOnlyTokenInput.isNotBlank() || state.admin.tokenInput.isNotBlank()
+    val classification =
+      OtaRootCauseClassifier.classify(
+        RootCauseDiagnosticInput(
+          source = DiagnosticSource.ADMIN_TEST_PHONE,
+          config = cfg,
+          rawDeviceInput = rawDevice,
+          resolvedDevice = resolvedDev,
+          rawRegionInput = rawRegion,
+          normalizedRegion = normReg,
+          currentIncremental = currentBuild,
+          clientBucket = bucket,
+          selectedChannel = null,
+          hasReadToken = hasToken,
+          registryDevices = state.admin.devices,
+          registryRegions = state.admin.regions,
+          manifestFetchAttempted = matchingReleases.isNotEmpty(),
+          manifestReleases = matchingReleases,
+          feedFetchAttempted = false,
+          userDownloadFeed = null,
+          servedStaleCache = false,
+          resolution = resolution,
+          recentLogs = diagnosticLogger.snapshotEntries(),
+        )
+      )
+    diagnosticLogger.setClassification(classification)
+  }
+
+  private fun recordDiagnosticClassification(
+    source: DiagnosticSource,
+    config: GitHubConfig,
+    rawDeviceInput: String,
+    resolvedDevice: String,
+    rawRegionInput: String,
+    normalizedRegion: String,
+    hasReadToken: Boolean,
+    manifestError: String?,
+    manifestReleases: List<OtaRelease>,
+    feedError: String?,
+    userDownloadFeed: com.example.data.model.UserDownloadFeed?,
+    servedStaleCache: Boolean,
+  ) {
+    val state = _uiState.value
+    val manifestCode =
+      manifestError?.let { Regex("""HTTP\s+(\d{3})""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+    val feedCode =
+      feedError?.let { Regex("""HTTP\s+(\d{3})""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+    val uiHidingValid =
+      state.updater.resolution is UpdateResolution.NoUpdateAvailable &&
+        manifestReleases.any { rel ->
+          !rel.halted &&
+            rel.status == ReleaseStatus.ACTIVE &&
+            rel.region.trim().equals(normalizedRegion, ignoreCase = true) &&
+            (state.updater.channelFilter == null || rel.channel == state.updater.channelFilter) &&
+            rel.rolloutSlab.containsBucket(state.updater.clientBucket) &&
+            OtaIntegrityGuard.validateReleaseForUserDownload(rel) is IntegrityCheckResult.Valid
+        }
+    val classification =
+      OtaRootCauseClassifier.classify(
+        RootCauseDiagnosticInput(
+          source = source,
+          config = config,
+          rawDeviceInput = rawDeviceInput,
+          resolvedDevice = resolvedDevice,
+          rawRegionInput = rawRegionInput,
+          normalizedRegion = normalizedRegion,
+          currentIncremental = state.updater.currentIncremental,
+          clientBucket = state.updater.clientBucket,
+          selectedChannel = state.updater.channelFilter,
+          hasReadToken = hasReadToken,
+          registryDevices = state.admin.devices,
+          registryRegions = state.admin.regions,
+          manifestFetchAttempted = true,
+          manifestHttpCode = manifestCode,
+          manifestError = manifestError,
+          manifestReleases = manifestReleases,
+          feedFetchAttempted = true,
+          feedHttpCode = feedCode,
+          feedError = feedError,
+          userDownloadFeed = userDownloadFeed,
+          servedStaleCache = servedStaleCache,
+          resolution = state.updater.resolution,
+          uiHidingValidMatch = uiHidingValid,
+          recentLogs = diagnosticLogger.snapshotEntries(),
+        )
+      )
+    diagnosticLogger.setClassification(classification)
   }
 
   fun logAdminActivity(action: String, detail: String, isWarning: Boolean = false) {

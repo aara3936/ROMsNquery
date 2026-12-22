@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -94,6 +95,8 @@ fun DeveloperUpdateQueriesScreen(
   onPromoteSlab: (path: String, releaseId: String) -> Unit,
   onToggleStop: (path: String, releaseId: String, reason: String) -> Unit,
   onLogActivity: (action: String, detail: String, isWarning: Boolean) -> Unit,
+  onRunPhoneTestDiagnostics: (device: String, region: String, build: String, bucket: Int, allReleases: List<OtaRelease>, resolution: UpdateResolution) -> Unit = { _, _, _, _, _, _ -> },
+  onOpenDiagnostics: () -> Unit = {},
   onNavigateSection: (DeveloperSection) -> Unit,
   onMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
@@ -540,6 +543,14 @@ fun DeveloperUpdateQueriesScreen(
                     "No update found: ${guarded.reason}" to false
                 }
               compatibilityResult = outcome
+              onRunPhoneTestDiagnostics(
+                testDevice.trim(),
+                testRegion.trim(),
+                testBuild.trim(),
+                bucket,
+                allReleases,
+                guarded,
+              )
               onLogActivity("Phone test", "$testDevice/$testRegion ($testBuild): ${outcome.first}", !outcome.second)
             },
             modifier = Modifier.fillMaxWidth().testTag("compat_run_test_button"),
@@ -548,21 +559,35 @@ fun DeveloperUpdateQueriesScreen(
           }
           compatibilityResult?.let { (msg, ok) ->
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
-              verticalAlignment = Alignment.Top,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Icon(
-                imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                contentDescription = null,
-                tint = if (ok) StatusEmerald else StatusAmber,
-                modifier = Modifier.size(18.dp),
-              )
-              Text(
-                text = msg,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-              )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                  contentDescription = null,
+                  tint = if (ok) StatusEmerald else StatusAmber,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = msg,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+              ForgeOutlinedButton(
+                onClick = onOpenDiagnostics,
+                modifier = Modifier.fillMaxWidth().testTag("compat_open_diagnostics_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.BugReport,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Live Logs & Root Cause")
+              }
             }
           }
         }
