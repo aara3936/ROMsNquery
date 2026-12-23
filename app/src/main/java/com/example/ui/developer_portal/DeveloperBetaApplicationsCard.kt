@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -47,6 +48,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.OtaRelease
 import com.example.data.model.RegionRegistryEntry
@@ -55,8 +57,10 @@ import com.example.data.model.TrackControlState
 import com.example.data.model.TrackGateStatus
 import com.example.domain.BetaProgramManager
 import com.example.ui.components.ChannelBadge
+import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeGlassAlertDialog
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.ForgeOutlinedButton
 import com.example.ui.components.ForgeSwitch
@@ -80,11 +84,14 @@ internal fun DeveloperBetaApplicationsCard(
   availableReleases: List<OtaRelease> = emptyList(),
   devices: List<DeviceRegistryEntry> = emptyList(),
   regions: List<RegionRegistryEntry> = emptyList(),
+  betaFormSchema: BetaFormSchema = BetaFormSchema(),
   defaultDevice: String = "x10",
   defaultRegion: String = "gl",
   applicationsFilePath: String,
   isSyncingApplications: Boolean,
   onReviewApplication: (String, BetaApplicationStatus, String) -> Unit,
+  onDeleteApplication: (String) -> Unit = {},
+  onUpdateBetaFormSchema: ((BetaFormSchema) -> BetaFormSchema) -> Unit = {},
   onImportApplicationRequest: (String) -> Boolean,
   onSyncApplications: (Boolean) -> Unit,
   onUpdateTrackControl: (String, String, (TrackControlState) -> TrackControlState) -> Unit = { _, _, _ -> },
@@ -94,6 +101,7 @@ internal fun DeveloperBetaApplicationsCard(
   var statusFilter by remember { mutableStateOf<BetaApplicationStatus?>(null) }
   var showImportDialog by remember { mutableStateOf(false) }
   var declineTarget by remember { mutableStateOf<BetaApplication?>(null) }
+  var deleteTarget by remember { mutableStateOf<BetaApplication?>(null) }
 
   var selectedDevice by remember(defaultDevice, devices) {
     mutableStateOf(
@@ -168,6 +176,23 @@ internal fun DeveloperBetaApplicationsCard(
         onReviewApplication(target.applicationId, BetaApplicationStatus.DECLINED, note)
         declineTarget = null
       },
+    )
+  }
+
+  deleteTarget?.let { target ->
+    ForgeGlassAlertDialog(
+      onDismissRequest = { deleteTarget = null },
+      title = "Delete Application?",
+      message =
+        "Delete '${target.applicantName.ifBlank { target.applicationId }}' from the applications list? It will be stored in Deleted / Restore so sync will not bring it back.",
+      confirmLabel = "Delete",
+      onConfirm = {
+        onDeleteApplication(target.applicationId)
+        deleteTarget = null
+      },
+      dismissLabel = "Cancel",
+      accentColor = StatusCoral,
+      confirmTestTag = "confirm_delete_beta_app_button",
     )
   }
 
@@ -481,6 +506,41 @@ internal fun DeveloperBetaApplicationsCard(
             modifier = Modifier.testTag("toggle_closed_beta_unlock"),
           )
         }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+              text = if (activeControl.closedBetaOpenMode) "Open CB (Direct Access)" else "Closed CB (Application-Gated)",
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+              text =
+                if (activeControl.closedBetaOpenMode) {
+                  "Anyone on this phone & region can access Beta without applying."
+                } else {
+                  "Users must apply and be approved or added to the allowlist."
+                },
+              style = SystemFontCaption,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          ForgeSwitch(
+            checked = activeControl.closedBetaOpenMode,
+            onCheckedChange = { openMode ->
+              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                curr.copy(
+                  closedBetaOpenMode = openMode,
+                  closedBetaEnabled = if (openMode) true else curr.closedBetaEnabled,
+                  closedBetaLocked = if (openMode) false else curr.closedBetaLocked,
+                )
+              }
+            },
+            modifier = Modifier.testTag("toggle_open_cb_mode"),
+          )
+        }
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -764,12 +824,144 @@ internal fun DeveloperBetaApplicationsCard(
                     Text("Set Pending")
                   }
                 }
+                ForgeOutlinedButton(
+                  onClick = { deleteTarget = app },
+                  glowColor = StatusCoral,
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                  modifier = Modifier.testTag("dev_delete_app_${app.applicationId}"),
+                ) {
+                  Icon(Icons.Filled.Delete, contentDescription = null, tint = StatusCoral, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Delete", color = StatusCoral)
+                }
               }
             }
           }
         }
       }
     }
+
+    Spacer(modifier = Modifier.height(14.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // 6. Configurable Closed Beta Application Form Schema
+    CollapsibleSection(
+      title = "Closed Beta Form Fields",
+      subtitle = "Customize which fields are shown or required in the User Portal application dialog",
+      badgeText = "SCHEMA",
+      badgeColor = MaterialTheme.colorScheme.primary,
+      initiallyExpanded = false,
+      testTag = "beta_form_schema_editor_toggle",
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ForgeTextField(
+          value = betaFormSchema.title,
+          onValueChange = { value -> onUpdateBetaFormSchema { it.copy(title = value) } },
+          label = { Text("Form Title") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("schema_title_input"),
+        )
+        ForgeTextField(
+          value = betaFormSchema.subtitle,
+          onValueChange = { value -> onUpdateBetaFormSchema { it.copy(subtitle = value) } },
+          label = { Text("Form Subtitle") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("schema_subtitle_input"),
+        )
+        SchemaToggleRow("Require Device Model", betaFormSchema.requireDevice) { v ->
+          onUpdateBetaFormSchema { it.copy(requireDevice = v) }
+        }
+        SchemaToggleRow("Require Region", betaFormSchema.requireRegion) { v ->
+          onUpdateBetaFormSchema { it.copy(requireRegion = v) }
+        }
+        SchemaToggleRow("Show Current Build", betaFormSchema.showCurrentBuild) { v ->
+          onUpdateBetaFormSchema { it.copy(showCurrentBuild = v, requireCurrentBuild = if (v) it.requireCurrentBuild else false) }
+        }
+        if (betaFormSchema.showCurrentBuild) {
+          SchemaToggleRow("Require Current Build", betaFormSchema.requireCurrentBuild) { v ->
+            onUpdateBetaFormSchema { it.copy(requireCurrentBuild = v) }
+          }
+        }
+        SchemaToggleRow("Show Applicant Name", betaFormSchema.showName) { v ->
+          onUpdateBetaFormSchema { it.copy(showName = v, requireName = if (v) it.requireName else false) }
+        }
+        if (betaFormSchema.showName) {
+          SchemaToggleRow("Require Applicant Name", betaFormSchema.requireName) { v ->
+            onUpdateBetaFormSchema { it.copy(requireName = v) }
+          }
+        }
+        SchemaToggleRow("Show Contact (Email / Handle)", betaFormSchema.showContact) { v ->
+          onUpdateBetaFormSchema { it.copy(showContact = v, requireContact = if (v) it.requireContact else false) }
+        }
+        if (betaFormSchema.showContact) {
+          SchemaToggleRow("Require Contact", betaFormSchema.requireContact) { v ->
+            onUpdateBetaFormSchema { it.copy(requireContact = v) }
+          }
+          ForgeTextField(
+            value = betaFormSchema.contactLabel,
+            onValueChange = { value -> onUpdateBetaFormSchema { it.copy(contactLabel = value) } },
+            label = { Text("Contact Helper Label") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+        SchemaToggleRow("Show Note Field", betaFormSchema.showNote) { v ->
+          onUpdateBetaFormSchema { it.copy(showNote = v, requireNote = if (v) it.requireNote else false) }
+        }
+        if (betaFormSchema.showNote) {
+          SchemaToggleRow("Require Note Field", betaFormSchema.requireNote) { v ->
+            onUpdateBetaFormSchema { it.copy(requireNote = v) }
+          }
+          ForgeTextField(
+            value = betaFormSchema.noteLabel,
+            onValueChange = { value -> onUpdateBetaFormSchema { it.copy(noteLabel = value) } },
+            label = { Text("Note Field Label") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+        SchemaToggleRow("Require Pre-Release Consent", betaFormSchema.requireConsent) { v ->
+          onUpdateBetaFormSchema { it.copy(requireConsent = v) }
+        }
+        if (betaFormSchema.requireConsent) {
+          ForgeTextField(
+            value = betaFormSchema.consentText,
+            onValueChange = { value -> onUpdateBetaFormSchema { it.copy(consentText = value) } },
+            label = { Text("Consent Text") },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+        Text(
+          text = "Tap 'Publish Controls Online' above to sync form changes to GitHub.",
+          style = SystemFontCaption,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SchemaToggleRow(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.weight(1f).padding(end = 8.dp),
+    )
+    ForgeSwitch(checked = checked, onCheckedChange = onCheckedChange)
   }
 }
 

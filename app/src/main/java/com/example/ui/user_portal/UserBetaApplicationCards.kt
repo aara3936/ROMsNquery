@@ -52,6 +52,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.json.OtaJsonCodec
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.ReleaseChannel
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeIconButton
@@ -194,6 +195,7 @@ internal fun BetaEnrollmentBannerCard(
   region: String,
   application: BetaApplication?,
   isAllowlisted: Boolean = false,
+  isOpenCb: Boolean = false,
   onOpenApplicationForm: (ReleaseChannel) -> Unit,
   onRefreshStatus: () -> Unit,
   onSwitchToStable: () -> Unit,
@@ -202,12 +204,20 @@ internal fun BetaEnrollmentBannerCard(
   val context = LocalContext.current
   val clipboard = LocalClipboardManager.current
   val effectiveApproved =
-    application?.status == BetaApplicationStatus.APPROVED ||
+    isOpenCb ||
+      application?.status == BetaApplicationStatus.APPROVED ||
       (application == null && isAllowlisted)
   val trackName = if (track == ReleaseChannel.BETA) "Closed Beta" else track.label
 
   val (title, badgeText, accent, icon) =
     when {
+      isOpenCb ->
+        Quad(
+          "$trackName Open (Direct Access)",
+          "OPEN CB",
+          StatusEmerald,
+          Icons.Filled.VerifiedUser,
+        )
       effectiveApproved ->
         Quad(
           "$trackName Access Approved",
@@ -253,6 +263,13 @@ internal fun BetaEnrollmentBannerCard(
     trailing = { Icon(imageVector = icon, contentDescription = null, tint = accent) },
   ) {
     when {
+      isOpenCb -> {
+        Text(
+          text = "Open CB mode is enabled for this phone. No application is needed — eligible builds are unlocked below.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      }
       effectiveApproved -> {
         Text(
           text = "Your $trackName access is approved. Eligible downloads are now unlocked below.",
@@ -393,6 +410,7 @@ internal fun BetaApplicationFormDialog(
   initialName: String,
   initialEmail: String,
   initialHandle: String = "",
+  formSchema: BetaFormSchema = BetaFormSchema(),
   onDismiss: () -> Unit,
   onSubmit: (
     track: ReleaseChannel,
@@ -412,18 +430,22 @@ internal fun BetaApplicationFormDialog(
   var region by remember(initialRegion) { mutableStateOf(initialRegion) }
   var currentBuild by remember(initialBuild) { mutableStateOf(initialBuild) }
   var note by remember { mutableStateOf("") }
-  var acceptedTerms by remember { mutableStateOf(false) }
+  var acceptedTerms by remember { mutableStateOf(!formSchema.requireConsent) }
 
   val trackName = if (track == ReleaseChannel.BETA) "Closed Beta" else track.label
+  val emailSyntaxOk =
+    email.trim().isEmpty() || (email.trim().contains("@") && email.trim().contains("."))
   val hasValidContact =
-    (email.trim().isNotBlank() && email.trim().contains("@") && email.trim().contains(".")) ||
-      handle.trim().isNotBlank()
+    (email.trim().isNotBlank() && emailSyntaxOk) || handle.trim().isNotBlank()
   val canSubmit =
-    name.trim().isNotEmpty() &&
-      device.trim().isNotEmpty() &&
-      region.trim().isNotEmpty() &&
-      hasValidContact &&
-      acceptedTerms
+    (!formSchema.requireDevice || device.trim().isNotEmpty()) &&
+      (!formSchema.requireRegion || region.trim().isNotEmpty()) &&
+      (!formSchema.showCurrentBuild || !formSchema.requireCurrentBuild || currentBuild.trim().isNotEmpty()) &&
+      (!formSchema.showName || !formSchema.requireName || name.trim().isNotEmpty()) &&
+      (!formSchema.showContact || !formSchema.requireContact || hasValidContact) &&
+      emailSyntaxOk &&
+      (!formSchema.showNote || !formSchema.requireNote || note.trim().isNotEmpty()) &&
+      (!formSchema.requireConsent || acceptedTerms)
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -449,11 +471,11 @@ internal fun BetaApplicationFormDialog(
         ) {
           Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
-              text = "$trackName Application",
+              text = formSchema.title.ifBlank { "$trackName Application" },
               style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
             Text(
-              text = "Downloads unlock only after your request is approved.",
+              text = formSchema.subtitle.ifBlank { "Complete this short form to request $trackName access." },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -473,85 +495,103 @@ internal fun BetaApplicationFormDialog(
           ForgeTextField(
             value = device,
             onValueChange = { device = it },
-            label = { Text("Device Model") },
+            label = { Text(if (formSchema.requireDevice) "Device Model *" else "Device Model") },
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("beta_form_device_input"),
           )
           ForgeTextField(
             value = region,
             onValueChange = { region = it },
-            label = { Text("Region") },
+            label = { Text(if (formSchema.requireRegion) "Region *" else "Region") },
             singleLine = true,
             modifier = Modifier.weight(0.75f).testTag("beta_form_region_input"),
           )
         }
 
-        ForgeTextField(
-          value = currentBuild,
-          onValueChange = { currentBuild = it },
-          label = { Text("Current Build") },
-          placeholder = { Text("e.g., 100") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("beta_form_build_input"),
-        )
+        if (formSchema.showCurrentBuild) {
+          ForgeTextField(
+            value = currentBuild,
+            onValueChange = { currentBuild = it },
+            label = { Text(if (formSchema.requireCurrentBuild) "Current Build *" else "Current Build") },
+            placeholder = { Text("e.g., 100") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("beta_form_build_input"),
+          )
+        }
 
-        ForgeTextField(
-          value = name,
-          onValueChange = { name = it },
-          label = { Text("Your Name") },
-          placeholder = { Text("e.g., Alex Kumar") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("beta_form_name_input"),
-        )
+        if (formSchema.showName) {
+          ForgeTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(if (formSchema.requireName) "Your Name *" else "Your Name (Optional)") },
+            placeholder = { Text("e.g., Alex Kumar") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("beta_form_name_input"),
+          )
+        }
 
-        ForgeTextField(
-          value = email,
-          onValueChange = { email = it },
-          label = { Text("Email Address (Optional if handle entered)") },
-          placeholder = { Text("you@example.com") },
-          singleLine = true,
-          isError = email.isNotBlank() && !(email.trim().contains("@") && email.trim().contains(".")),
-          modifier = Modifier.fillMaxWidth().testTag("beta_form_email_input"),
-        )
-
-        ForgeTextField(
-          value = handle,
-          onValueChange = { handle = it },
-          label = { Text("Tester ID / Handle (Optional if email entered)") },
-          placeholder = { Text("@tester_id") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("beta_form_handle_input"),
-        )
-
-        ForgeTextField(
-          value = note,
-          onValueChange = { note = it },
-          label = { Text("Optional Note") },
-          placeholder = { Text("Daily driver testing, bug reports, battery feedback...") },
-          minLines = 2,
-          maxLines = 4,
-          modifier = Modifier.fillMaxWidth().testTag("beta_form_note_input"),
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        if (formSchema.showContact) {
           Text(
-            text =
-              "I understand $trackName software is pre-release and downloads unlock only after approval.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            text = formSchema.contactLabel.ifBlank { "Email or Tester Handle" },
+            style = SystemFontCaption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          ForgeSwitch(
-            checked = acceptedTerms,
-            onCheckedChange = { acceptedTerms = it },
-            modifier = Modifier.testTag("beta_form_consent_switch"),
+          ForgeTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = { Text("Email Address") },
+            placeholder = { Text("you@example.com") },
+            singleLine = true,
+            isError = !emailSyntaxOk,
+            modifier = Modifier.fillMaxWidth().testTag("beta_form_email_input"),
           )
+          ForgeTextField(
+            value = handle,
+            onValueChange = { handle = it },
+            label = { Text("Tester ID / Handle") },
+            placeholder = { Text("@tester_id") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("beta_form_handle_input"),
+          )
+        }
+
+        if (formSchema.showNote) {
+          ForgeTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = {
+              val base = formSchema.noteLabel.ifBlank { "Optional Note" }
+              Text(if (formSchema.requireNote && !base.endsWith("*")) "$base *" else base)
+            },
+            placeholder = { Text("Daily driver testing, bug reports, battery feedback...") },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().testTag("beta_form_note_input"),
+          )
+        }
+
+        if (formSchema.requireConsent) {
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text =
+                formSchema.consentText.ifBlank {
+                  "I understand $trackName software is pre-release and downloads unlock only after approval."
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.weight(1f).padding(end = 10.dp),
+            )
+            ForgeSwitch(
+              checked = acceptedTerms,
+              onCheckedChange = { acceptedTerms = it },
+              modifier = Modifier.testTag("beta_form_consent_switch"),
+            )
+          }
         }
 
         Row(

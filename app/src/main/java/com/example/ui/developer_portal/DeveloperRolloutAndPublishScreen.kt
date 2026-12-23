@@ -62,6 +62,8 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TrackControlState
+import com.example.domain.BetaProgramManager
 import com.example.domain.UpdateResolution
 import com.example.ui.DeveloperSection
 import com.example.ui.InspectorSimulatorState
@@ -136,6 +138,7 @@ fun DeveloperRolloutAndPublishScreen(
   onDiscardStagedJson: (String) -> Unit = {},
   onHaltBuildAllRegions: (String, String) -> Unit = { _, _ -> },
   onSaveTelemetrySettings: (Boolean, String) -> Unit = { _, _ -> },
+  onUpdateTrackControl: (String, String, (TrackControlState) -> TrackControlState) -> Unit = { _, _, _ -> },
   livePreviewResolution: UpdateResolution? = null,
   currentUtcIso: (Long) -> String,
   onNavigateSection: (DeveloperSection) -> Unit = {},
@@ -192,7 +195,10 @@ fun DeveloperRolloutAndPublishScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     item {
-      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+      Column(
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         WorkflowStepBanner(
           currentSection = DeveloperSection.ROLLOUT,
           isConnected = isConnected,
@@ -200,6 +206,146 @@ fun DeveloperRolloutAndPublishScreen(
           hasStagedManifests = admin.stagedManifests.isNotEmpty(),
           onSelectSection = onNavigateSection,
         )
+
+        val ctrlDevice = fetchDevice.ifBlank { admin.devices.firstOrNull()?.codename ?: "x10" }.trim().lowercase()
+        val ctrlRegion = fetchRegion.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" }.trim().lowercase()
+        val ctrl =
+          BetaProgramManager.findTrackControl(admin.trackControls, ctrlDevice, ctrlRegion)
+            ?: TrackControlState(device = ctrlDevice, region = ctrlRegion)
+        val stableMatches =
+          allStagedReleases.filter { (_, rel) ->
+            rel.channel == ReleaseChannel.STABLE &&
+              rel.device.equals(ctrlDevice, ignoreCase = true) &&
+              rel.region.equals(ctrlRegion, ignoreCase = true)
+          }
+        val anyStableActive = stableMatches.any { (_, rel) -> rel.status == ReleaseStatus.ACTIVE && !rel.halted }
+
+        SectionCard(
+          title = "Channel Publish Controls",
+          subtitle = "Separate publish / unpublish switches for $ctrlDevice (${ctrlRegion.uppercase()})",
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Stable Channel", style = MaterialTheme.typography.titleSmall)
+                Text(
+                  text =
+                    when {
+                      stableMatches.isEmpty() -> "No staged Stable build for this target"
+                      anyStableActive -> "Published (${stableMatches.count { !it.second.halted && it.second.status == ReleaseStatus.ACTIVE }} active)"
+                      else -> "Paused / unpublished"
+                    },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              ForgeOutlinedButton(
+                onClick = {
+                  val targetStatus = if (anyStableActive) ReleaseStatus.PAUSED else ReleaseStatus.ACTIVE
+                  stableMatches.forEach { (path, rel) ->
+                    onSetReleaseStatus(path, rel.releaseId, targetStatus)
+                  }
+                },
+                enabled = stableMatches.isNotEmpty(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("releases_stable_publish_toggle"),
+              ) {
+                Text(if (anyStableActive) "Unpublish" else "Publish")
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Early Access Channel", style = MaterialTheme.typography.titleSmall)
+                Text(
+                  text = if (ctrl.earlyAccessPublished && !ctrl.earlyAccessLocked) "Published (open opt-in)" else "Unpublished / locked",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              ForgeOutlinedButton(
+                onClick = {
+                  onUpdateTrackControl(ctrlDevice, ctrlRegion) { curr ->
+                    val next = !(curr.earlyAccessPublished && !curr.earlyAccessLocked)
+                    curr.copy(
+                      earlyAccessPublished = next,
+                      earlyAccessEnabled = next,
+                      earlyAccessLocked = !next,
+                    )
+                  }
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("releases_early_access_publish_toggle"),
+              ) {
+                Text(if (ctrl.earlyAccessPublished && !ctrl.earlyAccessLocked) "Unpublish" else "Publish")
+              }
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Closed Beta Channel", style = MaterialTheme.typography.titleSmall)
+                val cbMode = if (ctrl.closedBetaOpenMode) "Open CB" else "Application-gated"
+                Text(
+                  text = if (ctrl.closedBetaPublished && !ctrl.closedBetaLocked) "Published ($cbMode)" else "Unpublished / locked",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              ForgeOutlinedButton(
+                onClick = {
+                  onUpdateTrackControl(ctrlDevice, ctrlRegion) { curr ->
+                    val next = !(curr.closedBetaPublished && !curr.closedBetaLocked)
+                    curr.copy(
+                      closedBetaPublished = next,
+                      closedBetaEnabled = next,
+                      closedBetaLocked = !next,
+                    )
+                  }
+                },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("releases_closed_beta_publish_toggle"),
+              ) {
+                Text(if (ctrl.closedBetaPublished && !ctrl.closedBetaLocked) "Unpublish" else "Publish")
+              }
+            }
+
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              ForgeFilterChip(
+                selected = false,
+                onClick = { onNavigateSection(DeveloperSection.AUTHORING) },
+                label = { Text("Create Release") },
+                modifier = Modifier.testTag("releases_quick_create_button"),
+              )
+              ForgeFilterChip(
+                selected = false,
+                onClick = { onNavigateSection(DeveloperSection.QUERIES) },
+                label = { Text("Search Updates") },
+                modifier = Modifier.testTag("releases_quick_search_button"),
+              )
+              ForgeFilterChip(
+                selected = false,
+                onClick = { onNavigateSection(DeveloperSection.SETUP) },
+                label = { Text("Setup & Logs") },
+                modifier = Modifier.testTag("releases_quick_setup_button"),
+              )
+            }
+          }
+        }
       }
     }
 

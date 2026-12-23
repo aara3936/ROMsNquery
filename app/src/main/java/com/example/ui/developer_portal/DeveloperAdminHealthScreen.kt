@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.OtaRelease
 import com.example.data.model.TrackControlState
 import com.example.domain.BulkAdminAction
@@ -83,6 +84,8 @@ fun DeveloperAdminHealthScreen(
   onEditRelease: (OtaRelease) -> Unit = {},
   onInspectDevice: (String) -> Unit = {},
   onReviewApplication: (String, BetaApplicationStatus, String) -> Unit = { _, _, _ -> },
+  onDeleteApplication: (String) -> Unit = {},
+  onUpdateBetaFormSchema: ((BetaFormSchema) -> BetaFormSchema) -> Unit = {},
   onImportApplicationRequest: (String) -> Boolean = { false },
   onSyncApplications: (Boolean) -> Unit = {},
   onUpdateTrackControl: (String, String, (TrackControlState) -> TrackControlState) -> Unit = { _, _, _ -> },
@@ -237,11 +240,14 @@ fun DeveloperAdminHealthScreen(
           availableReleases = allReleases,
           devices = admin.devices,
           regions = admin.regions,
+          betaFormSchema = admin.betaFormSchema,
           defaultDevice = uiState.updater.device.ifBlank { admin.devices.firstOrNull()?.codename ?: "x10" },
           defaultRegion = uiState.updater.region.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" },
           applicationsFilePath = uiState.gitHubConfig.applicationsPath(),
           isSyncingApplications = admin.isSyncingApplications,
           onReviewApplication = onReviewApplication,
+          onDeleteApplication = onDeleteApplication,
+          onUpdateBetaFormSchema = onUpdateBetaFormSchema,
           onImportApplicationRequest = onImportApplicationRequest,
           onSyncApplications = onSyncApplications,
           onUpdateTrackControl = onUpdateTrackControl,

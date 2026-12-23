@@ -22,6 +22,8 @@ import com.example.data.json.OtaJsonCodec
 import com.example.data.json.OtaJsonSchemaValidator
 import com.example.data.model.AccessControlBundle
 import com.example.data.model.BetaApplication
+import com.example.data.model.BetaFormSchema
+import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
@@ -85,6 +87,8 @@ class SecureConfigStore(private val context: Context) {
     val AI_CHAT_HISTORY_JSON = stringPreferencesKey("ai_chat_history_json")
     val BETA_APPLICATIONS_JSON = stringPreferencesKey("beta_applications_json")
     val TRACK_CONTROLS_JSON = stringPreferencesKey("track_controls_json")
+    val TOMBSTONES_JSON = stringPreferencesKey("tombstones_json")
+    val BETA_FORM_SCHEMA_JSON = stringPreferencesKey("beta_form_schema_json")
     val LAST_APPLICANT_NAME = stringPreferencesKey("last_applicant_name")
     val LAST_APPLICANT_EMAIL = stringPreferencesKey("last_applicant_email")
     val LAST_APPLICANT_HANDLE = stringPreferencesKey("last_applicant_handle")
@@ -489,6 +493,28 @@ class SecureConfigStore(private val context: Context) {
 
   suspend fun loadApplicantHandle(): String =
     context.otaDataStore.data.first()[Keys.LAST_APPLICANT_HANDLE] ?: ""
+
+  suspend fun saveTombstones(tombstones: List<TombstoneRecord>) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.TOMBSTONES_JSON] = OtaJsonCodec.serializeTombstones(tombstones)
+    }
+  }
+
+  suspend fun loadTombstones(): List<TombstoneRecord> {
+    val raw = context.otaDataStore.data.first()[Keys.TOMBSTONES_JSON] ?: return emptyList()
+    return OtaJsonCodec.parseTombstones(raw)
+  }
+
+  suspend fun saveBetaFormSchema(schema: BetaFormSchema) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.BETA_FORM_SCHEMA_JSON] = OtaJsonCodec.serializeBetaFormSchema(schema)
+    }
+  }
+
+  suspend fun loadBetaFormSchema(): BetaFormSchema {
+    val raw = context.otaDataStore.data.first()[Keys.BETA_FORM_SCHEMA_JSON] ?: return BetaFormSchema()
+    return OtaJsonCodec.parseBetaFormSchema(raw)
+  }
 
   private fun getOrCreateAesKey(): SecretKey {
     val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

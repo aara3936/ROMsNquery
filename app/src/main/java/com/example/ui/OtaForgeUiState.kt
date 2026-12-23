@@ -5,6 +5,7 @@ import com.example.data.download.DownloadManagerState
 import com.example.data.json.SchemaValidationResult
 import com.example.data.model.AppSelfUpdateInfo
 import com.example.data.model.BetaApplication
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
@@ -25,6 +26,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.RolloutTelemetrySettings
 import com.example.data.model.RolloutTelemetryStats
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
 import com.example.data.model.UserDownloadPackage
 import com.example.data.network.GitHubCommitEntry
@@ -42,13 +44,18 @@ enum class PortalRoute(val routeSlug: String, val label: String) {
 }
 
 enum class DeveloperSection(val label: String, val navLabel: String) {
-  SETUP("Setup & Security", "Setup"),
-  DEVICES("Devices & Regions", "Devices"),
-  AUTHORING("Author Releases", "Author"),
-  ROLLOUT("Rollout & Publish", "Rollout"),
-  QUERIES("Update Queries", "Queries"),
-  HEALTH("Admin & Health", "Health"),
-  ASSISTANT("AI Assistant", "AI"),
+  SETUP("Setup & Logs", "Setup"),
+  DEVICES("Devices & Files", "Devices & Files"),
+  AUTHORING("Create Release", "Create"),
+  ROLLOUT("Releases", "Releases"),
+  QUERIES("Search Updates", "Search"),
+  HEALTH("Beta Access", "Beta Access"),
+  ASSISTANT("AI Helper", "AI");
+
+  companion object {
+    /** Clean 3-tab primary navigation for Developer Mode (no overlapping jargon). */
+    val PRIMARY_SECTIONS: List<DeveloperSection> = listOf(DEVICES, HEALTH, ROLLOUT)
+  }
 }
 
 data class UpdaterUiState(
@@ -82,6 +89,7 @@ data class UpdaterUiState(
   // Early Access & Closed Beta Access Gate
   val applications: List<BetaApplication> = emptyList(),
   val trackControls: List<TrackControlState> = emptyList(),
+  val betaFormSchema: BetaFormSchema = BetaFormSchema(),
   val applicantName: String = "",
   val applicantEmail: String = "",
   val applicantHandle: String = "",
@@ -328,7 +336,7 @@ data class ReleaseFilterState(
 )
 
 data class AdminUiState(
-  val section: DeveloperSection = DeveloperSection.SETUP,
+  val section: DeveloperSection = DeveloperSection.DEVICES,
   // Zero-Leak Security Access Gate
   val isDeveloperUnlocked: Boolean = false,
   val pinInput: String = "",
@@ -393,6 +401,9 @@ data class AdminUiState(
   val lastBulkActionSummary: String? = null,
   val applications: List<BetaApplication> = emptyList(),
   val trackControls: List<TrackControlState> = emptyList(),
+  val betaFormSchema: BetaFormSchema = BetaFormSchema(),
+  val tombstones: List<TombstoneRecord> = emptyList(),
+  val deletedIds: Set<String> = emptySet(),
   val isSyncingApplications: Boolean = false,
   // Developer AI Assistant
   val aiAssistant: AiAssistantUiState = AiAssistantUiState(),

@@ -131,8 +131,8 @@ fun OtaForgeRootScreen(
   BackHandler(enabled = uiState.portalRoute != PortalRoute.ENTRY) {
     if (uiState.portalRoute == PortalRoute.DEVELOPER &&
         uiState.admin.isDeveloperUnlocked &&
-        uiState.admin.section != DeveloperSection.SETUP) {
-      viewModel.setDeveloperSection(DeveloperSection.SETUP)
+        uiState.admin.section != DeveloperSection.DEVICES) {
+      viewModel.setDeveloperSection(DeveloperSection.DEVICES)
     } else {
       viewModel.navigateToPortal(PortalRoute.ENTRY)
     }
@@ -276,6 +276,19 @@ fun OtaForgeRootScreen(
                 aliases = topAliases,
               )
             }
+          val topTrackControl =
+            remember(updaterState.trackControls, topEffectiveDevice, updaterState.region, topAliases) {
+              BetaProgramManager.findTrackControl(
+                trackControls = updaterState.trackControls,
+                device = topEffectiveDevice,
+                region = updaterState.region,
+                aliases = topAliases,
+              )
+            }
+          val topOpenCb =
+            topTrackControl?.closedBetaOpenMode == true &&
+              topTrackControl.closedBetaEnabled &&
+              !topTrackControl.closedBetaLocked
           var showUserOverflowMenu by remember { mutableStateOf(false) }
 
           Scaffold(
@@ -448,6 +461,7 @@ fun OtaForgeRootScreen(
                                   text =
                                     when {
                                       !betaEnabled -> "Closed Beta (Locked)"
+                                      topOpenCb -> "Closed Beta • Open"
                                       topBetaApplication?.status == BetaApplicationStatus.APPROVED ||
                                         (topBetaApplication == null && topBetaAllowlisted) -> "Closed Beta • Approved"
                                       topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Closed Beta • Pending"
@@ -462,6 +476,7 @@ fun OtaForgeRootScreen(
                                     when {
                                       !betaEnabled -> "Not open right now"
                                       betaSelected -> "Active right now"
+                                      topOpenCb -> "Direct access enabled"
                                       topBetaApplication?.status == BetaApplicationStatus.APPROVED ||
                                         (topBetaApplication == null && topBetaAllowlisted) -> "Approved tester access"
                                       topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Application waiting for review"
@@ -488,7 +503,7 @@ fun OtaForgeRootScreen(
                             onClick = {
                               showUserOverflowMenu = false
                               viewModel.updateUpdaterContext(channelFilter = ReleaseChannel.BETA)
-                              if (topBetaApplication == null && !topBetaAllowlisted) {
+                              if (!topOpenCb && topBetaApplication == null && !topBetaAllowlisted) {
                                 viewModel.openBetaApplicationForm(ReleaseChannel.BETA)
                               }
                             },

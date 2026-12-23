@@ -601,6 +601,7 @@ data class TrackControlState(
   val closedBetaEnabled: Boolean = true,
   val closedBetaPublished: Boolean = false,
   val closedBetaLocked: Boolean = true,
+  val closedBetaOpenMode: Boolean = false,
   val closedBetaReleaseId: String = "",
   val closedBetaAllowlist: List<String> = emptyList(),
   val updatedAt: String = "",
@@ -611,12 +612,54 @@ data class TrackControlState(
     closedBetaAllowlist.map { it.trim().lowercase().removePrefix("@") }.filter { it.isNotBlank() }.toSet()
 }
 
-data class AccessControlBundle(
-  val applications: List<BetaApplication> = emptyList(),
-  val trackControls: List<TrackControlState> = emptyList(),
+enum class DeletedEntityType(val wireValue: String, val label: String) {
+  DEVICE("device", "Device"),
+  MANIFEST("manifest", "File / Manifest"),
+  LOCAL_FILE("local_file", "Local File"),
+  APPLICATION("application", "Beta Application"),
+  REGION("region", "Region");
+
+  companion object {
+    fun fromWire(value: String?): DeletedEntityType =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: MANIFEST
+  }
+}
+
+data class TombstoneRecord(
+  val id: String,
+  val entityType: DeletedEntityType,
+  val label: String,
+  val deletedAt: String = "",
+  val syncedToRepo: Boolean = false,
+) {
+  fun normalizedId(): String = id.trim().lowercase()
+}
+
+data class BetaFormSchema(
+  val title: String = "Closed Beta Application",
+  val subtitle: String = "Complete this short form to request Closed Beta access.",
+  val requireDevice: Boolean = true,
+  val requireRegion: Boolean = true,
+  val showCurrentBuild: Boolean = true,
+  val requireCurrentBuild: Boolean = false,
+  val showName: Boolean = true,
+  val requireName: Boolean = true,
+  val showContact: Boolean = true,
+  val requireContact: Boolean = true,
+  val contactLabel: String = "Email or Tester Handle (Optional if either provided)",
+  val showNote: Boolean = true,
+  val requireNote: Boolean = false,
+  val noteLabel: String = "Optional Note",
+  val consentText: String = "I understand Closed Beta software is pre-release and downloads follow track access rules.",
+  val requireConsent: Boolean = true,
   val updatedAt: String = "",
 )
 
-
-
-
+data class AccessControlBundle(
+  val applications: List<BetaApplication> = emptyList(),
+  val trackControls: List<TrackControlState> = emptyList(),
+  val deletedIds: Set<String> = emptySet(),
+  val tombstones: List<TombstoneRecord> = emptyList(),
+  val betaFormSchema: BetaFormSchema = BetaFormSchema(),
+  val updatedAt: String = "",
+)

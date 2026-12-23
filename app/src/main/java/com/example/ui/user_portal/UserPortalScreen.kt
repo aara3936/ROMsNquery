@@ -256,6 +256,20 @@ fun UserPortalScreen(
       )
     }
 
+  val matchedTrackControl =
+    remember(updater.trackControls, effectiveDevice, updater.region, deviceAliases) {
+      BetaProgramManager.findTrackControl(
+        trackControls = updater.trackControls,
+        device = effectiveDevice,
+        region = updater.region,
+        aliases = deviceAliases,
+      )
+    }
+  val isOpenCb =
+    matchedTrackControl?.closedBetaOpenMode == true &&
+      matchedTrackControl.closedBetaEnabled &&
+      !matchedTrackControl.closedBetaLocked
+
   if (updater.showBetaApplicationDialog) {
     BetaApplicationFormDialog(
       track = updater.pendingApplicationTrack,
@@ -265,6 +279,7 @@ fun UserPortalScreen(
       initialName = updater.applicantName,
       initialEmail = updater.applicantEmail,
       initialHandle = updater.applicantHandle,
+      formSchema = updater.betaFormSchema,
       onDismiss = onDismissApplicationForm,
       onSubmit = onSubmitApplication,
     )
@@ -321,16 +336,17 @@ fun UserPortalScreen(
           ReleaseChannel.BETA ->
             activeTrack == ReleaseChannel.BETA &&
               trackAvailability.betaOpen &&
-              BetaProgramManager.isUserApprovedForTrack(
-                applications = updater.applications,
-                track = ReleaseChannel.BETA,
-                device = effectiveDevice,
-                region = updater.region,
-                applicantEmail = updater.applicantEmail,
-                aliases = deviceAliases,
-                trackControls = updater.trackControls,
-                userHandle = updater.applicantHandle,
-              )
+              (isOpenCb ||
+                BetaProgramManager.isUserApprovedForTrack(
+                  applications = updater.applications,
+                  track = ReleaseChannel.BETA,
+                  device = effectiveDevice,
+                  region = updater.region,
+                  applicantEmail = updater.applicantEmail,
+                  aliases = deviceAliases,
+                  trackControls = updater.trackControls,
+                  userHandle = updater.applicantHandle,
+                ))
           ReleaseChannel.STAGED ->
             activeTrack == ReleaseChannel.STAGED && trackAvailability.earlyAccessOpen
           ReleaseChannel.STABLE -> activeTrack == ReleaseChannel.STABLE
@@ -456,6 +472,7 @@ fun UserPortalScreen(
               region = updater.region,
               application = betaApplication,
               isAllowlisted = betaAllowlisted,
+              isOpenCb = isOpenCb,
               onOpenApplicationForm = onOpenApplicationForm,
               onRefreshStatus = onCheckUpdates,
               onSwitchToStable = {

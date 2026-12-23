@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeFilterChip
+import com.example.ui.components.ForgeGlassAlertDialog
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.ForgeOutlinedButton
 import com.example.ui.components.ForgeSwitch
@@ -80,6 +82,9 @@ fun DeveloperDevicesAndRegionsScreen(
   uiState: OtaForgeUiState,
   onUpsertDevice: (DeviceRegistryEntry) -> Unit,
   onRemoveDevice: (String) -> Unit,
+  onPermanentlyDeleteDevice: (String, Boolean) -> Unit = { code, _ -> onRemoveDevice(code) },
+  onPermanentlyDeleteManifest: (String) -> Unit = {},
+  onRestoreTombstone: (String) -> Unit = {},
   onUpsertRegion: (RegionRegistryEntry) -> Unit,
   onToggleRegionActive: (String) -> Unit,
   onRemoveRegion: (String) -> Unit,
@@ -126,6 +131,42 @@ fun DeveloperDevicesAndRegionsScreen(
   var regCarrier by remember { mutableStateOf("Open Market") }
   var regNotes by remember { mutableStateOf("") }
   var regPropOverrides by remember { mutableStateOf("") }
+  var pendingDeleteDevice by remember { mutableStateOf<String?>(null) }
+  var pendingDeleteManifest by remember { mutableStateOf<String?>(null) }
+
+  pendingDeleteDevice?.let { codename ->
+    ForgeGlassAlertDialog(
+      onDismissRequest = { pendingDeleteDevice = null },
+      title = "Permanently Delete '$codename'?",
+      message =
+        "This removes '$codename' from active devices, records a persistent tombstone so refreshes will not bring it back, and deletes matching manifest files when connected. You can review or restore it later under Deleted / Restore.",
+      confirmLabel = "Delete Permanently",
+      onConfirm = {
+        pendingDeleteDevice = null
+        onPermanentlyDeleteDevice(codename, true)
+      },
+      dismissLabel = "Cancel",
+      accentColor = StatusCoral,
+      confirmTestTag = "confirm_permanent_delete_device_button",
+    )
+  }
+
+  pendingDeleteManifest?.let { path ->
+    ForgeGlassAlertDialog(
+      onDismissRequest = { pendingDeleteManifest = null },
+      title = "Permanently Delete File?",
+      message =
+        "Delete '$path' locally and remotely (if connected) and store a tombstone so background refreshes do not resurrect it.",
+      confirmLabel = "Delete Permanently",
+      onConfirm = {
+        pendingDeleteManifest = null
+        onPermanentlyDeleteManifest(path)
+      },
+      dismissLabel = "Cancel",
+      accentColor = StatusCoral,
+      confirmTestTag = "confirm_permanent_delete_manifest_button",
+    )
+  }
 
   fun resetDeviceForm() {
     isEditingDevice = false
@@ -561,10 +602,11 @@ fun DeveloperDevicesAndRegionsScreen(
             Icon(Icons.Filled.Edit, contentDescription = "Edit ${device.codename}")
           }
           ForgeIconButton(
-            onClick = { onRemoveDevice(device.codename) },
+            onClick = { pendingDeleteDevice = device.codename },
             glowColor = StatusCoral,
+            modifier = Modifier.testTag("delete_device_${device.codename}"),
           ) {
-            Icon(Icons.Filled.Delete, contentDescription = "Remove ${device.codename}", tint = StatusCoral)
+            Icon(Icons.Filled.Delete, contentDescription = "Permanently delete ${device.codename}", tint = StatusCoral)
           }
         }
       }
@@ -867,11 +909,162 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
+    // 5. Files & Manifests (Permanent Delete + Sync Status)
+    item(key = "devices_files_list") {
+      val manifests = admin.stagedManifests.values.sortedBy { it.path }
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        SectionCard(
+          title = "5. Local Files & Manifests (${manifests.size})",
+          subtitle = "Review sync status or permanently delete manifest files with tombstone tracking",
+        ) {
+          if (manifests.isEmpty()) {
+            Text(
+              text = "No manifest files loaded yet. Pull a device manifest or scan your repository above.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              manifests.forEach { manifest ->
+                val badgeLabel =
+                  when {
+                    manifest.hasShaConflict -> "CONFLICT"
+                    manifest.hasUnsavedChanges -> "UNSAVED"
+                    manifest.remoteSha != null -> "SYNCED"
+                    else -> "LOCAL ONLY"
+                  }
+                val badgeColor =
+                  when {
+                    manifest.hasShaConflict -> StatusCoral
+                    manifest.hasUnsavedChanges -> StatusAmber
+                    manifest.remoteSha != null -> StatusEmerald
+                    else -> MaterialTheme.colorScheme.primary
+                  }
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Small,
+                  cornerRadius = ForgeCornerRadius.Small,
+                  glowColor = badgeColor,
+                  contentPadding = 12.dp,
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                      Text(
+                        text = manifest.path,
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        StatusBadge(badgeLabel, badgeColor)
+                        StatusBadge("${manifest.releases.size} build(s)", MaterialTheme.colorScheme.secondary)
+                      }
+                    }
+                    ForgeIconButton(
+                      onClick = { pendingDeleteManifest = manifest.path },
+                      glowColor = StatusCoral,
+                      modifier = Modifier.testTag("delete_manifest_${manifest.device}_${manifest.region}"),
+                    ) {
+                      Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Permanently delete ${manifest.path}",
+                        tint = StatusCoral,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 6. Admin-Only Deleted / Restore (Persistent Tombstones)
+    item(key = "devices_deleted_restore") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        CollapsibleSection(
+          title = "Deleted / Restore (${admin.tombstones.size})",
+          subtitle = "Persistent tombstones stop deleted devices, files, and applications from coming back",
+          badgeText = if (admin.tombstones.isNotEmpty()) "${admin.tombstones.size}" else "EMPTY",
+          badgeColor = if (admin.tombstones.isNotEmpty()) StatusAmber else StatusEmerald,
+          initiallyExpanded = false,
+          testTag = "admin_deleted_restore_toggle",
+        ) {
+          if (admin.tombstones.isEmpty()) {
+            Text(
+              text = "No deleted items recorded. Permanently deleted devices, manifests, and beta applications will appear here.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              admin.tombstones.sortedByDescending { it.deletedAt }.forEach { tombstone ->
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Small,
+                  cornerRadius = ForgeCornerRadius.Small,
+                  glowColor = if (tombstone.syncedToRepo) StatusEmerald else StatusAmber,
+                  contentPadding = 12.dp,
+                  modifier = Modifier.fillMaxWidth().testTag("tombstone_row_${tombstone.normalizedId()}"),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                      Text(
+                        text = tombstone.label.ifBlank { tombstone.id },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        StatusBadge(tombstone.entityType.label, MaterialTheme.colorScheme.primary)
+                        StatusBadge(
+                          text = if (tombstone.syncedToRepo) "Synced" else "Pending Sync",
+                          color = if (tombstone.syncedToRepo) StatusEmerald else StatusAmber,
+                        )
+                      }
+                      if (tombstone.deletedAt.isNotBlank()) {
+                        Text(
+                          text = "Deleted ${tombstone.deletedAt.take(19).replace('T', ' ')}",
+                          style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                    }
+                    ForgeOutlinedButton(
+                      onClick = { onRestoreTombstone(tombstone.id) },
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                      modifier = Modifier.testTag("restore_tombstone_${tombstone.normalizedId()}"),
+                    ) {
+                      Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text("Restore", maxLines = 1)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     item(key = "devices_next") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         NextStepActionBar(
           stepHint = "Ready to build release metadata, package URL, SHA-256 digest & changelog?",
-          buttonLabel = "Continue to Author Releases",
+          buttonLabel = "Continue to Create Release",
           onClick = { onNavigateSection(DeveloperSection.AUTHORING) },
           testTag = "devices_next_author_button",
         )

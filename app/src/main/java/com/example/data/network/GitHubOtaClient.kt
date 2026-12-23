@@ -9,6 +9,7 @@ import com.example.data.model.AccessControlBundle
 import com.example.data.model.AppSelfUpdateInfo
 import com.example.data.model.AtomicFileWrite
 import com.example.data.model.BetaApplication
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubCommitBatchResult
 import com.example.data.model.GitHubConfig
@@ -18,6 +19,7 @@ import com.example.data.model.OtaRelease
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.RemoteDigestProbeResult
 import com.example.data.model.RepoTreeScanResult
+import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
 import com.example.data.model.UserDownloadFeed
 import com.example.util.Formatters
@@ -131,6 +133,15 @@ class GitHubOtaClient(
 
   fun isStaleFallbackActive(cacheKey: String): Boolean =
     staleFallbackKeys.contains(cacheKey)
+
+  fun evictCacheMatchingPath(pathFragment: String) {
+    val clean = pathFragment.trim().trimStart('/').lowercase(Locale.US)
+    if (clean.isEmpty()) return
+    rawEtagCache.keys.filter { it.lowercase(Locale.US).contains(clean) }.forEach {
+      rawEtagCache.remove(it)
+      staleFallbackKeys.remove(it)
+    }
+  }
 
   fun clearReadCache() {
     rawEtagCache.clear()
@@ -300,6 +311,9 @@ class GitHubOtaClient(
     trackControls: List<TrackControlState>,
     updatedAtIso: String,
     commitMessage: String,
+    deletedIds: Set<String> = emptySet(),
+    tombstones: List<TombstoneRecord> = emptyList(),
+    betaFormSchema: BetaFormSchema = BetaFormSchema(),
   ): Result<GitHubCommitResult> =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -311,6 +325,9 @@ class GitHubOtaClient(
               AccessControlBundle(
                 applications = applications,
                 trackControls = trackControls,
+                deletedIds = deletedIds,
+                tombstones = tombstones,
+                betaFormSchema = betaFormSchema,
                 updatedAt = updatedAtIso,
               ),
             updatedAtIso = updatedAtIso,
@@ -674,6 +691,77 @@ class GitHubOtaClient(
       }
 
       firstAttempt
+    }
+
+  suspend fun deleteContentsFile(
+    config: GitHubConfig,
+    path: String,
+    sha: String?,
+    commitMessage: String,
+    token: String,
+  ): GitHubCommitResult =
+    withContext(Dispatchers.IO) {
+      val normalizedPath = path.trim().trimStart('/')
+      if (token.isBlank()) {
+        return@withContext GitHubCommitResult.Failure(
+          httpCode = 401,
+          message = "GitHub token required to delete remote files.",
+          hint = "Add a token in Setup & Logs, or keep the tombstone locally until synced.",
+        )
+      }
+      if (!config.isValidRepoConfig() || normalizedPath.isEmpty()) {
+        return@withContext GitHubCommitResult.Failure(400, "Invalid repository or file path.", null)
+      }
+      if (!config.isDirectRepoWriteAllowed(normalizedPath)) {
+        return@withContext GitHubCommitResult.Failure(
+          400,
+          "Blocked delete outside '${config.dataRoot.trim().trim('/').ifEmpty { "releases" }}/**'.",
+          null,
+        )
+      }
+      val resolvedSha =
+        sha?.takeIf { it.isNotBlank() }
+          ?: runCatching { fetchRemoteFileSha(config, normalizedPath, token) }.getOrNull()
+      if (resolvedSha.isNullOrBlank()) {
+        evictCacheMatchingPath(normalizedPath)
+        return@withContext GitHubCommitResult.Success(normalizedPath, null, null)
+      }
+      val owner = encodeSegment(config.owner.trim())
+      val repo = encodeSegment(config.repo.trim())
+      val encodedPath = normalizedPath.split('/').filter { it.isNotEmpty() }.joinToString("/") { encodeSegment(it) }
+      val url = "$apiBaseUrl/repos/$owner/$repo/contents/$encodedPath"
+      val payload =
+        JSONObject().apply {
+          put("message", ensureSkipCiCommitMessage(commitMessage, normalizedPath))
+          put("sha", resolvedSha)
+          put("branch", config.branch.trim())
+        }
+      val req =
+        apiRequestBuilder(url = url, token = token, forceNetwork = true)
+          .delete(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+          .build()
+      try {
+        executeWithRetry(req) { resp ->
+          val body = resp.body?.string().orEmpty()
+          val json = runCatching { JSONObject(body) }.getOrNull()
+          val apiMsg = json?.optString("message")?.ifBlank { null } ?: resp.message
+          when {
+            resp.isSuccessful || resp.code == 404 -> {
+              evictCacheMatchingPath(normalizedPath)
+              val commitObj = json?.optJSONObject("commit")
+              GitHubCommitResult.Success(
+                path = normalizedPath,
+                newSha = null,
+                commitUrl = commitObj?.optString("html_url")?.ifBlank { null },
+              )
+            }
+            resp.code == 409 -> GitHubCommitResult.ShaConflict(normalizedPath, apiMsg)
+            else -> failureFromHttpCode(resp.code, normalizedPath, "DELETE $url -> $apiMsg", owner, repo)
+          }
+        }
+      } catch (e: Exception) {
+        GitHubCommitResult.Failure(0, e.message ?: "Delete failed", null)
+      }
     }
 
   private suspend fun executePutContents(

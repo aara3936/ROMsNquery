@@ -3,9 +3,11 @@ package com.example.data.json
 import com.example.data.model.AccessControlBundle
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.BuildType
 import com.example.data.model.ChangelogSections
+import com.example.data.model.DeletedEntityType
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
@@ -15,6 +17,7 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
 import com.example.data.model.UserDownloadFeed
 import com.example.data.model.UserDownloadPackage
@@ -715,6 +718,7 @@ object OtaJsonCodec {
   fun serializeRegistry(
     devices: List<DeviceRegistryEntry>,
     regions: List<RegionRegistryEntry>,
+    deletedIds: Set<String> = emptySet(),
   ): String {
     val root = JSONObject()
     val devArr = JSONArray()
@@ -759,6 +763,10 @@ object OtaJsonCodec {
     }
     root.put("devices", devArr)
     root.put("regions", regArr)
+    val cleanDeleted = deletedIds.map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct().sorted()
+    if (cleanDeleted.isNotEmpty()) {
+      root.put("deleted_ids", JSONArray(cleanDeleted))
+    }
     return normalizePrettyJson(root.toString(2))
   }
 
@@ -825,6 +833,18 @@ object OtaJsonCodec {
       devices to regions
     }
 
+  fun parseRegistryDeletedIds(jsonString: String): Set<String> =
+    runCatching {
+      val root = JSONObject(jsonString.trimStart('\uFEFF').trim())
+      val arr = root.optJSONArray("deleted_ids") ?: return@runCatching emptySet()
+      buildSet {
+        for (i in 0 until arr.length()) {
+          val id = arr.optString(i).trim().lowercase()
+          if (id.isNotBlank()) add(id)
+        }
+      }
+    }.getOrDefault(emptySet())
+
   private fun applicationToJson(app: BetaApplication): JSONObject =
     JSONObject().apply {
       put("application_id", app.applicationId)
@@ -877,6 +897,7 @@ object OtaJsonCodec {
           put("enabled", ctrl.closedBetaEnabled)
           put("published", ctrl.closedBetaPublished)
           put("locked", ctrl.closedBetaLocked)
+          put("open_mode", ctrl.closedBetaOpenMode)
           if (ctrl.closedBetaReleaseId.isNotBlank()) put("release_id", ctrl.closedBetaReleaseId)
           val allowArr = JSONArray()
           ctrl.closedBetaAllowlist
@@ -912,11 +933,97 @@ object OtaJsonCodec {
       closedBetaEnabled = closedObj?.optBoolean("enabled", true) ?: o.optBoolean("closed_beta_enabled", true),
       closedBetaPublished = closedObj?.optBoolean("published", false) ?: o.optBoolean("closed_beta_published", false),
       closedBetaLocked = closedObj?.optBoolean("locked", true) ?: o.optBoolean("closed_beta_locked", true),
+      closedBetaOpenMode = closedObj?.optBoolean("open_mode", false) ?: o.optBoolean("closed_beta_open_mode", false),
       closedBetaReleaseId = closedObj?.optString("release_id") ?: o.optString("closed_beta_release_id"),
       closedBetaAllowlist = allowlist,
       updatedAt = o.optString("updated_at", o.optString("updatedAt")),
     )
   }
+
+  private fun tombstoneToJson(t: TombstoneRecord): JSONObject =
+    JSONObject().apply {
+      put("id", t.id.trim().lowercase())
+      put("type", t.entityType.wireValue)
+      put("label", t.label)
+      if (t.deletedAt.isNotBlank()) put("deleted_at", t.deletedAt)
+      put("synced_to_repo", t.syncedToRepo)
+    }
+
+  private fun jsonToTombstone(o: JSONObject): TombstoneRecord =
+    TombstoneRecord(
+      id = o.optString("id").trim().lowercase(),
+      entityType = DeletedEntityType.fromWire(o.optString("type")),
+      label = o.optString("label", o.optString("id")),
+      deletedAt = o.optString("deleted_at", o.optString("deletedAt")),
+      syncedToRepo = o.optBoolean("synced_to_repo", o.optBoolean("syncedToRepo", false)),
+    )
+
+  private fun betaFormSchemaToJson(s: BetaFormSchema): JSONObject =
+    JSONObject().apply {
+      put("title", s.title)
+      put("subtitle", s.subtitle)
+      put("require_device", s.requireDevice)
+      put("require_region", s.requireRegion)
+      put("show_current_build", s.showCurrentBuild)
+      put("require_current_build", s.requireCurrentBuild)
+      put("show_name", s.showName)
+      put("require_name", s.requireName)
+      put("show_contact", s.showContact)
+      put("require_contact", s.requireContact)
+      put("contact_label", s.contactLabel)
+      put("show_note", s.showNote)
+      put("require_note", s.requireNote)
+      put("note_label", s.noteLabel)
+      put("consent_text", s.consentText)
+      put("require_consent", s.requireConsent)
+      if (s.updatedAt.isNotBlank()) put("updated_at", s.updatedAt)
+    }
+
+  private fun jsonToBetaFormSchema(o: JSONObject?): BetaFormSchema {
+    if (o == null) return BetaFormSchema()
+    val d = BetaFormSchema()
+    return BetaFormSchema(
+      title = o.optString("title").ifBlank { d.title },
+      subtitle = o.optString("subtitle").ifBlank { d.subtitle },
+      requireDevice = o.optBoolean("require_device", d.requireDevice),
+      requireRegion = o.optBoolean("require_region", d.requireRegion),
+      showCurrentBuild = o.optBoolean("show_current_build", d.showCurrentBuild),
+      requireCurrentBuild = o.optBoolean("require_current_build", d.requireCurrentBuild),
+      showName = o.optBoolean("show_name", d.showName),
+      requireName = o.optBoolean("require_name", d.requireName),
+      showContact = o.optBoolean("show_contact", d.showContact),
+      requireContact = o.optBoolean("require_contact", d.requireContact),
+      contactLabel = o.optString("contact_label").ifBlank { d.contactLabel },
+      showNote = o.optBoolean("show_note", d.showNote),
+      requireNote = o.optBoolean("require_note", d.requireNote),
+      noteLabel = o.optString("note_label").ifBlank { d.noteLabel },
+      consentText = o.optString("consent_text").ifBlank { d.consentText },
+      requireConsent = o.optBoolean("require_consent", d.requireConsent),
+      updatedAt = o.optString("updated_at", o.optString("updatedAt")),
+    )
+  }
+
+  fun serializeTombstones(tombstones: List<TombstoneRecord>): String =
+    JSONArray().apply { tombstones.forEach { put(tombstoneToJson(it)) } }.toString()
+
+  fun parseTombstones(rawJson: String): List<TombstoneRecord> =
+    runCatching {
+      val arr = JSONArray(rawJson.trimStart('\uFEFF').trim())
+      buildList {
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val t = jsonToTombstone(o)
+          if (t.id.isNotBlank()) add(t)
+        }
+      }
+    }.getOrDefault(emptyList())
+
+  fun serializeBetaFormSchema(schema: BetaFormSchema): String =
+    betaFormSchemaToJson(schema).toString()
+
+  fun parseBetaFormSchema(rawJson: String): BetaFormSchema =
+    runCatching { jsonToBetaFormSchema(JSONObject(rawJson.trimStart('\uFEFF').trim())) }
+      .getOrDefault(BetaFormSchema())
 
   fun serializeAccessControlBundle(
     bundle: AccessControlBundle,
@@ -926,11 +1033,22 @@ object OtaJsonCodec {
     bundle.applications.forEach { appArr.put(applicationToJson(it)) }
     val ctrlArr = JSONArray()
     bundle.trackControls.forEach { ctrlArr.put(trackControlToJson(it)) }
+    val tombstoneArr = JSONArray()
+    bundle.tombstones.forEach { tombstoneArr.put(tombstoneToJson(it)) }
+    val deletedIds =
+      (bundle.deletedIds + bundle.tombstones.map { it.normalizedId() })
+        .map { it.trim().lowercase() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
     val root =
       JSONObject().apply {
         put("schema", "otaforge.beta_applications.v2")
         if (updatedAtIso.isNotBlank()) put("updated_at", updatedAtIso)
         put("track_controls", ctrlArr)
+        put("beta_form_schema", betaFormSchemaToJson(bundle.betaFormSchema))
+        if (deletedIds.isNotEmpty()) put("deleted_ids", JSONArray(deletedIds))
+        if (bundle.tombstones.isNotEmpty()) put("tombstones", tombstoneArr)
         put("applications", appArr)
       }
     return normalizePrettyJson(root.toString(2))
@@ -966,9 +1084,31 @@ object OtaJsonCodec {
           }
         }
       }
+    val delArr = root.optJSONArray("deleted_ids") ?: JSONArray()
+    val deletedIds =
+      buildSet {
+        for (i in 0 until delArr.length()) {
+          val id = delArr.optString(i).trim().lowercase()
+          if (id.isNotBlank()) add(id)
+        }
+      }
+    val tombArr = root.optJSONArray("tombstones") ?: JSONArray()
+    val tombstones =
+      buildList {
+        for (i in 0 until tombArr.length()) {
+          val o = tombArr.optJSONObject(i) ?: continue
+          val t = jsonToTombstone(o)
+          if (t.id.isNotBlank()) add(t)
+        }
+      }
+    val allDeleted = deletedIds + tombstones.map { it.normalizedId() }
+    val activeApps = apps.filterNot { it.applicationId.trim().lowercase() in allDeleted }
     AccessControlBundle(
-      applications = apps,
+      applications = activeApps,
       trackControls = controls,
+      deletedIds = allDeleted,
+      tombstones = tombstones,
+      betaFormSchema = jsonToBetaFormSchema(root.optJSONObject("beta_form_schema")),
       updatedAt = root.optString("updated_at", root.optString("updatedAt")),
     )
   }

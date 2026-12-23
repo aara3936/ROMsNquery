@@ -25,8 +25,10 @@ import com.example.data.json.OtaJsonSchemaValidator
 import com.example.data.model.AtomicFileWrite
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.BetaFormSchema
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DefaultRegistrySeeds
+import com.example.data.model.DeletedEntityType
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
 import com.example.data.model.NetworkPolicy
@@ -39,6 +41,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.RolloutTelemetrySettings
 import com.example.data.model.ScheduleMode
 import com.example.data.model.ShareableOtaConfig
+import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
 import com.example.data.network.GitHubCommitResult
 import com.example.data.security.DeveloperAccessConfig
@@ -199,6 +202,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val telemetryStats = configStore.loadTelemetryStats()
       val savedApplications = configStore.loadBetaApplications()
       val savedTrackControls = configStore.loadTrackControls()
+      val savedTombstones = configStore.loadTombstones()
+      val savedDeletedIds = savedTombstones.map { it.normalizedId() }.toSet()
+      val savedBetaFormSchema = configStore.loadBetaFormSchema()
       val (savedAppName, savedAppEmail) = configStore.loadApplicantIdentity()
       val savedAppHandle = configStore.loadApplicantHandle()
       customPinHash = configStore.loadCustomPinHash()
@@ -208,9 +214,15 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val telemetry = DeviceTelemetryProvider.readLiveTelemetry(application.applicationContext)
 
       val savedDevices =
-        configStore.loadDeviceRegistryJson()?.let {
+        (configStore.loadDeviceRegistryJson()?.let {
           runCatching { SecureConfigStore.decodeDevices(it) }.getOrNull()
-        }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.devices
+        }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.devices)
+          .filterNot { it.codename.trim().lowercase(Locale.US) in savedDeletedIds }
+
+      val filteredApps =
+        savedApplications.filterNot { it.applicationId.trim().lowercase(Locale.US) in savedDeletedIds }
+      val filteredDrafts =
+        restoredDrafts.filterKeys { it.trim().lowercase(Locale.US) !in savedDeletedIds }
 
       val savedRegions =
         configStore.loadRegionRegistryJson()?.let {
@@ -253,8 +265,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               batteryPercent = if (!savedManualOverride) telemetry.batteryPercent else state.updater.batteryPercent,
               isWifiConnected = if (!savedManualOverride) telemetry.isWifiConnected else state.updater.isWifiConnected,
               localPackages = localFiles,
-              applications = savedApplications,
+              applications = filteredApps,
               trackControls = savedTrackControls,
+              betaFormSchema = savedBetaFormSchema,
               applicantName = savedAppName,
               applicantEmail = savedAppEmail,
               applicantHandle = savedAppHandle,
@@ -270,17 +283,25 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               hideDeveloperEntry = savedHideDev,
               devices = savedDevices,
               regions = savedRegions,
-              stagedManifests = restoredDrafts,
-              activeManifestPath = restoredDrafts.keys.firstOrNull(),
-              restoredDraftsCount = restoredDrafts.size,
+              stagedManifests = filteredDrafts,
+              activeManifestPath = filteredDrafts.keys.firstOrNull(),
+              restoredDraftsCount = filteredDrafts.size,
               syncBannerMessage =
-                if (restoredDrafts.isNotEmpty())
-                  "Restored ${restoredDrafts.size} unsaved staged draft(s) from last session."
+                if (filteredDrafts.isNotEmpty())
+                  "Restored ${filteredDrafts.size} unsaved staged draft(s) from last session."
                 else null,
               telemetrySettings = telemetrySettings,
               telemetryStats = telemetryStats,
-              applications = savedApplications,
+              applications = filteredApps,
               trackControls = savedTrackControls,
+              betaFormSchema = savedBetaFormSchema,
+              tombstones = savedTombstones,
+              deletedIds = savedDeletedIds,
+              removedDeviceCodenames =
+                savedTombstones
+                  .filter { it.entityType == DeletedEntityType.DEVICE }
+                  .map { it.normalizedId() }
+                  .toSet(),
               builder = state.admin.builder.copy(device = resolvedAdminDevice),
               inspector =
                 state.admin.inspector.copy(
@@ -758,13 +779,14 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     val (remoteDevs, remoteRegs) = fetched
     val adminState = _uiState.value.admin
 
+    val activeTombstones = adminState.deletedIds + adminState.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
     val (finalDevs, finalRegs) =
-      if (adminState.hasLocalRegistryEdits) {
+      if (adminState.hasLocalRegistryEdits || activeTombstones.isNotEmpty()) {
         val merged =
           ManifestSyncMerger.mergeRegistry(
             remoteDevices = remoteDevs,
             localDevices = adminState.devices,
-            removedDeviceCodenames = adminState.removedDeviceCodenames,
+            removedDeviceCodenames = activeTombstones,
             remoteRegions = remoteRegs,
             localRegions = adminState.regions,
             removedRegionCodes = adminState.removedRegionCodes,
@@ -914,16 +936,46 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         cacheBust = latestUpdater.cacheBust,
         readOnlyToken = roToken,
       ).onSuccess { remoteBundle ->
-        val mergedApps = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteBundle.applications)
+        val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
+        val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
+        val mergedApps =
+          BetaProgramManager.mergeApplications(
+            localApps = _uiState.value.admin.applications,
+            remoteApps = remoteBundle.applications,
+            deletedIds = allDeleted,
+          )
         val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
+        val resolvedSchema =
+          if (remoteBundle.betaFormSchema.updatedAt >= _uiState.value.admin.betaFormSchema.updatedAt) {
+            remoteBundle.betaFormSchema
+          } else {
+            _uiState.value.admin.betaFormSchema
+          }
+        val filteredDevs =
+          _uiState.value.admin.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
         _uiState.update { st ->
           st.copy(
-            updater = st.updater.copy(applications = mergedApps, trackControls = mergedControls),
-            admin = st.admin.copy(applications = mergedApps, trackControls = mergedControls),
+            updater =
+              st.updater.copy(
+                applications = mergedApps,
+                trackControls = mergedControls,
+                betaFormSchema = resolvedSchema,
+              ),
+            admin =
+              st.admin.copy(
+                devices = filteredDevs,
+                applications = mergedApps,
+                trackControls = mergedControls,
+                betaFormSchema = resolvedSchema,
+                tombstones = mergedTombstones,
+                deletedIds = allDeleted,
+              ),
           )
         }
         configStore.saveBetaApplications(mergedApps)
         configStore.saveTrackControls(mergedControls)
+        configStore.saveTombstones(mergedTombstones)
+        configStore.saveBetaFormSchema(resolvedSchema)
       }
 
       val result =
@@ -1592,22 +1644,174 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun removeDevice(codename: String) {
+    permanentlyDeleteDevice(codename, deleteRemoteManifests = false)
+  }
+
+  fun permanentlyDeleteDevice(codename: String, deleteRemoteManifests: Boolean = true) {
     touchDeveloperActivity()
-    val cleanCode = codename.trim().lowercase()
-    val updated = _uiState.value.admin.devices.filterNot { it.codename.equals(cleanCode, ignoreCase = true) }
-    _uiState.update {
-      it.copy(
+    val cleanCode = codename.trim().lowercase(Locale.US)
+    if (cleanCode.isEmpty()) return
+    val existingLabel =
+      _uiState.value.admin.devices.firstOrNull { it.codename.equals(cleanCode, ignoreCase = true) }?.displayName
+        ?.ifBlank { cleanCode } ?: cleanCode
+    val deletedAt = currentUtcIso()
+    val matchingManifests =
+      _uiState.value.admin.stagedManifests.filter { (_, m) -> m.device.equals(cleanCode, ignoreCase = true) }
+    val newTombstones = buildList {
+      add(
+        TombstoneRecord(
+          id = cleanCode,
+          entityType = DeletedEntityType.DEVICE,
+          label = "$existingLabel ($cleanCode)",
+          deletedAt = deletedAt,
+          syncedToRepo = false,
+        )
+      )
+      matchingManifests.keys.forEach { path ->
+        gitHubClient.evictCacheMatchingPath(path)
+        add(
+          TombstoneRecord(
+            id = path,
+            entityType = DeletedEntityType.MANIFEST,
+            label = path,
+            deletedAt = deletedAt,
+            syncedToRepo = false,
+          )
+        )
+      }
+    }
+    val updatedDevices = _uiState.value.admin.devices.filterNot { it.codename.equals(cleanCode, ignoreCase = true) }
+    val updatedManifests = _uiState.value.admin.stagedManifests - matchingManifests.keys
+    val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, newTombstones)
+    val nextDeletedIds = _uiState.value.admin.deletedIds + newTombstones.map { it.normalizedId() }
+    val nextRemovedDevices = _uiState.value.admin.removedDeviceCodenames + cleanCode
+
+    _uiState.update { state ->
+      state.copy(
         admin =
-          it.admin.copy(
-            devices = updated,
-            removedDeviceCodenames =
-              if (cleanCode.isNotEmpty()) it.admin.removedDeviceCodenames + cleanCode
-              else it.admin.removedDeviceCodenames,
+          state.admin.copy(
+            devices = updatedDevices,
+            stagedManifests = updatedManifests,
+            activeManifestPath =
+              if (state.admin.activeManifestPath in matchingManifests.keys) updatedManifests.keys.firstOrNull()
+              else state.admin.activeManifestPath,
+            removedDeviceCodenames = nextRemovedDevices,
+            tombstones = mergedTombstones,
+            deletedIds = nextDeletedIds,
             hasLocalRegistryEdits = true,
+            syncBannerMessage = "Permanently deleted '$cleanCode'. Tombstone saved so sync won't restore it.",
           )
       )
     }
-    viewModelScope.launch { configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(updated)) }
+    viewModelScope.launch {
+      configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(updatedDevices))
+      configStore.saveTombstones(mergedTombstones)
+      configStore.saveStagedDrafts(updatedManifests)
+      if (deleteRemoteManifests) {
+        val cfg = _uiState.value.gitHubConfig
+        val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        if (cfg.isValidRepoConfig() && token.isNotBlank()) {
+          var allOk = true
+          matchingManifests.forEach { (path, manifest) ->
+            val res = gitHubClient.deleteContentsFile(cfg, path, manifest.remoteSha, "Delete $path", token)
+            if (res !is GitHubCommitResult.Success) allOk = false
+          }
+          if (allOk) {
+            val syncedSet = newTombstones.map { it.normalizedId() }.toSet()
+            val updatedT =
+              _uiState.value.admin.tombstones.map {
+                if (it.normalizedId() in syncedSet) it.copy(syncedToRepo = true) else it
+              }
+            _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
+            configStore.saveTombstones(updatedT)
+          }
+        }
+      }
+    }
+    logAdminActivity("Deleted device", cleanCode, isWarning = true)
+    emitMessage("Deleted '$cleanCode'. You can restore it in Deleted / Restore.")
+  }
+
+  fun permanentlyDeleteManifest(path: String) {
+    touchDeveloperActivity()
+    val cleanPath = path.trim().trimStart('/')
+    if (cleanPath.isEmpty()) return
+    val targetManifest = _uiState.value.admin.stagedManifests[cleanPath]
+    val tombstone =
+      TombstoneRecord(
+        id = cleanPath,
+        entityType = DeletedEntityType.MANIFEST,
+        label = cleanPath,
+        deletedAt = currentUtcIso(),
+        syncedToRepo = false,
+      )
+    gitHubClient.evictCacheMatchingPath(cleanPath)
+    val updatedManifests = _uiState.value.admin.stagedManifests - cleanPath
+    val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, listOf(tombstone))
+    val nextDeletedIds = _uiState.value.admin.deletedIds + tombstone.normalizedId()
+    _uiState.update { state ->
+      state.copy(
+        admin =
+          state.admin.copy(
+            stagedManifests = updatedManifests,
+            activeManifestPath =
+              if (state.admin.activeManifestPath == cleanPath) updatedManifests.keys.firstOrNull()
+              else state.admin.activeManifestPath,
+            tombstones = mergedTombstones,
+            deletedIds = nextDeletedIds,
+            syncBannerMessage = "Deleted '$cleanPath' and blocked re-sync via tombstone.",
+          )
+      )
+    }
+    viewModelScope.launch {
+      configStore.saveStagedDrafts(updatedManifests)
+      configStore.saveTombstones(mergedTombstones)
+      val cfg = _uiState.value.gitHubConfig
+      val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+      if (cfg.isValidRepoConfig() && token.isNotBlank()) {
+        val res = gitHubClient.deleteContentsFile(cfg, cleanPath, targetManifest?.remoteSha, "Delete $cleanPath", token)
+        if (res is GitHubCommitResult.Success) {
+          val updatedT =
+            _uiState.value.admin.tombstones.map {
+              if (it.normalizedId() == tombstone.normalizedId()) it.copy(syncedToRepo = true) else it
+            }
+          _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
+          configStore.saveTombstones(updatedT)
+        }
+      }
+    }
+    logAdminActivity("Deleted manifest file", cleanPath, isWarning = true)
+    emitMessage("Deleted '$cleanPath'. Review or restore under Deleted / Restore.")
+  }
+
+  fun restoreTombstone(tombstoneId: String) {
+    touchDeveloperActivity()
+    val key = tombstoneId.trim().lowercase(Locale.US)
+    val target = _uiState.value.admin.tombstones.firstOrNull { it.normalizedId() == key } ?: return
+    val remaining = _uiState.value.admin.tombstones.filterNot { it.normalizedId() == key }
+    val remainingIds = _uiState.value.admin.deletedIds - key
+    val remainingRemovedDevs =
+      if (target.entityType == DeletedEntityType.DEVICE) _uiState.value.admin.removedDeviceCodenames - key
+      else _uiState.value.admin.removedDeviceCodenames
+    val remainingRemovedRegs =
+      if (target.entityType == DeletedEntityType.REGION) _uiState.value.admin.removedRegionCodes - key
+      else _uiState.value.admin.removedRegionCodes
+    _uiState.update { state ->
+      state.copy(
+        admin =
+          state.admin.copy(
+            tombstones = remaining,
+            deletedIds = remainingIds,
+            removedDeviceCodenames = remainingRemovedDevs,
+            removedRegionCodes = remainingRemovedRegs,
+            hasLocalRegistryEdits = true,
+            syncBannerMessage = "Restored '${target.label}'. Pull or sync to re-fetch it.",
+          )
+      )
+    }
+    viewModelScope.launch { configStore.saveTombstones(remaining) }
+    logAdminActivity("Restored item", target.label)
+    emitMessage("Restored '${target.label}'.")
   }
 
   fun upsertRegion(entry: RegionRegistryEntry) {
@@ -1704,24 +1908,26 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             val parsed = OtaJsonCodec.parseRegistry(fetched.rawJson)
             parsed.fold(
               onSuccess = { (devs, regs) ->
-                val finalRegs = regs.ifEmpty { _uiState.value.admin.regions }
-                configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(devs))
+                val remoteDeleted = OtaJsonCodec.parseRegistryDeletedIds(fetched.rawJson)
+                val allDeleted = _uiState.value.admin.deletedIds + remoteDeleted
+                val filteredDevs = devs.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
+                val finalRegs = regs.filterNot { it.code.trim().lowercase(Locale.US) in allDeleted }.ifEmpty { _uiState.value.admin.regions }
+                configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(filteredDevs))
                 configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
                 _uiState.update {
                   it.copy(
                     admin =
                       it.admin.copy(
                         isSyncingGitHub = false,
-                        devices = devs,
+                        devices = filteredDevs,
                         regions = finalRegs,
                         registryRemoteSha = fetched.sha,
-                        removedDeviceCodenames = emptySet(),
-                        removedRegionCodes = emptySet(),
+                        deletedIds = allDeleted,
                         hasLocalRegistryEdits = false,
                         syncErrorMessage = null,
                         syncErrorHint = null,
                         syncBannerMessage =
-                          "Pulled ${devs.size} devices & ${finalRegs.size} regions from $path.",
+                          "Pulled ${filteredDevs.size} devices & ${finalRegs.size} regions from $path (${allDeleted.size} tombstone(s) respected).",
                       )
                   )
                 }
@@ -1808,7 +2014,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
       var mergedDevices = admin.devices
       var mergedRegions = admin.regions
+      var allDeletedIds = admin.deletedIds + admin.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
       if (remoteResult.existedOnGitHub) {
+        allDeletedIds = allDeletedIds + OtaJsonCodec.parseRegistryDeletedIds(remoteResult.rawJson)
         val parsedRemote = OtaJsonCodec.parseRegistry(remoteResult.rawJson).getOrNull()
         if (parsedRemote != null) {
           val (remoteDevs, remoteRegs) = parsedRemote
@@ -1816,7 +2024,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             ManifestSyncMerger.mergeRegistry(
               remoteDevices = remoteDevs,
               localDevices = admin.devices,
-              removedDeviceCodenames = admin.removedDeviceCodenames,
+              removedDeviceCodenames = allDeletedIds,
               remoteRegions = remoteRegs,
               localRegions = admin.regions,
               removedRegionCodes = admin.removedRegionCodes,
@@ -1829,7 +2037,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(mergedDevices))
       configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(mergedRegions))
 
-      val payloadJson = OtaJsonCodec.serializeRegistry(mergedDevices, mergedRegions)
+      val payloadJson = OtaJsonCodec.serializeRegistry(mergedDevices, mergedRegions, allDeletedIds)
 
       when (
         val res =
@@ -1845,6 +2053,12 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           )
       ) {
         is GitHubCommitResult.Success -> {
+          val syncedTombstones =
+            admin.tombstones.map {
+              if (it.entityType == DeletedEntityType.DEVICE && it.normalizedId() in allDeletedIds) it.copy(syncedToRepo = true)
+              else it
+            }
+          configStore.saveTombstones(syncedTombstones)
           _uiState.update {
             it.copy(
               admin =
@@ -1853,8 +2067,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
                   devices = mergedDevices,
                   regions = mergedRegions,
                   registryRemoteSha = res.newSha,
-                  removedDeviceCodenames = emptySet(),
-                  removedRegionCodes = emptySet(),
+                  tombstones = syncedTombstones,
+                  deletedIds = allDeletedIds,
                   hasLocalRegistryEdits = false,
                   syncBannerMessage =
                     if (remoteResult.existedOnGitHub)
@@ -5042,17 +5256,46 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     currentBuild: String,
     note: String,
   ): BetaApplication? {
+    val updater = _uiState.value.updater
+    val schema = _uiState.value.admin.betaFormSchema
     val cleanName = name.trim()
     val cleanEmail = email.trim().lowercase(Locale.US)
     val cleanHandle = handle.trim().removePrefix("@")
-    val hasValidEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@") && cleanEmail.contains(".")
-    if (cleanName.isBlank() || (!hasValidEmail && cleanHandle.isBlank())) {
-      emitMessage("Please enter your name and either a valid email or tester ID/handle.")
-      return null
-    }
-    val updater = _uiState.value.updater
     val cleanDevice = resolveDeviceCodename(device.ifBlank { updater.device }).trim().lowercase(Locale.US)
     val cleanRegion = region.ifBlank { updater.region }.trim().lowercase(Locale.US)
+    val cleanBuild = currentBuild.ifBlank { updater.currentIncremental }.trim()
+    val cleanNote = note.trim()
+    val hasValidEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@") && cleanEmail.contains(".")
+    val hasValidContact = hasValidEmail || cleanHandle.isNotBlank()
+
+    if (schema.requireDevice && cleanDevice.isBlank()) {
+      emitMessage("Please enter your device model.")
+      return null
+    }
+    if (schema.requireRegion && cleanRegion.isBlank()) {
+      emitMessage("Please enter your region.")
+      return null
+    }
+    if (schema.showCurrentBuild && schema.requireCurrentBuild && cleanBuild.isBlank()) {
+      emitMessage("Please enter your current build.")
+      return null
+    }
+    if (schema.showName && schema.requireName && cleanName.isBlank()) {
+      emitMessage("Please enter your name.")
+      return null
+    }
+    if (schema.showContact && schema.requireContact && !hasValidContact) {
+      emitMessage("Please enter a valid email or tester ID/handle.")
+      return null
+    }
+    if (schema.showNote && schema.requireNote && cleanNote.isBlank()) {
+      emitMessage("Please add a short note.")
+      return null
+    }
+    if (cleanEmail.isNotBlank() && !hasValidEmail) {
+      emitMessage("Please enter a valid email address or leave email blank.")
+      return null
+    }
     val normalizedTrack = if (track == ReleaseChannel.CB) ReleaseChannel.CB else ReleaseChannel.BETA
 
     val app =
@@ -5270,6 +5513,52 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     emitMessage("Applicant marked ${nextStatus.label}.")
   }
 
+  fun deleteBetaApplication(applicationId: String) {
+    touchDeveloperActivity()
+    val target = _uiState.value.admin.applications.firstOrNull { it.applicationId == applicationId } ?: return
+    val tombstone =
+      TombstoneRecord(
+        id = applicationId,
+        entityType = DeletedEntityType.APPLICATION,
+        label = "${target.applicantName} (${target.device}/${target.region.uppercase()})",
+        deletedAt = currentUtcIso(),
+        syncedToRepo = false,
+      )
+    val remainingApps = _uiState.value.admin.applications.filterNot { it.applicationId == applicationId }
+    val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, listOf(tombstone))
+    val nextDeleted = _uiState.value.admin.deletedIds + tombstone.normalizedId()
+    _uiState.update { state ->
+      state.copy(
+        updater = state.updater.copy(applications = remainingApps),
+        admin =
+          state.admin.copy(
+            applications = remainingApps,
+            tombstones = mergedTombstones,
+            deletedIds = nextDeleted,
+          ),
+      )
+    }
+    viewModelScope.launch {
+      configStore.saveBetaApplications(remainingApps)
+      configStore.saveTombstones(mergedTombstones)
+    }
+    logAdminActivity("Deleted beta application", target.applicantName, isWarning = true)
+    emitMessage("Deleted application. Restore anytime in Deleted / Restore.")
+  }
+
+  fun updateBetaFormSchema(transform: (BetaFormSchema) -> BetaFormSchema) {
+    touchDeveloperActivity()
+    val updated = transform(_uiState.value.admin.betaFormSchema).copy(updatedAt = currentUtcIso())
+    _uiState.update { state ->
+      state.copy(
+        updater = state.updater.copy(betaFormSchema = updated),
+        admin = state.admin.copy(betaFormSchema = updated),
+      )
+    }
+    viewModelScope.launch { configStore.saveBetaFormSchema(updated) }
+    logAdminActivity("Updated Closed Beta form schema", "Saved configurable fields")
+  }
+
   fun syncApplicationsWithGitHub(pushToRepo: Boolean) {
     touchDeveloperActivity()
     val cfg = _uiState.value.gitHubConfig
@@ -5288,18 +5577,26 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         }
         val apps = _uiState.value.admin.applications
         val controls = _uiState.value.admin.trackControls
+        val tombstones = _uiState.value.admin.tombstones
+        val deletedIds = _uiState.value.admin.deletedIds
+        val schema = _uiState.value.admin.betaFormSchema
         gitHubClient.commitAccessControlBundle(
           config = cfg,
           token = token,
           applications = apps,
           trackControls = controls,
           updatedAtIso = currentUtcIso(),
-          commitMessage = "Update Early Access & Closed Beta controls (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
+          commitMessage = "Update Beta Access & tombstones (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
+          deletedIds = deletedIds,
+          tombstones = tombstones,
+          betaFormSchema = schema,
         ).fold(
           onSuccess = {
-            logAdminActivity("Published access controls", "Saved ${apps.size} applicant(s) & ${controls.size} track control(s)")
-            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-            emitMessage("Published Early Access & Closed Beta controls online.")
+            val syncedT = tombstones.map { it.copy(syncedToRepo = true) }
+            configStore.saveTombstones(syncedT)
+            logAdminActivity("Published Beta Access controls", "Saved ${apps.size} applicant(s), ${controls.size} track control(s), ${syncedT.size} tombstone(s)")
+            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false, tombstones = syncedT)) }
+            emitMessage("Published Beta Access, form schema, and tombstones online.")
           },
           onFailure = { err ->
             _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
@@ -5310,20 +5607,50 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         val roToken = _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
         gitHubClient.fetchAccessControlBundle(cfg, cacheBust = true, readOnlyToken = roToken).fold(
           onSuccess = { remoteBundle ->
-            val mergedApps = BetaProgramManager.mergeApplications(_uiState.value.admin.applications, remoteBundle.applications)
+            val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
+            val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
+            val mergedApps =
+              BetaProgramManager.mergeApplications(
+                localApps = _uiState.value.admin.applications,
+                remoteApps = remoteBundle.applications,
+                deletedIds = allDeleted,
+              )
             val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
+            val resolvedSchema =
+              if (remoteBundle.betaFormSchema.updatedAt >= _uiState.value.admin.betaFormSchema.updatedAt) {
+                remoteBundle.betaFormSchema
+              } else {
+                _uiState.value.admin.betaFormSchema
+              }
+            val filteredDevs = _uiState.value.admin.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
             _uiState.update { state ->
               state.copy(
-                updater = state.updater.copy(applications = mergedApps, trackControls = mergedControls),
-                admin = state.admin.copy(applications = mergedApps, trackControls = mergedControls, isSyncingApplications = false),
+                updater =
+                  state.updater.copy(
+                    applications = mergedApps,
+                    trackControls = mergedControls,
+                    betaFormSchema = resolvedSchema,
+                  ),
+                admin =
+                  state.admin.copy(
+                    devices = filteredDevs,
+                    applications = mergedApps,
+                    trackControls = mergedControls,
+                    betaFormSchema = resolvedSchema,
+                    tombstones = mergedTombstones,
+                    deletedIds = allDeleted,
+                    isSyncingApplications = false,
+                  ),
               )
             }
             configStore.saveBetaApplications(mergedApps)
             configStore.saveTrackControls(mergedControls)
+            configStore.saveTombstones(mergedTombstones)
+            configStore.saveBetaFormSchema(resolvedSchema)
             if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
               reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
             }
-            emitMessage("Loaded ${remoteBundle.applications.size} applicant(s) & ${remoteBundle.trackControls.size} track control(s).")
+            emitMessage("Loaded ${mergedApps.size} applicant(s), ${mergedControls.size} control(s), & ${mergedTombstones.size} tombstone(s).")
           },
           onFailure = { err ->
             _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }

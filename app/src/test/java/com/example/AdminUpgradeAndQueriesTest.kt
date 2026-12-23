@@ -4,6 +4,8 @@ import com.example.data.json.OtaJsonCodec
 import com.example.data.model.AccessControlBundle
 import com.example.data.model.BetaApplication
 import com.example.data.model.BetaApplicationStatus
+import com.example.data.model.BetaFormSchema
+import com.example.data.model.DeletedEntityType
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
@@ -12,10 +14,12 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
+import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
 import com.example.data.model.TrackGateStatus
 import com.example.domain.BetaProgramManager
 import com.example.domain.BulkAdminAction
+import com.example.domain.ManifestSyncMerger
 import com.example.domain.OtaAdminOperations
 import com.example.domain.OtaIntegrityGuard
 import com.example.domain.OtaResolver
@@ -110,13 +114,24 @@ class AdminUpgradeAndQueriesTest {
   }
 
   @Test
-  fun developerSections_includeQueriesAndHealthTabs_forScrollableBar() {
-    val sections = DeveloperSection.entries
-    assertEquals(7, sections.size)
-    assertTrue(DeveloperSection.QUERIES in sections)
-    assertTrue(DeveloperSection.HEALTH in sections)
-    assertEquals("Update Queries", DeveloperSection.QUERIES.label)
-    assertEquals("Admin & Health", DeveloperSection.HEALTH.label)
+  fun developerSections_useThreePrimaryNonOverlappingTabs_withTopBarSetupAndLogs() {
+    val primary = DeveloperSection.PRIMARY_SECTIONS
+    assertEquals(3, primary.size)
+    assertEquals(
+      listOf(DeveloperSection.DEVICES, DeveloperSection.HEALTH, DeveloperSection.ROLLOUT),
+      primary,
+    )
+    assertEquals("Devices & Files", DeveloperSection.DEVICES.label)
+    assertEquals("Beta Access", DeveloperSection.HEALTH.label)
+    assertEquals("Releases", DeveloperSection.ROLLOUT.label)
+    assertEquals(7, DeveloperSection.entries.size)
+
+    val shellFile = File("src/main/java/com/example/ui/developer_portal/DeveloperPortalShell.kt")
+    if (shellFile.exists()) {
+      val shellSource = shellFile.readText()
+      assertTrue(shellSource.contains("dev_open_diagnostics_topbar_button"))
+      assertTrue(shellSource.contains("dev_open_setup_topbar_button"))
+    }
   }
 
   @Test
@@ -796,5 +811,187 @@ class AdminUpgradeAndQueriesTest {
       normalizedMain.contains("uiState.showDiagnosticsSheet && uiState.portalRoute == PortalRoute.DEVELOPER && uiState.admin.isDeveloperUnlocked")
     )
     assertTrue(setupScreen.contains("setup_open_diagnostics_button"))
+  }
+
+  @Test
+  fun tombstones_persistInRegistryAndBundle_andPreventResurrection() {
+    val devices =
+      listOf(
+        DeviceRegistryEntry(codename = "x10", displayName = "X10"),
+        DeviceRegistryEntry(codename = "olddev", displayName = "Old Device"),
+      )
+    val regions = listOf(RegionRegistryEntry(code = "gl", carrierTag = "GL", isActive = true))
+    val registryJson =
+      OtaJsonCodec.serializeRegistry(
+        devices = listOf(devices.first()),
+        regions = regions,
+        deletedIds = setOf("olddev", "releases/olddev/gl.json"),
+      )
+    assertTrue(registryJson.contains("deleted_ids"))
+    val parsedDeleted = OtaJsonCodec.parseRegistryDeletedIds(registryJson)
+    assertTrue("olddev" in parsedDeleted)
+    assertTrue("releases/olddev/gl.json" in parsedDeleted)
+
+    // Merging remote devices containing the tombstoned device must NOT resurrect it
+    val mergedRegistry =
+      ManifestSyncMerger.mergeRegistry(
+        remoteDevices = devices,
+        localDevices = listOf(devices.first()),
+        removedDeviceCodenames = parsedDeleted,
+        remoteRegions = regions,
+        localRegions = regions,
+      )
+    assertEquals(listOf("x10"), mergedRegistry.devices.map { it.codename })
+
+    // Bundle tombstones round-trip and filter out deleted Beta applications
+    val keepApp =
+      BetaApplication(
+        applicationId = "app-keep",
+        applicantName = "Keep User",
+        applicantEmail = "keep@example.com",
+        device = "x10",
+        region = "gl",
+        track = ReleaseChannel.BETA,
+        status = BetaApplicationStatus.PENDING,
+      )
+    val deletedApp =
+      BetaApplication(
+        applicationId = "app-del",
+        applicantName = "Deleted User",
+        applicantEmail = "deleted@example.com",
+        device = "x10",
+        region = "gl",
+        track = ReleaseChannel.BETA,
+        status = BetaApplicationStatus.PENDING,
+      )
+    val tombstones =
+      listOf(
+        TombstoneRecord(
+          id = "app-del",
+          entityType = DeletedEntityType.APPLICATION,
+          label = "Deleted User (x10/GL)",
+          deletedAt = "2026-12-23T01:00:00Z",
+          syncedToRepo = true,
+        )
+      )
+    val bundleJson =
+      OtaJsonCodec.serializeAccessControlBundle(
+        AccessControlBundle(
+          applications = listOf(keepApp, deletedApp),
+          deletedIds = setOf("app-del"),
+          tombstones = tombstones,
+          updatedAt = "2026-12-23T01:00:00Z",
+        )
+      )
+    val parsedBundle = OtaJsonCodec.parseAccessControlBundle(bundleJson).getOrThrow()
+    assertEquals(listOf("app-keep"), parsedBundle.applications.map { it.applicationId })
+    assertEquals(1, parsedBundle.tombstones.size)
+    assertTrue(parsedBundle.tombstones.first().syncedToRepo)
+
+    val mergedApps =
+      BetaProgramManager.mergeApplications(
+        localApps = listOf(keepApp),
+        remoteApps = listOf(keepApp, deletedApp),
+        deletedIds = parsedBundle.deletedIds,
+      )
+    assertEquals(listOf("app-keep"), mergedApps.map { it.applicationId })
+  }
+
+  @Test
+  fun openCb_unlocksBetaDirectly_whileClosedCbBlocksUnapprovedUsers() {
+    val betaRelease = sampleRelease("r-beta-open", device = "x10", region = "gl", channel = ReleaseChannel.BETA)
+    val openCbControl =
+      TrackControlState(
+        device = "x10",
+        region = "gl",
+        closedBetaEnabled = true,
+        closedBetaPublished = true,
+        closedBetaLocked = false,
+        closedBetaOpenMode = true,
+      )
+    val closedCbControl = openCbControl.copy(closedBetaOpenMode = false)
+
+    val openAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(betaRelease),
+        device = "x10",
+        region = "gl",
+        trackControls = listOf(openCbControl),
+      )
+    assertTrue(openAvail.betaOpen)
+    assertEquals(TrackGateStatus.ACTIVE, openAvail.closedBetaStatus)
+    assertEquals(
+      listOf("r-beta-open"),
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = listOf(betaRelease),
+        selectedTrack = ReleaseChannel.BETA,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "",
+        applications = emptyList(),
+        trackControls = listOf(openCbControl),
+      ).map { it.releaseId },
+    )
+
+    val closedAvail =
+      BetaProgramManager.computeTrackAvailability(
+        releases = listOf(betaRelease),
+        device = "x10",
+        region = "gl",
+        trackControls = listOf(closedCbControl),
+      )
+    assertEquals(TrackGateStatus.OPEN, closedAvail.closedBetaStatus)
+    assertTrue(
+      BetaProgramManager.filterPublicOrApprovedReleases(
+        releases = listOf(betaRelease),
+        selectedTrack = ReleaseChannel.BETA,
+        device = "x10",
+        region = "gl",
+        applicantEmail = "",
+        applications = emptyList(),
+        trackControls = listOf(closedCbControl),
+      ).isEmpty()
+    )
+  }
+
+  @Test
+  fun betaFormSchema_jsonRoundTrip_preservesOptionalAndRequiredFields() {
+    val customSchema =
+      BetaFormSchema(
+        title = "Join X10 Closed Beta",
+        subtitle = "Short tester signup",
+        requireDevice = true,
+        requireRegion = true,
+        showCurrentBuild = true,
+        requireCurrentBuild = true,
+        showName = true,
+        requireName = false,
+        showContact = true,
+        requireContact = false,
+        contactLabel = "Optional Handle",
+        showNote = true,
+        requireNote = false,
+        noteLabel = "Why test?",
+        consentText = "I accept pre-release risks.",
+        requireConsent = true,
+        updatedAt = "2026-12-23T02:00:00Z",
+      )
+    val json = OtaJsonCodec.serializeBetaFormSchema(customSchema)
+    val parsed = OtaJsonCodec.parseBetaFormSchema(json)
+    assertEquals(customSchema.title, parsed.title)
+    assertEquals(customSchema.subtitle, parsed.subtitle)
+    assertTrue(parsed.requireCurrentBuild)
+    assertFalse(parsed.requireName)
+    assertFalse(parsed.requireContact)
+    assertEquals("Optional Handle", parsed.contactLabel)
+    assertEquals("Why test?", parsed.noteLabel)
+
+    val bundleJson =
+      OtaJsonCodec.serializeAccessControlBundle(
+        AccessControlBundle(betaFormSchema = customSchema, updatedAt = "2026-12-23T02:00:00Z")
+      )
+    val parsedBundle = OtaJsonCodec.parseAccessControlBundle(bundleJson).getOrThrow()
+    assertEquals("Join X10 Closed Beta", parsedBundle.betaFormSchema.title)
+    assertFalse(parsedBundle.betaFormSchema.requireName)
   }
 }

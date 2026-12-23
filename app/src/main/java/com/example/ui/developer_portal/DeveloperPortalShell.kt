@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudUpload
@@ -162,13 +163,9 @@ fun DeveloperPortalShell(
 
       val navItems =
         listOf(
-          DevNavItem(DeveloperSection.SETUP, Icons.Filled.Settings, Icons.Outlined.Settings),
           DevNavItem(DeveloperSection.DEVICES, Icons.Filled.Devices, Icons.Outlined.Devices),
-          DevNavItem(DeveloperSection.AUTHORING, Icons.Filled.Build, Icons.Outlined.Build),
-          DevNavItem(DeveloperSection.ROLLOUT, Icons.Filled.RocketLaunch, Icons.Outlined.RocketLaunch),
-          DevNavItem(DeveloperSection.QUERIES, Icons.Filled.Search, Icons.Outlined.Search),
           DevNavItem(DeveloperSection.HEALTH, Icons.Filled.HealthAndSafety, Icons.Outlined.HealthAndSafety),
-          DevNavItem(DeveloperSection.ASSISTANT, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome),
+          DevNavItem(DeveloperSection.ROLLOUT, Icons.Filled.RocketLaunch, Icons.Outlined.RocketLaunch),
         )
 
       BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -253,6 +250,29 @@ fun DeveloperPortalShell(
                 }
 
                 ForgeIconButton(
+                  onClick = viewModel::openDiagnostics,
+                  modifier = Modifier.testTag("dev_open_diagnostics_topbar_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.BugReport,
+                    contentDescription = "Open Live Logs & Root Cause",
+                  )
+                }
+                ForgeIconButton(
+                  onClick = { viewModel.setDeveloperSection(DeveloperSection.SETUP) },
+                  modifier = Modifier.testTag("dev_open_setup_topbar_button"),
+                ) {
+                  Icon(
+                    imageVector =
+                      if (admin.section == DeveloperSection.SETUP) Icons.Filled.Settings
+                      else Icons.Outlined.Settings,
+                    contentDescription = "Open Setup & Repository Settings",
+                    tint =
+                      if (admin.section == DeveloperSection.SETUP) MaterialTheme.colorScheme.primary
+                      else MaterialTheme.colorScheme.onSurface,
+                  )
+                }
+                ForgeIconButton(
                   onClick = onOpenGuide,
                   modifier = Modifier.testTag("dev_open_guide_button"),
                 ) {
@@ -306,7 +326,6 @@ fun DeveloperPortalShell(
                   modifier =
                     Modifier
                       .fillMaxWidth()
-                      .horizontalScroll(rememberScrollState())
                       .padding(horizontal = 8.dp, vertical = 6.dp),
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalAlignment = Alignment.CenterVertically,
@@ -330,7 +349,7 @@ fun DeveloperPortalShell(
                         else null,
                       modifier =
                         Modifier
-                          .widthIn(min = 74.dp)
+                          .weight(1f)
                           .height(56.dp)
                           .glowyInteractive(
                             interactionSource = interaction,
@@ -615,6 +634,9 @@ fun DeveloperPortalShell(
                       uiState = uiState,
                       onUpsertDevice = viewModel::upsertDevice,
                       onRemoveDevice = viewModel::removeDevice,
+                      onPermanentlyDeleteDevice = viewModel::permanentlyDeleteDevice,
+                      onPermanentlyDeleteManifest = viewModel::permanentlyDeleteManifest,
+                      onRestoreTombstone = viewModel::restoreTombstone,
                       onUpsertRegion = viewModel::upsertRegion,
                       onToggleRegionActive = viewModel::toggleRegionActive,
                       onRemoveRegion = viewModel::removeRegion,
@@ -692,6 +714,7 @@ fun DeveloperPortalShell(
                       onDiscardStagedJson = viewModel::discardStagedJsonChanges,
                       onHaltBuildAllRegions = viewModel::haltBuildAcrossAllRegions,
                       onSaveTelemetrySettings = viewModel::saveTelemetrySettings,
+                      onUpdateTrackControl = viewModel::updateTrackControl,
                       livePreviewResolution = livePreview,
                       currentUtcIso = viewModel::currentUtcIso,
                       onNavigateSection = viewModel::setDeveloperSection,
@@ -727,6 +750,8 @@ fun DeveloperPortalShell(
                         viewModel.setDeveloperSection(DeveloperSection.QUERIES)
                       },
                       onReviewApplication = viewModel::reviewBetaApplication,
+                      onDeleteApplication = viewModel::deleteBetaApplication,
+                      onUpdateBetaFormSchema = viewModel::updateBetaFormSchema,
                       onImportApplicationRequest = viewModel::importBetaApplicationRequest,
                       onSyncApplications = viewModel::syncApplicationsWithGitHub,
                       onUpdateTrackControl = viewModel::updateTrackControl,

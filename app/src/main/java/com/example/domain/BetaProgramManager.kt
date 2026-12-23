@@ -105,9 +105,11 @@ object BetaProgramManager {
 
     val betaExplicitlyLocked = control != null && (control.closedBetaLocked || !control.closedBetaEnabled)
     val betaOpen = hasVerifiedBeta && !betaExplicitlyLocked
+    val isClosedBetaOpenMode = control?.closedBetaOpenMode == true
     val betaStatus =
       when {
         betaExplicitlyLocked -> TrackGateStatus.LOCKED
+        betaOpen && isClosedBetaOpenMode -> TrackGateStatus.ACTIVE
         betaOpen -> TrackGateStatus.OPEN
         control?.closedBetaPublished == true -> TrackGateStatus.PENDING_APPROVAL
         else -> TrackGateStatus.UNPUBLISHED
@@ -253,17 +255,19 @@ object BetaProgramManager {
       ReleaseChannel.BETA -> {
         val explicitlyLocked = control != null && (control.closedBetaLocked || !control.closedBetaEnabled)
         if (explicitlyLocked) return emptyList()
+        val isOpenCb = control?.closedBetaOpenMode == true
         val approved =
-          isUserApprovedForTrack(
-            applications = applications,
-            track = ReleaseChannel.BETA,
-            device = device,
-            region = region,
-            applicantEmail = applicantEmail,
-            aliases = aliases,
-            trackControls = trackControls,
-            userHandle = userHandle,
-          )
+          isOpenCb ||
+            isUserApprovedForTrack(
+              applications = applications,
+              track = ReleaseChannel.BETA,
+              device = device,
+              region = region,
+              applicantEmail = applicantEmail,
+              aliases = aliases,
+              trackControls = trackControls,
+              userHandle = userHandle,
+            )
         if (!approved) emptyList()
         else {
           val scopedId = control?.closedBetaReleaseId.orEmpty().trim()
@@ -297,10 +301,15 @@ object BetaProgramManager {
   fun mergeApplications(
     localApps: List<BetaApplication>,
     remoteApps: List<BetaApplication>,
+    deletedIds: Set<String> = emptySet(),
   ): List<BetaApplication> {
+    val deletedNorm = deletedIds.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
     val byId = linkedMapOf<String, BetaApplication>()
-    localApps.forEach { byId[it.applicationId] = it }
+    localApps.forEach {
+      if (it.applicationId.trim().lowercase() !in deletedNorm) byId[it.applicationId] = it
+    }
     remoteApps.forEach { remote ->
+      if (remote.applicationId.trim().lowercase() in deletedNorm) return@forEach
       val existing = byId[remote.applicationId]
       byId[remote.applicationId] =
         when {
@@ -311,6 +320,26 @@ object BetaProgramManager {
         }
     }
     return byId.values.sortedByDescending { it.submittedAt }
+  }
+
+  fun mergeTombstones(
+    local: List<com.example.data.model.TombstoneRecord>,
+    remote: List<com.example.data.model.TombstoneRecord>,
+  ): List<com.example.data.model.TombstoneRecord> {
+    val byKey = linkedMapOf<String, com.example.data.model.TombstoneRecord>()
+    (local + remote).forEach { t ->
+      val key = t.normalizedId()
+      if (key.isBlank()) return@forEach
+      val existing = byKey[key]
+      byKey[key] =
+        when {
+          existing == null -> t
+          t.syncedToRepo && !existing.syncedToRepo -> t
+          t.deletedAt > existing.deletedAt -> t
+          else -> existing
+        }
+    }
+    return byKey.values.sortedByDescending { it.deletedAt }
   }
 
   fun mergeTrackControls(
