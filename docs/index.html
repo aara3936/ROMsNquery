@@ -3,34 +3,36 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="OTA Forge — Calm, privacy-safe, verified Android software updates across Stable, Early Access, and Closed Beta channels." />
-  <title>OTA Forge — Verified Software Updates</title>
+  <meta name="description" content="ROMsNquery release portal — privacy-safe, verified Android updates with SHA-256 checks, 30% battery safety, offline history, and soft-glass design." />
+  <title>ROMsNquery — Release Portal</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <div class="ambient-field" aria-hidden="true">
     <div class="ambient-orb orb-cyan"></div>
     <div class="ambient-orb orb-indigo"></div>
+    <div class="ambient-orb orb-emerald"></div>
     <div class="pointer-glow" id="pointerGlow"></div>
   </div>
 
   <header class="site-header">
     <nav class="nav-shell glass-pill" aria-label="Primary navigation">
-      <a class="brand" href="#top" aria-label="OTA Forge home">
+      <a class="brand" href="#top" aria-label="ROMsNquery home">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3l7 3.5v5c0 4.5-3 8.3-7 9.5-4-1.2-7-5-7-9.5v-5L12 3z" />
             <path d="M9.5 12.2l1.8 1.8 3.6-3.8" />
           </svg>
         </span>
-        <span class="brand-text">OTA Forge</span>
+        <span class="brand-text">ROMsNquery</span>
       </a>
 
       <div class="nav-links">
-        <a href="#features">Features</a>
+        <a href="#release-hub">Release</a>
         <a href="#channels">Channels</a>
-        <a href="#architecture">Architecture</a>
-        <a href="#setup">Setup</a>
+        <a href="#safety">Safety</a>
+        <a href="#history">History</a>
+        <a href="#screenshots">Screenshots</a>
       </div>
 
       <button type="button" class="theme-toggle" id="themeToggle" aria-label="Toggle light or dark theme" aria-pressed="false">
@@ -41,127 +43,273 @@
   </header>
 
   <main id="top">
+    <!-- Hero -->
     <section class="hero section-wrap">
       <div class="hero-copy glass-card interactive-glass reveal">
-        <span class="eyebrow">Android &middot; Kotlin &middot; Jetpack Compose</span>
-        <h1>Calm, verified updates built for real devices.</h1>
+        <div class="hero-badges">
+          <span class="status-pill pill-cyan" id="heroVersionBadge">v1.0 &middot; Stable</span>
+          <span class="status-pill pill-amber" id="dataSourceBadge">Cached Fallback</span>
+        </div>
+        <h1>ROMsNquery</h1>
+        <p class="hero-subtitle">Calm, verified Android updates built for real devices.</p>
         <p class="lead">
-          OTA Forge pairs a soft-glass, touch-reactive interface with strict privacy isolation, SHA-256 package verification, offline release history, and clear 30% battery safety checks across Stable, Early Access, and Closed Beta tracks.
+          A privacy-first release portal with soft-glass, light-sensing surfaces, SHA-256 package verification, 30% battery safety checks, and offline release history across Stable, Early Access, and Closed Beta channels.
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="#channels">Explore Channels</a>
-          <a class="btn btn-ghost" href="#setup">Quick Setup</a>
+          <a class="btn btn-primary" id="heroDownloadBtn" href="#release-hub">
+            <span aria-hidden="true">&#8681;</span>
+            <span id="heroDownloadLabel">Download Latest</span>
+          </a>
+          <a class="btn btn-ghost" href="#history">Release History</a>
         </div>
+        <p class="hero-meta" id="heroMetaNote">
+          Loading latest public release metadata with safe offline fallback.
+        </p>
       </div>
 
       <div class="hero-media glass-card interactive-glass reveal">
         <img
           src="assets/portal-overview.png"
-          alt="OTA Forge soft-glass dashboard preview showing update status cards and a luminous progress ring"
+          alt="ROMsNquery soft-glass system update overview showing status cards and progress indicator"
           loading="eager"
           decoding="async"
         />
       </div>
     </section>
 
-    <section id="features" class="section-wrap">
+    <!-- Live Release Metadata & Download Metrics -->
+    <section id="release-hub" class="section-wrap">
       <div class="section-heading reveal">
-        <span class="eyebrow">Safety &amp; Polish</span>
-        <h2>Designed for trust on every update</h2>
-        <p>Focused user controls without clutter, exposed internals, or raw diagnostic noise.</p>
+        <span class="eyebrow">Release Hub</span>
+        <h2>Latest release metadata &amp; downloads</h2>
+        <p id="releaseStatusSummary">Showing cached fallback metadata until a public GitHub Release is available.</p>
       </div>
 
-      <div class="feature-grid">
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-emerald" aria-hidden="true">&#10003;</div>
-          <h3>SHA-256 Verification</h3>
-          <p>Checks download integrity automatically and blocks missing, non-HTTPS, zero-byte, or unverified packages before installation.</p>
+      <div class="kpi-grid">
+        <article class="glass-card interactive-glass kpi-card reveal">
+          <span class="kpi-label">Latest Tag</span>
+          <strong class="kpi-value mono" id="metaTag">v1.0</strong>
+          <span class="kpi-sub" id="metaChannel">Stable track</span>
         </article>
 
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-amber" aria-hidden="true">&#9889;</div>
-          <h3>30% Battery Safety</h3>
-          <p>Clear, friendly warnings pause risky installs whenever battery charge falls below 30%, keeping device upgrades safe.</p>
+        <article class="glass-card interactive-glass kpi-card reveal">
+          <span class="kpi-label">Published Date</span>
+          <strong class="kpi-value" id="metaDate">Dec 23, 2026</strong>
+          <span class="kpi-sub" id="metaSourceSub">Cached snapshot</span>
         </article>
 
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-cyan" aria-hidden="true">&#9729;</div>
-          <h3>Offline Release History</h3>
-          <p>Browse cached update summaries and past download records anytime, backed by resilient conditional caching.</p>
+        <article class="glass-card interactive-glass kpi-card reveal">
+          <span class="kpi-label">Asset Size</span>
+          <strong class="kpi-value mono" id="metaSize">&mdash;</strong>
+          <span class="kpi-sub" id="metaAssetCount">1 package listed</span>
         </article>
 
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-indigo" aria-hidden="true">&#128274;</div>
-          <h3>Privacy-First Separation</h3>
-          <p>Consumer views show simple status updates only. Technical tools stay behind protected admin access with strict masking.</p>
+        <article class="glass-card interactive-glass kpi-card reveal">
+          <span class="kpi-label">Total Downloads</span>
+          <strong class="kpi-value mono" id="metaDownloads">Offline</strong>
+          <span class="kpi-sub" id="metaDownloadsSub">Live counts require GitHub API</span>
         </article>
       </div>
+
+      <div class="hub-grid">
+        <!-- Integrity & Rollout Card -->
+        <article class="glass-card interactive-glass hub-panel reveal">
+          <div class="panel-header">
+            <h3>Integrity &amp; Estimated Adoption</h3>
+            <span class="status-pill pill-emerald">Verified Rules</span>
+          </div>
+
+          <div class="checksum-box">
+            <div class="checksum-head">
+              <span class="kpi-label">SHA-256 Checksum</span>
+              <button type="button" class="copy-btn" id="copyShaBtn" aria-label="Copy SHA-256 checksum">Copy</button>
+            </div>
+            <code class="mono checksum-value" id="metaSha256">Verified live from GitHub Releases when published</code>
+          </div>
+
+          <div class="adoption-box">
+            <div class="adoption-head">
+              <span>Estimated Rollout / Adoption</span>
+              <span class="status-pill pill-amber" id="adoptionBadge">Estimated / Cached</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="adoptionBarWrap">
+              <div class="progress-fill" id="adoptionBarFill" style="width: 0%;"></div>
+            </div>
+            <p class="adoption-note" id="adoptionNote">
+              Exact active-user telemetry is not collected for privacy. When live GitHub Releases counts are available, this indicator estimates adoption strictly from cumulative release downloads.
+            </p>
+          </div>
+        </article>
+
+        <!-- Release Notes Card -->
+        <article class="glass-card interactive-glass hub-panel reveal">
+          <div class="panel-header">
+            <h3>Release Notes</h3>
+            <a class="inline-link" id="viewReleaseLink" href="#history">All versions</a>
+          </div>
+          <div class="notes-list" id="releaseNotesContainer">
+            <p class="muted-note">Loading release notes...</p>
+          </div>
+        </article>
+      </div>
+
+      <!-- Assets List -->
+      <article class="glass-card interactive-glass assets-panel reveal">
+        <div class="panel-header">
+          <div>
+            <h3>Downloadable Assets</h3>
+            <p class="panel-sub">Per-asset size, download counts, and checksum verification status.</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-compact" id="refreshReleaseBtn">Refresh Live Data</button>
+        </div>
+        <div class="assets-list" id="assetsListContainer"></div>
+      </article>
     </section>
 
+    <!-- Release Channels -->
     <section id="channels" class="section-wrap">
       <div class="section-heading reveal">
-        <span class="eyebrow">Release Tracks</span>
+        <span class="eyebrow">Release Channels</span>
         <h2>Stable by default, flexible when you opt in</h2>
-        <p>Optional channels appear neatly inside the overflow menu only when open for your device and region.</p>
-      </div>
-
-      <div class="showcase-card glass-card interactive-glass reveal">
-        <img
-          src="assets/channels-flow.png"
-          alt="Soft-glass illustration of Stable, Early Access, and Closed Beta release channels"
-          loading="lazy"
-          decoding="async"
-        />
+        <p>Optional tracks stay tucked inside the overflow menu and unlock only when published for your device and region.</p>
       </div>
 
       <div class="channel-grid">
         <article class="glass-card interactive-glass channel-card reveal">
           <span class="status-pill pill-emerald">Default</span>
           <h3>Stable</h3>
-          <p>Checked automatically with clean status guidance and verified public downloads tailored to your device and region.</p>
+          <p>Automatic default update track for everyday devices, delivering verified public releases with clean status guidance.</p>
+          <ul class="mini-list">
+            <li>No sign-up or opt-in required</li>
+            <li>Integrity and battery checks enforced</li>
+          </ul>
         </article>
 
         <article class="glass-card interactive-glass channel-card reveal">
           <span class="status-pill pill-cyan">Opt-in</span>
           <h3>Early Access</h3>
-          <p>Unlocks directly when a verified preview build is open and active. No application form is required.</p>
+          <p>Preview upcoming improvements as soon as a verified Early Access build is opened for your device and region.</p>
+          <ul class="mini-list">
+            <li>Direct opt-in from the menu</li>
+            <li>No application form needed</li>
+          </ul>
         </article>
 
         <article class="glass-card interactive-glass channel-card reveal">
-          <span class="status-pill pill-indigo">Gated</span>
+          <span class="status-pill pill-indigo">Open or Gated</span>
           <h3>Closed Beta</h3>
-          <p>Request access through the in-app form, monitor Pending, Approved, Rejected, or Revoked status, and download once approved.</p>
+          <p>Supports both <strong>Open CB</strong> (direct tester access) and <strong>Application-Gated</strong> rounds managed by maintainers.</p>
+          <ul class="mini-list">
+            <li>Configurable in-app request form</li>
+            <li>Status tracking: Pending, Approved, Rejected, Revoked</li>
+          </ul>
         </article>
       </div>
     </section>
 
-    <section id="architecture" class="section-wrap split-section">
-      <div class="split-media glass-card interactive-glass reveal">
-        <img
-          src="assets/release-history.png"
-          alt="Offline release timeline paired with verification shield and battery safety indicator"
-          loading="lazy"
-          decoding="async"
-        />
+    <!-- Safety & Integrity -->
+    <section id="safety" class="section-wrap">
+      <div class="section-heading reveal">
+        <span class="eyebrow">Safety &amp; Integrity</span>
+        <h2>Built to protect every update</h2>
+        <p>Automatic safety gates ensure downloads remain trustworthy without exposing technical internals to users.</p>
       </div>
 
-      <div class="split-copy glass-card interactive-glass reveal">
-        <span class="eyebrow">Clean Architecture</span>
-        <h2>Layered for reliability &amp; clarity</h2>
-        <ul class="clean-list">
-          <li><strong>Presentation:</strong> Material 3 Jetpack Compose UI with light-sensing surfaces, dark/light palettes, and reduced-motion support.</li>
-          <li><strong>Domain:</strong> Deterministic update matching, live channel access gating, rollout checks, and integrity enforcement.</li>
-          <li><strong>Data &amp; Storage:</strong> Conditional caching, resumable downloads with mirror failover, and encrypted device-local preferences.</li>
-        </ul>
+      <div class="feature-grid">
+        <article class="glass-card interactive-glass feature-card reveal">
+          <div class="icon-badge badge-emerald" aria-hidden="true">&#10003;</div>
+          <h3>SHA-256 Verification</h3>
+          <p>Every package is checked for valid HTTPS delivery, non-zero size, and matching SHA-256 digest before and after download.</p>
+        </article>
+
+        <article class="glass-card interactive-glass feature-card reveal">
+          <div class="icon-badge badge-amber" aria-hidden="true">&#9889;</div>
+          <h3>30% Battery Requirement</h3>
+          <p>Friendly safety alerts prevent risky installs whenever battery charge falls below 30%, protecting against interrupted flashes.</p>
+        </article>
+
+        <article class="glass-card interactive-glass feature-card reveal">
+          <div class="icon-badge badge-cyan" aria-hidden="true">&#9729;</div>
+          <h3>Offline Release History</h3>
+          <p>Cached release metadata and past download records stay readable anytime, even offline or when rate-limited.</p>
+        </article>
+
+        <article class="glass-card interactive-glass feature-card reveal">
+          <div class="icon-badge badge-indigo" aria-hidden="true">&#128274;</div>
+          <h3>Strict Privacy Separation</h3>
+          <p>User views stay minimal and friendly. Protected admin tools, release publishing, and masked logs remain strictly separated.</p>
+        </article>
       </div>
     </section>
 
+    <!-- Offline Release History -->
+    <section id="history" class="section-wrap">
+      <div class="section-heading reveal">
+        <span class="eyebrow">Offline Release History</span>
+        <h2>Recent releases &amp; milestones</h2>
+        <p>Automatically displays recent public GitHub Releases when reachable, with safe fallback records when offline.</p>
+      </div>
+
+      <div class="history-list" id="historyListContainer"></div>
+    </section>
+
+    <!-- Screenshots -->
+    <section id="screenshots" class="section-wrap">
+      <div class="section-heading reveal">
+        <span class="eyebrow">Screenshots</span>
+        <h2>Inside the soft-glass experience</h2>
+        <p>Fluid, touch-reactive surfaces tuned for both dark and light themes with reduced-motion accessibility.</p>
+      </div>
+
+      <div class="screenshot-grid">
+        <figure class="glass-card interactive-glass shot-card reveal">
+          <img
+            src="assets/portal-overview.png"
+            alt="ROMsNquery system update portal overview with soft-glass status card"
+            loading="lazy"
+            decoding="async"
+          />
+          <figcaption>
+            <strong>Update Portal Overview</strong>
+            <span>Calm status summary, progress ring, and direct verified actions.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="glass-card interactive-glass shot-card reveal">
+          <img
+            src="assets/channels-flow.png"
+            alt="Visual diagram showing Stable, Early Access, and Closed Beta release channels"
+            loading="lazy"
+            decoding="async"
+          />
+          <figcaption>
+            <strong>Channel Access Flow</strong>
+            <span>Default Stable updates with opt-in Early Access and Closed Beta control.</span>
+          </figcaption>
+        </figure>
+
+        <figure class="glass-card interactive-glass shot-card reveal">
+          <img
+            src="assets/release-history.png"
+            alt="Offline release history timeline with verification shield and battery safety gauge"
+            loading="lazy"
+            decoding="async"
+          />
+          <figcaption>
+            <strong>History &amp; Safety Checks</strong>
+            <span>Offline-ready timeline paired with SHA-256 and 30% battery protection.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Quick Setup -->
     <section id="setup" class="section-wrap">
       <div class="setup-card glass-card interactive-glass reveal">
         <div>
-          <span class="eyebrow">Quick Setup</span>
-          <h2>Run locally in minutes</h2>
-          <p>Requires Android 7.0+ (API 24+) and Android Studio with JDK 17+. No hardcoded keys or secrets are included.</p>
+          <span class="eyebrow">Build Locally</span>
+          <h2>Ready for Android Studio</h2>
+          <p>Requires Android 7.0+ (API 24+) and JDK 17+. Zero hardcoded API keys, tokens, or personal credentials are bundled.</p>
         </div>
         <pre class="code-box"><code>./gradlew assembleDebug
 ./gradlew testDebugUnitTest</code></pre>
@@ -171,8 +319,8 @@
 
   <footer class="site-footer section-wrap">
     <div class="footer-inner glass-pill">
-      <span>OTA Forge &middot; Privacy-safe software update experience</span>
-      <span class="footer-muted">Static showcase &middot; Zero secrets &middot; Zero tracking</span>
+      <span>ROMsNquery &middot; Verified Android release portal</span>
+      <span class="footer-muted">Static GitHub Pages &middot; Zero secrets &middot; Privacy-first</span>
     </div>
   </footer>
 

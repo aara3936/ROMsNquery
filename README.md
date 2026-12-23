@@ -1,106 +1,107 @@
-# OTA Forge
+# ROMsNquery
 
-**OTA Forge** is a native Android software update and release management app designed for calm, transparent, and safety-first system updates. Built with Kotlin, Jetpack Compose, and Material 3, it features a soft-glass, touch-reactive interface that keeps the everyday user experience clean, fast, and privacy-safe.
+![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-0284c7?style=flat-square)
+![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20%26%20Material%203-4f46e5?style=flat-square)
+![Integrity](https://img.shields.io/badge/Integrity-SHA--256%20Verified-10b981?style=flat-square)
+![Safety](https://img.shields.io/badge/Safety-30%25%20Battery%20Gate-f59e0b?style=flat-square)
+![Secrets](https://img.shields.io/badge/Secrets-Zero%20Hardcoded%20Keys-0f172a?style=flat-square)
+
+**ROMsNquery** is a native Android software update and release portal app crafted with Kotlin, Jetpack Compose, and Material 3. It pairs a calm, soft-glass, touch-reactive interface with strict privacy separation, verified package delivery, offline release history, and flexible channel management across Stable, Early Access, and Closed Beta.
 
 <p align="center">
-  <img src="docs/assets/portal-overview.png" alt="OTA Forge soft-glass system update overview showing clean status cards and progress ring" width="100%" />
+  <img src="docs/assets/portal-overview.png" alt="ROMsNquery soft-glass system update overview showing status cards and progress ring" width="100%" />
 </p>
 
 ---
 
-## Overview
+## Feature Overview
 
-OTA Forge separates the consumer update experience from protected release management controls so everyday users only see clear update status, verified downloads, and helpful safety checks—never backend paths, raw logs, or developer internals.
-
-### At a Glance
-
-- **Privacy-Safe Update Experience** — Friendly status messages with zero repository details, raw logs, or technical diagnostics exposed to end users.
-- **Verified Delivery** — Every downloadable package undergoes integrity validation, HTTPS verification, non-zero size checks, and SHA-256 verification before and after download.
-- **Soft-Glass Adaptive Design** — Fluid, rounded frosted-glass surfaces with live pointer-reactive lighting, dark and light themes, reduced-motion support, and responsive phone/tablet layouts.
-
----
-
-## Key User Features
-
-### Release Channel Access Flow
+### Release Channels
 
 <p align="center">
-  <img src="docs/assets/channels-flow.png" alt="Three release tracks: Stable, Early Access, and Closed Beta connected in a soft-glass flow" width="100%" />
+  <img src="docs/assets/channels-flow.png" alt="ROMsNquery channel flow covering Stable, Early Access, and Closed Beta" width="100%" />
 </p>
 
-| Track | Availability | Access Flow |
+| Channel | Access Model | Description |
 | :--- | :--- | :--- |
-| **Stable** | Default track | Automatically checked for verified public builds tailored to your device and region. |
-| **Early Access** | Optional opt-in | Unlocks from the overflow menu whenever a verified Early Access build is open—**no application required**. |
-| **Closed Beta** | Application-gated | Opens only for approved testers. Submit a short in-app request, track review status (*Pending*, *Approved*, *Rejected*, or *Revoked*), and download once approved. |
+| **Stable** | Default | Automatically checked for verified public releases matched to your device and region. |
+| **Early Access** | Open Opt-In | Available from the overflow menu whenever a verified Early Access build is open—no application required. |
+| **Closed Beta** | Open CB or Application-Gated | Supports direct **Open CB** access or **Application-Gated** approval with a configurable in-app signup form (*Pending*, *Approved*, *Rejected*, *Revoked*). |
 
 ### Safety, Integrity & Offline Support
 
 <p align="center">
-  <img src="docs/assets/release-history.png" alt="Offline release history timeline with emerald verification shield and battery safety gauge" width="100%" />
+  <img src="docs/assets/release-history.png" alt="Offline release history timeline with SHA-256 verification shield and 30 percent battery gauge" width="100%" />
 </p>
 
-- **SHA-256 Integrity Verification** — Validates package checksums after download and supports checking local update files. Unverified, empty, zero-size, or non-HTTPS packages are automatically halted.
-- **30% Battery Safety Check** — Alerts users clearly when battery level drops below 30% so updates are installed safely.
-- **Offline Release History** — Keeps previously synced release details and download history viewable even when offline or on intermittent connections.
-- **Resumable Downloads & Mirror Failover** — Supports paused/resumed downloads with storage space pre-checks and automatic fallback mirrors.
-- **Background Update Alerts** — Optional periodic checks with clean system notifications.
-- **Strict Secret Redaction** — Sensitive values, keys, credentials, and personal identifiers are masked inside protected admin tooling and excluded from user views.
+- **SHA-256 Checksum Verification** — Verifies download integrity automatically and blocks missing, non-HTTPS, zero-byte, or unverified packages.
+- **30% Battery Safety Check** — Alerts users clearly and prevents risky installs whenever battery charge falls below 30%.
+- **Offline Release History** — Keeps cached release notes, metadata, and download history accessible offline or when network requests are rate-limited.
+- **Resumable Downloads & Mirror Failover** — Supports pause/resume downloads with storage checks and automatic fallback mirrors.
+- **Live Light-Sensing UI** — Soft-glass rounded surfaces with pointer/touch-reactive lighting, dark/light theme support, and reduced-motion accessibility.
+- **Release Portal Metrics** — Static release portal under `docs/` displays live GitHub Releases metadata, per-asset download counts, SHA-256 copy controls, and a clearly labeled estimated adoption indicator with safe cached fallback.
 
 ---
 
-## High-Level Architecture
+## User Portal vs. Developer Mode
 
-OTA Forge follows a clean, modular Android architecture:
+ROMsNquery keeps everyday user controls strictly separated from protected maintainer workflows:
 
-```text
-Presentation Layer (Jetpack Compose & Material 3)
-  ├── User Update Portal      — Default Stable check, optional track menu, history, and safety checks
-  ├── Protected Admin Portal  — Gated release controls, channel publishing, tester review, and masked diagnostics
-  └── Adaptive Design System  — Soft-glass surfaces, theme tokens, touch-reactive light, and reduced-motion support
-
-Domain Layer
-  ├── Update Resolution       — Device, region, build range, schedule, and rollout eligibility checks
-  ├── Channel Access Control  — Live Early Access open/lock state and Closed Beta approval/allowlist rules
-  └── Integrity Guard         — HTTPS, file size, halt status, and SHA-256 safety verification
-
-Data & Platform Layer
-  ├── Caching Network Client  — Conditional ETag caching and offline fallback for resilient checks
-  ├── Download Manager        — Resumable downloads, mirror failover, and local checksum verification
-  ├── Encrypted Local Storage — Device-local secure storage for user preferences and optional maintainer settings
-  └── Background Scheduler    — Battery- and network-aware periodic update checks and alerts
-```
+| Capability | User Portal | Developer Mode (Locked) |
+| :--- | :--- | :--- |
+| Check & download Stable updates | Yes | Yes |
+| Optional Early Access & Closed Beta menu | Yes (when open) | Yes (full controls) |
+| Friendly status messages & 30% battery warning | Yes | Yes |
+| Offline release history & SHA-256 checks | Yes | Yes |
+| Devices & Files management + Deleted / Restore | Hidden | Yes |
+| Beta Access (Open CB / Closed CB, applications, form schema) | Hidden | Yes |
+| Separate channel publish/unpublish controls | Hidden | Yes |
+| Masked Live Logs & Root Cause diagnostics | **Never shown** | Yes |
 
 ---
 
-## Quick Setup
+## Setup & Local Build
 
-### Requirements
+### Prerequisites
 - **Android Device / Emulator**: Android 7.0 (API 24) or higher
-- **Development Environment**: Android Studio with JDK 17+
+- **Toolchain**: Android Studio with JDK 17+
 
-### Build & Run Locally
+### Build & Test Commands
 
 ```bash
-# Build a debug APK
+# Build debug APK
 ./gradlew assembleDebug
 
 # Run unit tests
 ./gradlew testDebugUnitTest
 ```
 
-Open the project folder in Android Studio, allow Gradle sync to complete, and launch on a device or emulator. Optional maintainer integrations and any optional local keys are configured privately inside the app on the user's device and are never stored in version control.
+Open the project folder in Android Studio, let Gradle sync finish, and run on a device or emulator. Optional maintainer settings and any optional user-supplied API keys remain strictly local and encrypted on-device and are never stored in the repository.
 
 ---
 
-## Project Showcase Site
+## GitHub Pages Release Portal
 
-A lightweight, static landing page is available under `docs/` matching the app's soft-glass visual style. To publish it with **GitHub Pages**, open repository **Settings → Pages**, select the **`main`** branch and **`/docs`** folder, and save. No extra build step or authentication token is required.
+A responsive, soft-glass release portal lives under `docs/` with automatic deployment via `.github/workflows/pages.yml`.
+
+- Fetches latest public release metadata (tag, date, asset size, SHA-256, release notes, and cumulative downloads) from the GitHub Releases API when hosted on GitHub Pages.
+- Falls back cleanly to static cached metadata (`docs/data/latest.json`) when offline, running locally, or rate-limited.
+- Requires zero personal access tokens or hardcoded credentials.
+
+To enable deployment, open repository **Settings → Pages**, set **Source** to **GitHub Actions**, and run the **Deploy GitHub Pages** workflow (or push changes under `docs/`).
+
+---
+
+## Screenshots
+
+| Portal Overview | Release Channels | Offline History & Safety |
+| :---: | :---: | :---: |
+| <img src="docs/assets/portal-overview.png" alt="Portal overview screenshot" width="280" /> | <img src="docs/assets/channels-flow.png" alt="Release channels screenshot" width="280" /> | <img src="docs/assets/release-history.png" alt="Offline history and safety screenshot" width="280" /> |
 
 ---
 
 ## Privacy & Security
 
-- Zero hardcoded API keys, credentials, or personal identifiers are bundled in source or documentation.
-- Consumer views never display internal backend locations, raw responses, or sensitive headers.
-- Any optional assistant or maintainer credentials remain strictly device-local and encrypted.
+- No hardcoded Gemini API keys, personal access tokens, private repository URLs, or personal contact details are committed in source or documentation.
+- Consumer update views never display raw responses, headers, or internal backend paths.
+- Diagnostics inside protected Developer Mode automatically redact tokens, credentials, and sensitive identifiers.

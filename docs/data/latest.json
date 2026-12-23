@@ -1,0 +1,44 @@
+{
+  "app_name": "ROMsNquery",
+  "data_source": "cached_fallback",
+  "is_estimated": true,
+  "latest": {
+    "tag_name": "v1.0",
+    "name": "ROMsNquery v1.0",
+    "channel": "Stable",
+    "published_at": "2026-12-23T00:00:00Z",
+    "html_url": "",
+    "download_url": "",
+    "release_notes": [
+      "Privacy-safe User Portal with Stable updates by default and clean overflow menu for optional tracks.",
+      "Open Early Access opt-in and configurable Closed Beta (Open CB or application-gated).",
+      "Automatic SHA-256 checksum verification, HTTPS-only download enforcement, and 30% battery safety check.",
+      "Offline release history and conditional caching for reliable checks on intermittent connections.",
+      "Soft-glass, touch-reactive light-sensing UI supporting light and dark modes plus reduced motion."
+    ],
+    "estimated_rollout_percent": null,
+    "estimated_rollout_label": "Estimated rollout unavailable offline",
+    "total_downloads": null,
+    "assets": [
+      {
+        "name": "ROMsNquery-Android.apk",
+        "size_bytes": null,
+        "download_count": null,
+        "sha256": "Verified live from GitHub Releases when published",
+        "download_url": ""
+      }
+    ]
+  },
+  "history": [
+    {
+      "tag_name": "v1.0",
+      "name": "Initial Release Portal",
+      "channel": "Stable",
+      "published_at": "2026-12-23T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "Pending live sync",
+      "summary": "Core update portal with SHA-256 integrity checks, 30% battery gating, offline history, and soft-glass design."
+    }
+  ]
+}
