@@ -40,46 +40,6 @@
     }
   },
   {
-    "release_id": "clx1-in-incremental-100-to-105",
-    "build_id": "AP3A.261205.001",
-    "device": "clx1",
-    "region": "global",
-    "channel": "cb",
-    "type": "full",
-    "package_type": "full",
-    "from_incremental": "*",
-    "to_incremental": "105",
-    "android_version": "15",
-    "security_patch": "2026-12-05",
-    "rom_version": "ForgeOS 3.2",
-    "build_type": "user",
-    "rollout_slab": {
-      "start_percent": 50,
-      "end_percent": 100
-    },
-    "schedule_mode": "immediate",
-    "status": "scheduled",
-    "battery_min_percent": 30,
-    "network_policy": "wifi_and_cellular",
-    "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-    "size": 1424524,
-    "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15",
-    "download": {
-      "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-      "size": 1424524,
-      "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15"
-    },
-    "user_download": {
-      "available": false,
-      "title": "ForgeOS 3.2 • 105 (FULL ROM)",
-      "file_name": "838890ed0d7a43f6baad2cbca0bb59cc.zip",
-      "direct_url": "",
-      "size_bytes": 1424524,
-      "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15",
-      "unavailable_reason": "Release status is Scheduled"
-    }
-  },
-  {
     "release_id": "clx1-global-full-full-to-3",
     "build_id": "CL.23.12.26.VP1",
     "device": "clx1",
@@ -117,6 +77,45 @@
       "direct_url": "https://gauss-componentotamanual.allawnofs.com/remove-d95de2fd5914fb81d2e6fa8d6d2ab48c/component-ota/25/04/24/5520b98b7a7a4d7493141896053b0a6e.zip",
       "size_bytes": 1163458,
       "sha256": "52af8ae338495fcb992acba63b28eed29be889d1ff847615e9dfdd573e9c0589"
+    }
+  },
+  {
+    "release_id": "clx1-in-incremental-100-to-105",
+    "build_id": "AP3A.261205.001",
+    "device": "clx1",
+    "region": "global",
+    "channel": "cb",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "105",
+    "android_version": "15",
+    "security_patch": "2026-12-05",
+    "rom_version": "ForgeOS 3.2",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
+    "size": 1424524,
+    "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15",
+    "download": {
+      "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
+      "size": 1424524,
+      "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15"
+    },
+    "user_download": {
+      "available": true,
+      "title": "ForgeOS 3.2 • 105 (FULL ROM)",
+      "file_name": "838890ed0d7a43f6baad2cbca0bb59cc.zip",
+      "direct_url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
+      "size_bytes": 1424524,
+      "sha256": "edf7776a6e5a44a1b42558b939d535ba9251e7baa2484f3af5f5acb09e4cab15"
     }
   }
 ]
