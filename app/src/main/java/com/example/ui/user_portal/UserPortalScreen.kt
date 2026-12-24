@@ -473,6 +473,7 @@ fun UserPortalScreen(
               application = betaApplication,
               isAllowlisted = betaAllowlisted,
               isOpenCb = isOpenCb,
+              acceptingApplications = matchedTrackControl?.acceptingApplications ?: true,
               onOpenApplicationForm = onOpenApplicationForm,
               onRefreshStatus = onCheckUpdates,
               onSwitchToStable = {

@@ -44,16 +44,16 @@ enum class PortalRoute(val routeSlug: String, val label: String) {
 }
 
 enum class DeveloperSection(val label: String, val navLabel: String) {
-  SETUP("Setup & Logs", "Setup"),
-  DEVICES("Devices & Files", "Devices & Files"),
-  AUTHORING("Create Release", "Create"),
+  SETUP("Setup", "Setup"),
+  DEVICES("Devices", "Devices"),
+  AUTHORING("Build", "Build"),
   ROLLOUT("Releases", "Releases"),
-  QUERIES("Search Updates", "Search"),
-  HEALTH("Beta Access", "Beta Access"),
+  QUERIES("Search", "Search"),
+  HEALTH("Beta", "Beta"),
   ASSISTANT("AI Helper", "AI");
 
   companion object {
-    /** Clean 3-tab primary navigation for Developer Mode (no overlapping jargon). */
+    /** Clean 3-tab primary navigation for Developer Mode (short labels, zero truncation). */
     val PRIMARY_SECTIONS: List<DeveloperSection> = listOf(DEVICES, HEALTH, ROLLOUT)
   }
 }
@@ -413,8 +413,14 @@ data class OtaForgeUiState(
   val portalRoute: PortalRoute = PortalRoute.ENTRY,
   val isDarkTheme: Boolean = true,
   val showDiagnosticsSheet: Boolean = false,
+  val showWhatsNewDialog: Boolean = false,
+  val whatsNewDismissedVersion: String = "",
   val gitHubConfig: GitHubConfig = GitHubConfig(),
   val updater: UpdaterUiState = UpdaterUiState(),
   val admin: AdminUiState = AdminUiState(),
   val downloads: DownloadManagerState = DownloadManagerState(),
-)
+) {
+  companion object {
+    const val CURRENT_APP_UPDATE_VERSION = "2.0"
+  }
+}

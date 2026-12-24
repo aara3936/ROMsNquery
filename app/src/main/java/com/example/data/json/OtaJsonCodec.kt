@@ -898,6 +898,7 @@ object OtaJsonCodec {
           put("published", ctrl.closedBetaPublished)
           put("locked", ctrl.closedBetaLocked)
           put("open_mode", ctrl.closedBetaOpenMode)
+          put("accepting_applications", ctrl.acceptingApplications)
           if (ctrl.closedBetaReleaseId.isNotBlank()) put("release_id", ctrl.closedBetaReleaseId)
           val allowArr = JSONArray()
           ctrl.closedBetaAllowlist
@@ -934,6 +935,7 @@ object OtaJsonCodec {
       closedBetaPublished = closedObj?.optBoolean("published", false) ?: o.optBoolean("closed_beta_published", false),
       closedBetaLocked = closedObj?.optBoolean("locked", true) ?: o.optBoolean("closed_beta_locked", true),
       closedBetaOpenMode = closedObj?.optBoolean("open_mode", false) ?: o.optBoolean("closed_beta_open_mode", false),
+      acceptingApplications = closedObj?.optBoolean("accepting_applications", true) ?: o.optBoolean("accepting_applications", true),
       closedBetaReleaseId = closedObj?.optString("release_id") ?: o.optString("closed_beta_release_id"),
       closedBetaAllowlist = allowlist,
       updatedAt = o.optString("updated_at", o.optString("updatedAt")),

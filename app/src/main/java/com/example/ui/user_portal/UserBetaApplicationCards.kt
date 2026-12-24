@@ -196,6 +196,7 @@ internal fun BetaEnrollmentBannerCard(
   application: BetaApplication?,
   isAllowlisted: Boolean = false,
   isOpenCb: Boolean = false,
+  acceptingApplications: Boolean = true,
   onOpenApplicationForm: (ReleaseChannel) -> Unit,
   onRefreshStatus: () -> Unit,
   onSwitchToStable: () -> Unit,
@@ -245,6 +246,13 @@ internal fun BetaEnrollmentBannerCard(
           "REJECTED",
           StatusCoral,
           Icons.Filled.Warning,
+        )
+      !acceptingApplications ->
+        Quad(
+          "$trackName Applications Paused",
+          "PAUSED",
+          StatusAmber,
+          Icons.Filled.HourglassTop,
         )
       else ->
         Quad(
@@ -377,6 +385,31 @@ internal fun BetaEnrollmentBannerCard(
             contentPadding = PaddingValues(horizontal = 12.dp),
           ) {
             Text("Apply Again")
+          }
+        }
+      }
+      !acceptingApplications -> {
+        Text(
+          text =
+            "New applications for $trackName are currently paused. Check back later or switch to Stable updates.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ForgeOutlinedButton(
+            onClick = onRefreshStatus,
+            modifier = Modifier.testTag("refresh_beta_status_button"),
+          ) {
+            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Refresh Status")
+          }
+          ForgeButton(onClick = onSwitchToStable) {
+            Text("Use Stable")
           }
         }
       }

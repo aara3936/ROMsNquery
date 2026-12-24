@@ -207,6 +207,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val savedBetaFormSchema = configStore.loadBetaFormSchema()
       val (savedAppName, savedAppEmail) = configStore.loadApplicantIdentity()
       val savedAppHandle = configStore.loadApplicantHandle()
+      val savedWhatsNewDismissed = configStore.loadWhatsNewDismissedVersion()
       customPinHash = configStore.loadCustomPinHash()
       val (incHistory, fullHistory) = configStore.loadDownloadHistory()
       downloadManager.restoreHistory(incHistory, fullHistory)
@@ -245,6 +246,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       _uiState.update { state ->
         state.copy(
           isDarkTheme = savedDarkTheme,
+          whatsNewDismissedVersion = savedWhatsNewDismissed,
+          showWhatsNewDialog = savedWhatsNewDismissed != OtaForgeUiState.CURRENT_APP_UPDATE_VERSION,
           gitHubConfig = initialConfig,
           updater =
             state.updater.copy(
@@ -375,6 +378,23 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     viewModelScope.launch { configStore.saveIsDarkTheme(next) }
   }
 
+  fun openWhatsNew() {
+    _uiState.update { it.copy(showWhatsNewDialog = true) }
+  }
+
+  fun dismissWhatsNew(dontShowAgain: Boolean) {
+    val currentVersion = OtaForgeUiState.CURRENT_APP_UPDATE_VERSION
+    _uiState.update {
+      it.copy(
+        showWhatsNewDialog = false,
+        whatsNewDismissedVersion = if (dontShowAgain) currentVersion else it.whatsNewDismissedVersion,
+      )
+    }
+    if (dontShowAgain) {
+      viewModelScope.launch { configStore.saveWhatsNewDismissedVersion(currentVersion) }
+    }
+  }
+
   fun setHideDeveloperEntry(hidden: Boolean) {
     touchDeveloperActivity()
     _uiState.update { it.copy(admin = it.admin.copy(hideDeveloperEntry = hidden)) }
@@ -427,7 +447,6 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
             )
         )
       }
-      emitMessage("Developer Portal unlocked")
       aiHandler.refreshAuditReport()
       val cfg = _uiState.value.gitHubConfig
       if (cfg.isValidRepoConfig()) {

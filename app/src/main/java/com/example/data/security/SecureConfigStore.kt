@@ -92,6 +92,7 @@ class SecureConfigStore(private val context: Context) {
     val LAST_APPLICANT_NAME = stringPreferencesKey("last_applicant_name")
     val LAST_APPLICANT_EMAIL = stringPreferencesKey("last_applicant_email")
     val LAST_APPLICANT_HANDLE = stringPreferencesKey("last_applicant_handle")
+    val WHATS_NEW_DISMISSED_VERSION = stringPreferencesKey("whats_new_dismissed_version")
   }
 
   data class ExtendedUpdaterContext(
@@ -515,6 +516,15 @@ class SecureConfigStore(private val context: Context) {
     val raw = context.otaDataStore.data.first()[Keys.BETA_FORM_SCHEMA_JSON] ?: return BetaFormSchema()
     return OtaJsonCodec.parseBetaFormSchema(raw)
   }
+
+  suspend fun saveWhatsNewDismissedVersion(version: String) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.WHATS_NEW_DISMISSED_VERSION] = version.trim()
+    }
+  }
+
+  suspend fun loadWhatsNewDismissedVersion(): String =
+    context.otaDataStore.data.first()[Keys.WHATS_NEW_DISMISSED_VERSION] ?: ""
 
   private fun getOrCreateAesKey(): SecretKey {
     val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

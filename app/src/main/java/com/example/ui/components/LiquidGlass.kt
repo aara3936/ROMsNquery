@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -345,7 +346,10 @@ fun LiquidGlassBackdrop(
   val pointerOrbSecondary =
     if (isDarkTheme) IndigoSecondaryDark.copy(alpha = 0.14f) else IndigoSecondaryLight.copy(alpha = 0.08f)
 
-  CompositionLocalProvider(LocalLiveLightState provides liveLight) {
+  CompositionLocalProvider(
+    LocalLiveLightState provides liveLight,
+    LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+  ) {
     Box(
       modifier =
         modifier
@@ -549,7 +553,11 @@ fun LiquidGlassSurface(
               )
             }
             .padding(contentPadding),
-        content = content,
+        content = {
+          CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            content()
+          }
+        },
       )
     }
   }
@@ -644,7 +652,11 @@ fun FloatingGlassBarSurface(
       Box(
         modifier =
           Modifier.background(Brush.linearGradient(colors = listOf(fillTop, fillMid, fillBottom))),
-        content = content,
+        content = {
+          CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            content()
+          }
+        },
       )
     }
   }

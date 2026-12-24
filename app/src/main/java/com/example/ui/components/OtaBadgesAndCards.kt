@@ -77,96 +77,81 @@ import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeSnappySpring
 
 /**
- * Crisp scalable vector brand emblem for OTA Forge headers and lock screens,
- * mirroring the adaptive launcher icon's rounded-hex glass aesthetic and upward OTA chevron + arcs.
+ * Minimal crisp geometric OTA icon for headers and lock screens:
+ * translucent dark-glass rounded tile with concentric broadcast arc and sharp upward update chevron.
  */
 @Composable
 fun OtaForgeBrandMark(
   modifier: Modifier = Modifier,
   size: Dp = 40.dp,
 ) {
-  val corner = size * 0.28f
+  val corner = size * 0.30f
+  val primaryAccent = MaterialTheme.colorScheme.primary
   Surface(
     modifier = modifier.size(size),
     shape = RoundedCornerShape(corner),
-    color = Color(0xFF0F1A2E),
+    color = Color(0xFF0C1526),
     border =
       BorderStroke(
         width = 1.dp,
         brush =
           Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.36f), Color(0xFF38BDF8).copy(alpha = 0.45f)),
+            colors = listOf(Color.White.copy(alpha = 0.42f), primaryAccent.copy(alpha = 0.52f)),
           ),
       ),
     tonalElevation = 0.dp,
   ) {
-    Canvas(modifier = Modifier.size(size).padding(size * 0.16f)) {
+    Canvas(modifier = Modifier.size(size).padding(size * 0.20f)) {
       val w = this.size.width
       val h = this.size.height
       if (w <= 1f || h <= 1f) return@Canvas
       val cx = w / 2f
 
+      // Subtle diagonal glass highlight across upper half
       drawRoundRect(
         brush =
           Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
+            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
           ),
         topLeft = Offset.Zero,
-        size = Size(w, h * 0.5f),
-        cornerRadius = CornerRadius(w * 0.20f, w * 0.20f),
+        size = Size(w, h * 0.48f),
+        cornerRadius = CornerRadius(w * 0.24f, w * 0.24f),
       )
 
-      val outerStroke = (w * 0.105f).coerceAtLeast(1.8f)
+      // Minimal geometric signal arc
+      val strokePx = (w * 0.115f).coerceAtLeast(1.8f)
       drawArc(
-        color = Color(0xFF38BDF8),
-        startAngle = 205f,
-        sweepAngle = 130f,
+        color = Color(0xFF56CCF2),
+        startAngle = 210f,
+        sweepAngle = 120f,
         useCenter = false,
-        topLeft = Offset(w * 0.10f, h * 0.08f),
+        topLeft = Offset(w * 0.10f, h * 0.10f),
         size = Size(w * 0.80f, h * 0.80f),
-        style = Stroke(width = outerStroke, cap = StrokeCap.Round),
+        style = Stroke(width = strokePx, cap = StrokeCap.Round),
       )
 
-      val innerStroke = (w * 0.095f).coerceAtLeast(1.5f)
-      drawArc(
+      // Crisp upward OTA update arrow (shaft + minimal chevron)
+      val shaftBottom = h * 0.86f
+      val arrowTip = h * 0.34f
+      drawLine(
         color = Color(0xFFF8FAFC),
-        startAngle = 212f,
-        sweepAngle = 116f,
-        useCenter = false,
-        topLeft = Offset(w * 0.22f, h * 0.20f),
-        size = Size(w * 0.56f, h * 0.56f),
-        style = Stroke(width = innerStroke, cap = StrokeCap.Round),
+        start = Offset(cx, shaftBottom),
+        end = Offset(cx, arrowTip),
+        strokeWidth = strokePx,
+        cap = StrokeCap.Round,
       )
-
-      val cyanChevron =
+      val arrowHead =
         Path().apply {
-          moveTo(cx - w * 0.24f, h * 0.71f)
-          lineTo(cx, h * 0.43f)
-          lineTo(cx + w * 0.24f, h * 0.71f)
+          moveTo(cx - w * 0.25f, h * 0.58f)
+          lineTo(cx, arrowTip)
+          lineTo(cx + w * 0.25f, h * 0.58f)
         }
       drawPath(
-        path = cyanChevron,
-        color = Color(0xFF38BDF8),
-        style =
-          Stroke(
-            width = (w * 0.135f).coerceAtLeast(2.2f),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-          ),
-      )
-
-      val whiteChevron =
-        Path().apply {
-          moveTo(cx - w * 0.22f, h * 0.90f)
-          lineTo(cx, h * 0.65f)
-          lineTo(cx + w * 0.22f, h * 0.90f)
-        }
-      drawPath(
-        path = whiteChevron,
+        path = arrowHead,
         color = Color(0xFFF8FAFC),
         style =
           Stroke(
-            width = (w * 0.125f).coerceAtLeast(2.0f),
+            width = strokePx,
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
           ),
@@ -746,14 +731,14 @@ fun WorkflowStepBanner(
               .testTag("workflow_step_${sec.name.lowercase()}"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier.padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
           ) {
             Surface(
-              shape = RoundedCornerShape(8.dp),
+              shape = RoundedCornerShape(6.dp),
               color = accent.copy(alpha = if (selected || done) 0.22f else 0.12f),
-              modifier = Modifier.size(20.dp),
+              modifier = Modifier.size(18.dp),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 if (done) {
@@ -761,7 +746,7 @@ fun WorkflowStepBanner(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
                     tint = StatusEmerald,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(12.dp),
                   )
                 } else {
                   Text(
@@ -772,15 +757,24 @@ fun WorkflowStepBanner(
                 }
               }
             }
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            val stepLabel =
+              when (sec) {
+                DeveloperSection.SETUP -> "Setup"
+                DeveloperSection.DEVICES -> "Devices"
+                DeveloperSection.AUTHORING -> "Build"
+                DeveloperSection.ROLLOUT -> "Release"
+                else -> sec.navLabel
+              }
             Text(
-              text = sec.navLabel,
+              text = stepLabel,
               style =
                 MaterialTheme.typography.labelSmall.copy(
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 ),
               color = if (selected) MaterialTheme.colorScheme.onSurface else accent,
               maxLines = 1,
+              softWrap = false,
               overflow = TextOverflow.Ellipsis,
             )
           }

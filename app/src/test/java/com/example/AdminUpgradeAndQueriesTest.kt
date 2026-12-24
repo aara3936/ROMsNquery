@@ -121,9 +121,11 @@ class AdminUpgradeAndQueriesTest {
       listOf(DeveloperSection.DEVICES, DeveloperSection.HEALTH, DeveloperSection.ROLLOUT),
       primary,
     )
-    assertEquals("Devices & Files", DeveloperSection.DEVICES.label)
-    assertEquals("Beta Access", DeveloperSection.HEALTH.label)
+    assertEquals("Devices", DeveloperSection.DEVICES.label)
+    assertEquals("Beta", DeveloperSection.HEALTH.label)
     assertEquals("Releases", DeveloperSection.ROLLOUT.label)
+    assertEquals("Setup", DeveloperSection.SETUP.label)
+    assertEquals("Build", DeveloperSection.AUTHORING.label)
     assertEquals(7, DeveloperSection.entries.size)
 
     val shellFile = File("src/main/java/com/example/ui/developer_portal/DeveloperPortalShell.kt")
@@ -993,5 +995,48 @@ class AdminUpgradeAndQueriesTest {
     val parsedBundle = OtaJsonCodec.parseAccessControlBundle(bundleJson).getOrThrow()
     assertEquals("Join X10 Closed Beta", parsedBundle.betaFormSchema.title)
     assertFalse(parsedBundle.betaFormSchema.requireName)
+  }
+
+  @Test
+  fun v2Rewrite_acceptingApplicationsRoundTrip_whatsNewVersion_andGlassContrastContract() {
+    val pausedControl =
+      TrackControlState(
+        device = "x10",
+        region = "gl",
+        acceptingApplications = false,
+      )
+    val serialized =
+      OtaJsonCodec.serializeAccessControlBundle(
+        AccessControlBundle(trackControls = listOf(pausedControl))
+      )
+    assertTrue(serialized.contains("accepting_applications"))
+    val parsed = OtaJsonCodec.parseAccessControlBundle(serialized).getOrThrow()
+    assertFalse(parsed.trackControls.first().acceptingApplications)
+
+    // Backward compat: older JSON omitting accepting_applications defaults to true
+    val legacyJson =
+      """{"schema":"otaforge.beta_applications.v2","track_controls":[{"device":"x10","region":"gl","closed_beta":{"enabled":true,"published":true,"locked":false}}],"applications":[]}"""
+    val parsedLegacy = OtaJsonCodec.parseAccessControlBundle(legacyJson).getOrThrow()
+    assertTrue(parsedLegacy.trackControls.first().acceptingApplications)
+
+    // What's New v2.0 metadata & side button presence
+    assertEquals("2.0", com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
+    val mainActivity = File("src/main/java/com/example/MainActivity.kt").readText()
+    assertTrue(mainActivity.contains("WhatsNewDialog"))
+    assertTrue(mainActivity.contains("WhatsNewSideButton"))
+
+    // Contrast regression guards: glass containers & icon buttons enforce high-contrast onSurface
+    val liquidGlass = File("src/main/java/com/example/ui/components/LiquidGlass.kt").readText()
+    val occurrences =
+      Regex("LocalContentColor provides MaterialTheme\\.colorScheme\\.onSurface")
+        .findAll(liquidGlass)
+        .count()
+    assertTrue("Expected LocalContentColor provided in backdrop, surface, and floating bar", occurrences >= 3)
+
+    val controls = File("src/main/java/com/example/ui/components/ForgeGlassControls.kt").readText()
+    assertTrue(controls.contains("contentColor = MaterialTheme.colorScheme.onSurface"))
+
+    val vm = File("src/main/java/com/example/ui/OtaForgeViewModel.kt").readText()
+    assertFalse("Noisy unlock snackbar must be removed", vm.contains("emitMessage(\"Developer Portal unlocked\")"))
   }
 }

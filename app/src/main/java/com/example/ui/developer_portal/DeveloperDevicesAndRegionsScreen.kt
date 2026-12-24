@@ -555,7 +555,8 @@ fun DeveloperDevicesAndRegionsScreen(
           Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
               text = "${device.displayName} (${device.codename})",
-              style = MaterialTheme.typography.titleSmall,
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
               text = "${device.soc} • ${device.partitionNotes} • Dynamic=${device.dynamicPartitions}",

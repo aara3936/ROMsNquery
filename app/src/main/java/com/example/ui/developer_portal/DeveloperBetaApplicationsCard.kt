@@ -206,18 +206,92 @@ internal fun DeveloperBetaApplicationsCard(
       if (statusFilter == null) applications else applications.filter { it.status == statusFilter }
     }
 
+  val totalApprovedReach = approvedCount + activeControl.closedBetaAllowlist.size
+
   SectionCard(
-    title = "Early Access & Closed Beta Controls",
-    subtitle = "Manage open Early Access, application-gated Closed Beta, allowlists, and GitHub live sync.",
+    title = "Beta & Early Access Lifecycle",
+    subtitle = "4 clear steps: Control -> Submit -> Review -> Publish live to /user.",
     badges = {
+      StatusBadge(
+        text = if (activeControl.acceptingApplications) "Accepting Apps" else "Apps Paused",
+        color = if (activeControl.acceptingApplications) StatusEmerald else StatusAmber,
+      )
       if (pendingCount > 0) StatusBadge("$pendingCount Pending", StatusAmber)
-      if (approvedCount > 0) StatusBadge("$approvedCount Approved", StatusEmerald)
+      StatusBadge("$totalApprovedReach Approved", if (totalApprovedReach > 0) StatusEmerald else MaterialTheme.colorScheme.primary)
     },
     trailing = {
       Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
     },
   ) {
-    // 1. Live Sync Controls
+    // 4-Step Visual Lifecycle Strip
+    val step1Active = activeControl.acceptingApplications || activeControl.earlyAccessEnabled
+    val step2Active = applications.isNotEmpty() || activeControl.acceptingApplications
+    val step3Active = totalApprovedReach > 0
+    val step4Active =
+      (activeControl.earlyAccessPublished && !activeControl.earlyAccessLocked) ||
+        (activeControl.closedBetaPublished && !activeControl.closedBetaLocked)
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      LifecycleStepPill("1. Control", step1Active, if (step1Active) StatusEmerald else StatusAmber)
+      LifecycleStepPill("2. Submit", step2Active, if (applications.isNotEmpty()) StatusEmerald else MaterialTheme.colorScheme.primary)
+      LifecycleStepPill("3. Review", step3Active, if (pendingCount > 0) StatusAmber else StatusEmerald)
+      LifecycleStepPill("4. Publish", step4Active, if (step4Active) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    Spacer(modifier = Modifier.height(12.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+    Spacer(modifier = Modifier.height(12.dp))
+
+    // Step 1 Header: Developer Control
+    Text(
+      text = "Step 1 • Developer Control",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Surface(
+      shape = ForgeShapeTokens.Small,
+      color = (if (activeControl.acceptingApplications) StatusEmerald else StatusAmber).copy(alpha = 0.10f),
+      border = BorderStroke(1.dp, (if (activeControl.acceptingApplications) StatusEmerald else StatusAmber).copy(alpha = 0.36f)),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+          Text(
+            text = if (activeControl.acceptingApplications) "Accepting Beta Applications" else "Beta Applications Paused",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text =
+              if (activeControl.acceptingApplications) "Users can submit the form in /user right now."
+              else "Apply button is paused in /user while you review existing requests.",
+            style = SystemFontCaption,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        ForgeSwitch(
+          checked = activeControl.acceptingApplications,
+          onCheckedChange = { accepting ->
+            onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+              curr.copy(acceptingApplications = accepting)
+            }
+          },
+          glowColor = if (activeControl.acceptingApplications) StatusEmerald else StatusAmber,
+          modifier = Modifier.testTag("toggle_accepting_applications"),
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+    // Live Sync Controls
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -265,6 +339,7 @@ internal fun DeveloperBetaApplicationsCard(
     Text(
       text = "Target Device & Region",
       style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+      color = MaterialTheme.colorScheme.onSurface,
     )
     Spacer(modifier = Modifier.height(6.dp))
     Row(
@@ -341,8 +416,9 @@ internal fun DeveloperBetaApplicationsCard(
             Icon(Icons.Filled.Science, contentDescription = null, tint = earlyStatusColor, modifier = Modifier.size(18.dp))
             Column {
               Text(
-                text = "Early Access (early_access)",
+                text = "Open Opt-In (Early Access)",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
                 text = "Open opt-in • No application form required",
@@ -464,8 +540,9 @@ internal fun DeveloperBetaApplicationsCard(
             Icon(Icons.Filled.Lock, contentDescription = null, tint = closedStatusColor, modifier = Modifier.size(18.dp))
             Column {
               Text(
-                text = "Closed Beta (closed_beta)",
+                text = "Application-Gated (Closed Beta)",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
                 text = "Application-gated • Allowlist (${activeControl.closedBetaAllowlist.size} selected)",
@@ -643,10 +720,11 @@ internal fun DeveloperBetaApplicationsCard(
     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     Spacer(modifier = Modifier.height(12.dp))
 
-    // 5. Closed Beta Applications Review Queue
+    // Step 3: Review & Select Queue
     Text(
-      text = "Applications Queue (${applications.size})",
-      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+      text = "Step 3 • Review & Select (${applications.size} apps • $totalApprovedReach approved)",
+      style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.onSurface,
     )
     Spacer(modifier = Modifier.height(8.dp))
     FlowRow(
@@ -845,10 +923,10 @@ internal fun DeveloperBetaApplicationsCard(
     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     Spacer(modifier = Modifier.height(12.dp))
 
-    // 6. Configurable Closed Beta Application Form Schema
+    // Step 2: Configurable User Submission Form Schema
     CollapsibleSection(
-      title = "Closed Beta Form Fields",
-      subtitle = "Customize which fields are shown or required in the User Portal application dialog",
+      title = "Step 2 • User Submission Form Fields",
+      subtitle = "Customize device, region, build, contact, and note fields shown in /user",
       badgeText = "SCHEMA",
       badgeColor = MaterialTheme.colorScheme.primary,
       initiallyExpanded = false,
@@ -962,6 +1040,27 @@ private fun SchemaToggleRow(
       modifier = Modifier.weight(1f).padding(end = 8.dp),
     )
     ForgeSwitch(checked = checked, onCheckedChange = onCheckedChange)
+  }
+}
+
+@Composable
+private fun LifecycleStepPill(
+  label: String,
+  active: Boolean,
+  accent: androidx.compose.ui.graphics.Color,
+) {
+  Surface(
+    shape = ForgeShapeTokens.ExtraSmall,
+    color = if (active) accent.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    border = BorderStroke(1.dp, if (active) accent.copy(alpha = 0.50f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+      color = if (active) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+    )
   }
 }
 

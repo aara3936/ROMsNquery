@@ -602,6 +602,7 @@ data class TrackControlState(
   val closedBetaPublished: Boolean = false,
   val closedBetaLocked: Boolean = true,
   val closedBetaOpenMode: Boolean = false,
+  val acceptingApplications: Boolean = true,
   val closedBetaReleaseId: String = "",
   val closedBetaAllowlist: List<String> = emptyList(),
   val updatedAt: String = "",

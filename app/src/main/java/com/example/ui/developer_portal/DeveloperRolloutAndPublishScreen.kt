@@ -231,7 +231,11 @@ fun DeveloperRolloutAndPublishScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("Stable Channel", style = MaterialTheme.typography.titleSmall)
+                Text(
+                  text = "Stable Channel",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(
                   text =
                     when {
@@ -264,7 +268,11 @@ fun DeveloperRolloutAndPublishScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("Early Access Channel", style = MaterialTheme.typography.titleSmall)
+                Text(
+                  text = "Early Access Channel",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(
                   text = if (ctrl.earlyAccessPublished && !ctrl.earlyAccessLocked) "Published (open opt-in)" else "Unpublished / locked",
                   style = MaterialTheme.typography.bodySmall,
@@ -295,7 +303,11 @@ fun DeveloperRolloutAndPublishScreen(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("Closed Beta Channel", style = MaterialTheme.typography.titleSmall)
+                Text(
+                  text = "Closed Beta Channel",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
                 val cbMode = if (ctrl.closedBetaOpenMode) "Open CB" else "Application-gated"
                 Text(
                   text = if (ctrl.closedBetaPublished && !ctrl.closedBetaLocked) "Published ($cbMode)" else "Unpublished / locked",

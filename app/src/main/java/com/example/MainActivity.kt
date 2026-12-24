@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
@@ -66,6 +67,8 @@ import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.OtaDiagnosticsSheet
 import com.example.ui.components.OtaForgeBrandMark
 import com.example.ui.components.OtaGuideDialog
+import com.example.ui.components.WhatsNewDialog
+import com.example.ui.components.WhatsNewSideButton
 import com.example.ui.developer_portal.DeveloperPortalShell
 import com.example.ui.entry.PortalEntryScreen
 import com.example.ui.theme.ForgeShapeTokens
@@ -168,6 +171,14 @@ fun OtaForgeRootScreen(
     )
   }
 
+  if (uiState.showWhatsNewDialog) {
+    WhatsNewDialog(
+      initiallyDontShowAgain =
+        uiState.whatsNewDismissedVersion == com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION,
+      onDismiss = viewModel::dismissWhatsNew,
+    )
+  }
+
   LiquidGlassBackdrop(isDarkTheme = isDarkTheme, modifier = Modifier.fillMaxSize()) {
     AnimatedContent(
       targetState = uiState.portalRoute,
@@ -185,16 +196,22 @@ fun OtaForgeRootScreen(
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
           ) { innerPadding ->
-            PortalEntryScreen(
-              config = uiState.gitHubConfig,
-              deviceCount = uiState.admin.devices.size,
-              regionCount = uiState.admin.regions.size,
-              hideDeveloperEntry = uiState.admin.hideDeveloperEntry,
-              isDarkTheme = isDarkTheme,
-              onToggleTheme = viewModel::toggleDarkTheme,
-              onSelectPortal = viewModel::navigateToPortal,
-              modifier = Modifier.padding(innerPadding),
-            )
+            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+              PortalEntryScreen(
+                config = uiState.gitHubConfig,
+                deviceCount = uiState.admin.devices.size,
+                regionCount = uiState.admin.regions.size,
+                hideDeveloperEntry = uiState.admin.hideDeveloperEntry,
+                isDarkTheme = isDarkTheme,
+                onToggleTheme = viewModel::toggleDarkTheme,
+                onSelectPortal = viewModel::navigateToPortal,
+                modifier = Modifier.fillMaxSize(),
+              )
+              WhatsNewSideButton(
+                onClick = viewModel::openWhatsNew,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 22.dp),
+              )
+            }
           }
         }
 
@@ -346,6 +363,16 @@ fun OtaForgeRootScreen(
                       }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                      ForgeIconButton(
+                        onClick = viewModel::openWhatsNew,
+                        glowColor = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("user_whats_new_button"),
+                      ) {
+                        Icon(
+                          imageVector = Icons.Filled.AutoAwesome,
+                          contentDescription = "Open What's New",
+                        )
+                      }
                       ForgeIconButton(
                         onClick = viewModel::toggleDarkTheme,
                         glowColor = MaterialTheme.colorScheme.primary,

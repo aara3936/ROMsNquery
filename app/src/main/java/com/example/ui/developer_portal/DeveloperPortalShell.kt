@@ -222,13 +222,14 @@ fun DeveloperPortalShell(
                       text =
                         if (config.isValidRepoConfig()) "${config.owner}/${config.repo}"
                         else "GitHub Unconfigured",
-                      style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily),
+                      style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onSurface,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                     )
                   }
                   Text(
-                    text = "/developer • ${admin.section.label}",
+                    text = "Developer • ${admin.section.label}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -443,6 +444,7 @@ fun DeveloperPortalShell(
                         Text(
                           text = "Developer Mode",
                           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                          color = MaterialTheme.colorScheme.onSurface,
                         )
                         if (unsavedCount > 0) {
                           StatusBadge("$unsavedCount Unsaved", StatusAmber)
