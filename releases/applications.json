@@ -1,32 +1,50 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-24T16:31:38Z",
+  "updated_at": "2026-12-24T16:34:06Z",
   "track_controls": [
     {
       "device": "clx1",
       "region": "global",
       "early_access": {
-        "enabled": true,
-        "published": true,
-        "locked": false,
-        "release_id": "clx1-global-full-full-to-2"
-      },
-      "closed_beta": {
         "enabled": false,
         "published": true,
         "locked": true,
+        "release_id": "clx1-global-full-full-to-2"
+      },
+      "closed_beta": {
+        "enabled": true,
+        "published": true,
+        "locked": false,
         "open_mode": true,
         "accepting_applications": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-24T15:52:04Z"
+      "updated_at": "2026-12-24T16:33:58Z"
     },
     {
       "device": "clx1",
       "region": "in",
       "early_access": {
+        "enabled": false,
+        "published": true,
+        "locked": true
+      },
+      "closed_beta": {
         "enabled": true,
         "published": true,
+        "locked": false,
+        "open_mode": true,
+        "accepting_applications": true,
+        "allowlist": []
+      },
+      "updated_at": "2026-12-24T16:33:41Z"
+    },
+    {
+      "device": "hnnic-m1",
+      "region": "in",
+      "early_access": {
+        "enabled": true,
+        "published": false,
         "locked": false
       },
       "closed_beta": {
@@ -37,7 +55,7 @@
         "accepting_applications": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-24T12:55:34Z"
+      "updated_at": "2026-12-24T16:32:10Z"
     },
     {
       "device": "x10",
@@ -61,21 +79,21 @@
   "beta_form_schema": {
     "title": "Closed Beta Application",
     "subtitle": "Complete this short form to request Closed Beta access.",
-    "require_device": false,
-    "require_region": false,
-    "show_current_build": false,
-    "require_current_build": false,
-    "show_name": false,
-    "require_name": false,
+    "require_device": true,
+    "require_region": true,
+    "show_current_build": true,
+    "require_current_build": true,
+    "show_name": true,
+    "require_name": true,
     "show_contact": true,
     "require_contact": true,
     "contact_label": "Email or Tester Handle (Optional if either provided)",
     "show_note": true,
-    "require_note": false,
+    "require_note": true,
     "note_label": "Optional Note",
     "consent_text": "I understand Closed Beta software is pre-release and downloads follow track access rules.",
     "require_consent": true,
-    "updated_at": "2026-12-24T05:42:00Z"
+    "updated_at": "2026-12-24T16:33:28Z"
   },
   "deleted_ids": [
     "a6x",
