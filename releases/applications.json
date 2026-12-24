@@ -1,14 +1,14 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-24T15:51:47Z",
+  "updated_at": "2026-12-24T15:52:38Z",
   "track_controls": [
     {
       "device": "clx1",
       "region": "global",
       "early_access": {
-        "enabled": false,
-        "published": false,
-        "locked": true,
+        "enabled": true,
+        "published": true,
+        "locked": false,
         "release_id": "clx1-global-full-full-to-2"
       },
       "closed_beta": {
@@ -18,7 +18,7 @@
         "open_mode": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-24T12:56:29Z"
+      "updated_at": "2026-12-24T15:52:04Z"
     },
     {
       "device": "clx1",
