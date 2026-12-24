@@ -1,6 +1,6 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-24T15:52:42Z",
+  "updated_at": "2026-12-24T16:31:38Z",
   "track_controls": [
     {
       "device": "clx1",
@@ -16,6 +16,7 @@
         "published": true,
         "locked": true,
         "open_mode": true,
+        "accepting_applications": true,
         "allowlist": []
       },
       "updated_at": "2026-12-24T15:52:04Z"
@@ -33,6 +34,7 @@
         "published": true,
         "locked": false,
         "open_mode": false,
+        "accepting_applications": true,
         "allowlist": []
       },
       "updated_at": "2026-12-24T12:55:34Z"
@@ -50,6 +52,7 @@
         "published": false,
         "locked": true,
         "open_mode": false,
+        "accepting_applications": true,
         "allowlist": []
       },
       "updated_at": "2026-12-22T12:36:44Z"
