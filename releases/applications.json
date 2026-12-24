@@ -1,6 +1,6 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-24T15:52:38Z",
+  "updated_at": "2026-12-24T15:52:42Z",
   "track_controls": [
     {
       "device": "clx1",
