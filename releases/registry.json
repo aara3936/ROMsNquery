@@ -27,5 +27,9 @@
       "carrier_tag": "IN",
       "active": true
     }
+  ],
+  "deleted_ids": [
+    "a6x",
+    "poco_c71"
   ]
 }
