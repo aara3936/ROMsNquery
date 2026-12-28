@@ -163,14 +163,14 @@ fun OtaForgeRootScreen(
     OtaGuideDialog(
       isDeveloperContext = true,
       onDismiss = { showGuideDialog = false },
-      onJumpToDeveloperSection = { section ->
+      onJumpToDeveloperSection = { section: DeveloperSection ->
         viewModel.setDeveloperSection(section)
         viewModel.navigateToPortal(PortalRoute.DEVELOPER)
       },
       onCheckAppUpdate = {
         viewModel.checkSelfAppUpdate()
       },
-      onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+      onCopied = { msg: String -> scope.launch { snackbarHostState.showSnackbar(msg) } },
     )
   }
 
