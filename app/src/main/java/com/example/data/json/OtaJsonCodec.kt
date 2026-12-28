@@ -19,6 +19,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
 import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
+import com.example.data.model.SafeJsonGuard
 import com.example.data.model.UserDownloadFeed
 import com.example.data.model.UserDownloadPackage
 import com.example.domain.OtaResolver
@@ -40,6 +41,13 @@ object OtaJsonSchemaValidator {
       return SchemaValidationResult(
         isValid = false,
         errors = listOf("Manifest JSON is empty."),
+      )
+    }
+    val guard = SafeJsonGuard.validatePayload(trimmed)
+    if (!guard.isSafe) {
+      return SchemaValidationResult(
+        isValid = false,
+        errors = listOf(guard.reason ?: "Manifest failed JSON safety validation."),
       )
     }
 
@@ -188,6 +196,8 @@ object OtaJsonCodec {
   fun parseReleases(jsonString: String): Result<List<OtaRelease>> = runCatching {
     val trimmed = jsonString.trimStart('\uFEFF').trim()
     if (trimmed.isEmpty()) return@runCatching emptyList()
+    val guard = SafeJsonGuard.validatePayload(trimmed)
+    require(guard.isSafe) { guard.reason ?: "Rejected unsafe JSON payload." }
 
     val array =
       when {
@@ -608,7 +618,10 @@ object OtaJsonCodec {
   }
 
   fun parseUserDownloadFeed(jsonString: String): Result<UserDownloadFeed> = runCatching {
-    val root = JSONObject(jsonString.trimStart('\uFEFF').trim())
+    val trimmed = jsonString.trimStart('\uFEFF').trim()
+    val guard = SafeJsonGuard.validatePayload(trimmed)
+    require(guard.isSafe) { guard.reason ?: "Rejected unsafe download feed JSON." }
+    val root = JSONObject(trimmed)
     val arr = root.optJSONArray("packages") ?: JSONArray()
     val packages = buildList {
       for (i in 0 until arr.length()) {
@@ -772,7 +785,10 @@ object OtaJsonCodec {
 
   fun parseRegistry(jsonString: String): Result<Pair<List<DeviceRegistryEntry>, List<RegionRegistryEntry>>> =
     runCatching {
-      val root = JSONObject(jsonString.trimStart('\uFEFF').trim())
+      val trimmed = jsonString.trimStart('\uFEFF').trim()
+      val guard = SafeJsonGuard.validatePayload(trimmed)
+      require(guard.isSafe) { guard.reason ?: "Rejected unsafe registry JSON." }
+      val root = JSONObject(trimmed)
       val devArr = root.optJSONArray("devices") ?: JSONArray()
       val regArr = root.optJSONArray("regions") ?: JSONArray()
       val devices = buildList {
@@ -1059,6 +1075,8 @@ object OtaJsonCodec {
   fun parseAccessControlBundle(rawJson: String): Result<AccessControlBundle> = runCatching {
     val trimmed = rawJson.trimStart('\uFEFF').trim()
     if (trimmed.isEmpty()) return@runCatching AccessControlBundle()
+    val guard = SafeJsonGuard.validatePayload(trimmed)
+    require(guard.isSafe) { guard.reason ?: "Rejected unsafe access bundle JSON." }
     if (trimmed.startsWith("[")) {
       return@runCatching AccessControlBundle(applications = parseBetaApplications(trimmed).getOrThrow())
     }

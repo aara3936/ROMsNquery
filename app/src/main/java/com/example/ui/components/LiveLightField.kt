@@ -114,6 +114,12 @@ class LiveLightState(
 
 val LocalLiveLightState = compositionLocalOf<LiveLightState?> { null }
 
+/**
+ * Battery-friendly ambient/touch light adaptation flag. Defaults to false for calm,
+ * zero-overhead rendering; users can enable subtle live lighting anytime.
+ */
+val LocalAmbientLightEnabled = compositionLocalOf { false }
+
 @Composable
 fun rememberLiveLightState(): LiveLightState {
   val scope = rememberCoroutineScope()
@@ -124,8 +130,10 @@ fun rememberLiveLightState(): LiveLightState {
 /**
  * Installs a non-consuming pointer observer on the root canvas so every touch, drag, slide,
  * scroll, or mouse hover moves the live light field smoothly without interfering with taps or scrolls.
+ * Becomes a zero-cost no-op when [LocalAmbientLightEnabled] is false.
  */
 fun Modifier.observeGlobalLiveLight(state: LiveLightState): Modifier = composed {
+  if (!LocalAmbientLightEnabled.current) return@composed this
   val originHolder = remember { floatArrayOf(0f, 0f) }
   this
     .onGloballyPositioned { coords ->

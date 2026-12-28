@@ -116,6 +116,35 @@ class GitHubOtaClient(
 
   private val rawEtagCache = ConcurrentHashMap<String, CachedHttpPayload>()
   private val staleFallbackKeys = ConcurrentHashMap.newKeySet<String>()
+  private val inFlightFetches =
+    ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Result<String>>>()
+
+  private fun putCachedPayload(payload: CachedHttpPayload) {
+    rawEtagCache[payload.cacheKey] = payload
+    val maxEntries = com.example.data.model.OtaV5RuntimeConfig.FROZEN_DEFAULT.maxEtagCacheEntries
+    if (rawEtagCache.size > maxEntries) {
+      val oldest =
+        rawEtagCache.entries
+          .sortedBy { it.value.savedAtMillis }
+          .take(rawEtagCache.size - maxEntries)
+      oldest.forEach {
+        rawEtagCache.remove(it.key)
+        staleFallbackKeys.remove(it.key)
+      }
+    }
+  }
+
+  fun cachedEntryCount(): Int = rawEtagCache.size
+
+  fun inFlightFetchCount(): Int = inFlightFetches.size
+
+  fun cancelInFlightFetches() {
+    val snapshot = inFlightFetches.entries.toList()
+    snapshot.forEach { (key, deferred) ->
+      deferred.cancel()
+      inFlightFetches.remove(key, deferred)
+    }
+  }
 
   fun getCachedSnapshot(cacheKey: String): CachedSnapshotInfo? =
     rawEtagCache[cacheKey]?.let {
@@ -141,6 +170,22 @@ class GitHubOtaClient(
       rawEtagCache.remove(it)
       staleFallbackKeys.remove(it)
     }
+  }
+
+  fun evictCacheForDevice(deviceCode: String) {
+    val clean = deviceCode.trim().lowercase(Locale.US)
+    if (clean.isEmpty()) return
+    evictCacheMatchingPath("/$clean/")
+    evictCacheMatchingPath("registry.json")
+    evictCacheMatchingPath("applications.json")
+  }
+
+  fun evictCacheForRegion(regionCode: String) {
+    val clean = regionCode.trim().lowercase(Locale.US)
+    if (clean.isEmpty()) return
+    evictCacheMatchingPath("/$clean.json")
+    evictCacheMatchingPath("registry.json")
+    evictCacheMatchingPath("applications.json")
   }
 
   fun clearReadCache() {
@@ -385,47 +430,79 @@ class GitHubOtaClient(
     bodyValidator: ((String) -> Unit)? = null,
   ): String {
     val cacheKey = buildRawFileUrl(config, path)
-    if (readOnlyToken.isNotBlank()) {
-      return fetchContentsJsonWithToken(
-        config = config,
-        path = path,
-        token = readOnlyToken,
-        notFoundMessage = notFoundMessage,
-        cacheKey = cacheKey,
-        cacheBust = cacheBust,
-        stepLabel = "$stepLabel • API_AUTH",
-        bodyValidator = bodyValidator,
-      )
+    val dedupKey = "$cacheKey|auth=${readOnlyToken.isNotBlank()}"
+    val existing = inFlightFetches[dedupKey]
+    if (existing != null) {
+      return existing.await().getOrThrow()
     }
-    val url =
-      if (cacheBust) "$cacheKey?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
-      else cacheKey
+    val deferred = kotlinx.coroutines.CompletableDeferred<Result<String>>()
+    val raced = inFlightFetches.putIfAbsent(dedupKey, deferred)
+    if (raced != null) {
+      return raced.await().getOrThrow()
+    }
     return try {
-      fetchRawTextWithEtagCache(
-        cacheKey = cacheKey,
-        url = url,
-        cacheBust = cacheBust,
-        notFoundMessage = notFoundMessage,
-        errorPrefix = errorPrefix,
-        stepLabel = "$stepLabel • RAW_CDN",
-        bodyValidator = bodyValidator,
-      )
-    } catch (e: HttpStatusException) {
-      if (e.code == 404) {
-        // Fallback to public GitHub Contents API in case raw CDN caches a stale 404 for newly committed files.
-        fetchContentsJsonWithToken(
-          config = config,
-          path = path,
-          token = "",
-          notFoundMessage = notFoundMessage,
-          cacheKey = cacheKey,
-          cacheBust = cacheBust,
-          stepLabel = "$stepLabel • API_FALLBACK",
-          bodyValidator = bodyValidator,
-        )
-      } else {
-        throw e
-      }
+      val result =
+        if (readOnlyToken.isNotBlank()) {
+          fetchContentsJsonWithToken(
+            config = config,
+            path = path,
+            token = readOnlyToken,
+            notFoundMessage = notFoundMessage,
+            cacheKey = cacheKey,
+            cacheBust = cacheBust,
+            stepLabel = "$stepLabel • API_AUTH",
+            bodyValidator = bodyValidator,
+          )
+        } else {
+          val url =
+            if (cacheBust) "$cacheKey?t=${System.currentTimeMillis()}&_cb=${System.nanoTime()}"
+            else cacheKey
+          try {
+            fetchRawTextWithEtagCache(
+              cacheKey = cacheKey,
+              url = url,
+              cacheBust = cacheBust,
+              notFoundMessage = notFoundMessage,
+              errorPrefix = errorPrefix,
+              stepLabel = "$stepLabel • RAW_CDN",
+              bodyValidator = bodyValidator,
+            )
+          } catch (e: HttpStatusException) {
+            if (e.code == 404) {
+              // Fallback to public GitHub Contents API in case raw CDN caches a stale 404 for newly committed files.
+              fetchContentsJsonWithToken(
+                config = config,
+                path = path,
+                token = "",
+                notFoundMessage = notFoundMessage,
+                cacheKey = cacheKey,
+                cacheBust = cacheBust,
+                stepLabel = "$stepLabel • API_FALLBACK",
+                bodyValidator = bodyValidator,
+              )
+            } else if (com.example.data.model.SyncBackoffPolicy.isRetryableStatus(e.code)) {
+              delay(com.example.data.model.SyncBackoffPolicy.delayMillisForAttempt(0))
+              fetchRawTextWithEtagCache(
+                cacheKey = cacheKey,
+                url = url,
+                cacheBust = true,
+                notFoundMessage = notFoundMessage,
+                errorPrefix = errorPrefix,
+                stepLabel = "$stepLabel • RAW_RETRY",
+                bodyValidator = bodyValidator,
+              )
+            } else {
+              throw e
+            }
+          }
+        }
+      deferred.complete(Result.success(result))
+      result
+    } catch (t: Throwable) {
+      deferred.complete(Result.failure(t))
+      throw t
+    } finally {
+      inFlightFetches.remove(dedupKey, deferred)
     }
   }
 
@@ -1074,7 +1151,7 @@ class GitHubOtaClient(
           )
           throw schemaErr
         }
-        rawEtagCache[cacheKey] =
+        putCachedPayload(
           CachedHttpPayload(
             cacheKey = cacheKey,
             etag = resp.header("ETag")?.trim()?.ifBlank { null } ?: cached?.etag,
@@ -1082,6 +1159,7 @@ class GitHubOtaClient(
             body = decoded,
             savedAtMillis = System.currentTimeMillis(),
           )
+        )
         staleFallbackKeys.remove(cacheKey)
         diagnosticLogger?.record(
           step = stepLabel,
@@ -1249,7 +1327,7 @@ class GitHubOtaClient(
         }
         val newEtag = response.header("ETag")?.trim()?.ifBlank { null }
         val newLastModified = response.header("Last-Modified")?.trim()?.ifBlank { null }
-        rawEtagCache[cacheKey] =
+        putCachedPayload(
           CachedHttpPayload(
             cacheKey = cacheKey,
             etag = newEtag ?: cached?.etag,
@@ -1257,6 +1335,7 @@ class GitHubOtaClient(
             body = body,
             savedAtMillis = System.currentTimeMillis(),
           )
+        )
         staleFallbackKeys.remove(cacheKey)
         diagnosticLogger?.record(
           step = stepLabel,
@@ -2046,7 +2125,7 @@ class GitHubOtaClient(
 
   private suspend fun <T> executeWithRetry(
     request: Request,
-    maxAttempts: Int = 3,
+    maxAttempts: Int = com.example.data.model.OtaV5RuntimeConfig.FROZEN_DEFAULT.maxRetryAttempts + 1,
     block: suspend (Response) -> T,
   ): T {
     var lastException: Exception? = null

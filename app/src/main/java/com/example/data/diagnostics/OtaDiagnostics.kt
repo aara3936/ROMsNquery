@@ -366,8 +366,16 @@ class OtaDiagnosticLogger(
       }
     }
     sb.appendLine()
-    sb.appendLine("_Note: Tokens, PATs, Authorization headers, and local API keys are automatically redacted._")
-    return SecretMasker.mask(sb.toString(), secrets)
+    sb.appendLine("_Note: Tokens, PATs, Authorization headers, emails, and local API keys are automatically redacted._")
+    val masked = SecretMasker.mask(sb.toString(), secrets)
+    return com.example.data.security.SecretAndPathLeakGuard
+      .scanAndSanitize(
+        input = masked,
+        redactInternalPaths = false,
+        redactRepoUrls = true,
+        explicitSecrets = secrets,
+      )
+      .sanitizedText
   }
 
   private fun publishLogs() {

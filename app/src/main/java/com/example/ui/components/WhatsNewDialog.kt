@@ -63,16 +63,29 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = "v${OtaForgeUiState.CURRENT_APP_UPDATE_VERSION}",
-        title = "UI/UX & Workflow Rewrite",
+        title = "Unified v5 Architecture & Hardened Lock",
         badge = "LATEST",
         accent = Color(0xFF56CCF2),
         highlights =
           listOf(
-            "High-contrast Soft-Glass v2: crystal-clear light-on-dark and dark-on-light text across cards, top bars, and channel headings.",
-            "Zero-truncation navigation: concise step chips (Setup, Devices, Build, Release) and bottom tabs (Devices, Beta, Releases).",
-            "Refined geometric OTA brand emblem and cleaner headers with zero overlapping banners.",
-            "Clear 4-step Beta & Early Access workflow: Start/Stop applications, user signup form, review queue with live approved count, and instant publish.",
-            "First-launch What's New dialog with a persistent 'Don't show again' preference and anytime side button.",
+            "Unified v5 versioning and frozen runtime configuration across app, schemas, cache migration, and release feeds.",
+            "PAT-free public downloads: User Portal checks and downloads work with zero token, while admin writes show a clear Read-Only notice if unset.",
+            "True permanent purge for devices, regions, and manifests with purgeEpoch tracking, zero local residue, and redacted Admin Purge Receipts.",
+            "Single-flight sync consolidation cancels superseded or background requests cleanly on tab switch or teardown.",
+            "Fail-closed pre-publish integrity & leak gate, safe JSON prototype-pollution guard, and export-safe v5 Diagnostic Bundle.",
+            "Localization & RTL support for English, Urdu (RTL), and Chinese with optional battery-friendly ambient light adaptation (off by default).",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "v2.0",
+        title = "UI/UX & Workflow Rewrite",
+        badge = "PRIOR",
+        accent = StatusViolet,
+        highlights =
+          listOf(
+            "High-contrast Soft-Glass surfaces across cards, top bars, and channel headings.",
+            "Zero-truncation navigation: Setup, Devices, Build, Release and bottom tabs Devices, Beta, Releases.",
+            "4-step Beta & Early Access workflow with start/stop applications and live approved count.",
           ),
       ),
       WhatsNewEntry(

@@ -128,4 +128,63 @@ object ManifestSyncMerger {
 
     return merged
   }
+
+  /**
+   * 3-way/tombstone-wins merge: persistent tombstones ALWAYS win over stale remote or cached
+   * entries so deleted devices, manifests, or releases can never resurrect on refresh.
+   */
+  fun mergeWithTombstonePrecedence(
+    remoteReleases: List<OtaRelease>,
+    localReleases: List<OtaRelease>,
+    originalReleases: List<OtaRelease>,
+    tombstoneIds: Set<String>,
+  ): List<OtaRelease> {
+    val tombstonesNorm = tombstoneIds.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    val filteredRemote = remoteReleases.filterNot { it.releaseId.trim().lowercase() in tombstonesNorm }
+    val filteredLocal = localReleases.filterNot { it.releaseId.trim().lowercase() in tombstonesNorm }
+    return mergeReleasesNonDestructive(
+      remoteReleases = filteredRemote,
+      stagedReleases = filteredLocal,
+      originalStagedReleases = originalReleases,
+      explicitlyDeletedIds = tombstonesNorm,
+    ).filterNot { it.releaseId.trim().lowercase() in tombstonesNorm }
+  }
+
+  data class ManifestDiffSummary(
+    val path: String,
+    val addedIds: List<String>,
+    val updatedIds: List<String>,
+    val removedIds: List<String>,
+    val hasChanges: Boolean,
+  ) {
+    fun formatOneLine(): String =
+      if (!hasChanges) "No changes vs. remote"
+      else buildList {
+        if (addedIds.isNotEmpty()) add("+${addedIds.size} added")
+        if (updatedIds.isNotEmpty()) add("~${updatedIds.size} updated")
+        if (removedIds.isNotEmpty()) add("-${removedIds.size} removed")
+      }.joinToString(" • ")
+  }
+
+  fun computeDiffPreview(
+    path: String,
+    beforeReleases: List<OtaRelease>,
+    afterReleases: List<OtaRelease>,
+  ): ManifestDiffSummary {
+    val beforeById = beforeReleases.associateBy { it.releaseId.trim().lowercase() }
+    val afterById = afterReleases.associateBy { it.releaseId.trim().lowercase() }
+    val added = afterById.keys.filter { it.isNotEmpty() && it !in beforeById }.sorted()
+    val removed = beforeById.keys.filter { it.isNotEmpty() && it !in afterById }.sorted()
+    val updated =
+      afterById.keys
+        .filter { it.isNotEmpty() && it in beforeById && beforeById[it] != afterById[it] }
+        .sorted()
+    return ManifestDiffSummary(
+      path = path,
+      addedIds = added,
+      updatedIds = updated,
+      removedIds = removed,
+      hasChanges = added.isNotEmpty() || updated.isNotEmpty() || removed.isNotEmpty(),
+    )
+  }
 }

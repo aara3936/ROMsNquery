@@ -245,11 +245,39 @@ internal fun DeveloperBetaApplicationsCard(
     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
     Spacer(modifier = Modifier.height(12.dp))
 
-    // Step 1 Header: Developer Control
+    // Step 1 Header: Explicit 4-Stage Beta Lifecycle State Machine
     Text(
-      text = "Step 1 • Developer Control",
+      text = "Step 1 • Beta Lifecycle Stage",
       style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
       color = MaterialTheme.colorScheme.onSurface,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    val currentStage =
+      remember(activeControl) {
+        com.example.data.model.BetaLifecycleStage.inferFromTrackControl(activeControl)
+      }
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      com.example.data.model.BetaLifecycleStage.entries.forEach { stage ->
+        ForgeFilterChip(
+          selected = currentStage == stage,
+          onClick = {
+            onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+              com.example.data.model.BetaLifecycleStage.applyTransition(curr, stage)
+            }
+          },
+          label = { Text(stage.shortLabel) },
+          modifier = Modifier.testTag("beta_stage_chip_${stage.name.lowercase()}"),
+        )
+      }
+    }
+    Text(
+      text = "Current: ${currentStage.label}",
+      style = SystemFontCaption,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
     )
     Spacer(modifier = Modifier.height(6.dp))
     Surface(

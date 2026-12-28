@@ -106,6 +106,31 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   private var customPinHash: String? = null
   private var probeDigestJob: Job? = null
   private var autoCheckJob: Job? = null
+  private var userCheckJob: Job? = null
+  private var registrySyncJob: Job? = null
+  private var accessSyncJob: Job? = null
+  private val idempotencyGuard = com.example.data.model.ActionIdempotencyGuard()
+  private val runtimeConfigResult =
+    com.example.data.model.OtaV5RuntimeConfig.FROZEN_DEFAULT.validate()
+
+  fun cancelTransientSyncs() {
+    autoCheckJob?.cancel()
+    autoCheckJob = null
+    userCheckJob?.cancel()
+    userCheckJob = null
+    registrySyncJob?.cancel()
+    registrySyncJob = null
+    accessSyncJob?.cancel()
+    accessSyncJob = null
+    probeDigestJob?.cancel()
+    probeDigestJob = null
+    gitHubClient.cancelInFlightFetches()
+  }
+
+  override fun onCleared() {
+    cancelTransientSyncs()
+    super.onCleared()
+  }
 
   private val _uiState = MutableStateFlow(OtaForgeUiState())
   val uiState: StateFlow<OtaForgeUiState> = _uiState.asStateFlow()
@@ -185,6 +210,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       }
     }
     viewModelScope.launch {
+      configStore.runV5MigrationIfNeeded()
       val initialConfig = configStore.configFlow.first()
       val initialBucket = configStore.clientBucketFlow.first()
       val (lastDev, lastReg, lastInc) = configStore.lastUpdaterDeviceFlow.first()
@@ -192,6 +218,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val savedToken = configStore.loadToken()
       val savedReadOnlyToken = configStore.loadReadOnlyToken()
       val savedDarkTheme = configStore.loadIsDarkTheme()
+      val savedAmbientLight = configStore.loadAmbientLightEnabled()
+      val savedUserLocale = configStore.loadUserLocaleCode()
       val savedBackgroundAlerts = configStore.loadBackgroundAlertsEnabled()
       val savedManualOverride = configStore.loadManualTelemetryOverride()
       val savedHideDev = configStore.loadHideDeveloperEntry()
@@ -204,6 +232,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val savedTrackControls = configStore.loadTrackControls()
       val savedTombstones = configStore.loadTombstones()
       val savedDeletedIds = savedTombstones.map { it.normalizedId() }.toSet()
+      val savedPurgeEpoch = configStore.loadPurgeEpoch()
+      val savedPurgeReceipts = configStore.loadPurgeReceipts()
       val savedBetaFormSchema = configStore.loadBetaFormSchema()
       val (savedAppName, savedAppEmail) = configStore.loadApplicantIdentity()
       val savedAppHandle = configStore.loadApplicantHandle()
@@ -246,6 +276,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       _uiState.update { state ->
         state.copy(
           isDarkTheme = savedDarkTheme,
+          ambientLightEnabled = savedAmbientLight,
+          userLocaleCode = savedUserLocale,
           whatsNewDismissedVersion = savedWhatsNewDismissed,
           showWhatsNewDialog = savedWhatsNewDismissed != OtaForgeUiState.CURRENT_APP_UPDATE_VERSION,
           gitHubConfig = initialConfig,
@@ -300,9 +332,18 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               betaFormSchema = savedBetaFormSchema,
               tombstones = savedTombstones,
               deletedIds = savedDeletedIds,
+              purgeEpoch = savedPurgeEpoch,
+              purgeReceipts = savedPurgeReceipts,
+              runtimeConfigValid = runtimeConfigResult.isValid,
+              runtimeConfigNote = runtimeConfigResult.statusSummary,
               removedDeviceCodenames =
                 savedTombstones
                   .filter { it.entityType == DeletedEntityType.DEVICE }
+                  .map { it.normalizedId() }
+                  .toSet(),
+              removedRegionCodes =
+                savedTombstones
+                  .filter { it.entityType == DeletedEntityType.REGION }
                   .map { it.normalizedId() }
                   .toSet(),
               builder = state.admin.builder.copy(device = resolvedAdminDevice),
@@ -336,6 +377,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun navigateToPortal(route: PortalRoute) {
+    if (route != _uiState.value.portalRoute) {
+      cancelTransientSyncs()
+    }
     _uiState.update { state ->
       val updatedAdmin =
         if (route == PortalRoute.DEVELOPER && state.admin.isDeveloperUnlocked) {
@@ -376,6 +420,17 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     val next = !_uiState.value.isDarkTheme
     _uiState.update { it.copy(isDarkTheme = next) }
     viewModelScope.launch { configStore.saveIsDarkTheme(next) }
+  }
+
+  fun setAmbientLightEnabled(enabled: Boolean) {
+    _uiState.update { it.copy(ambientLightEnabled = enabled) }
+    viewModelScope.launch { configStore.saveAmbientLightEnabled(enabled) }
+  }
+
+  fun setUserLocaleCode(code: String) {
+    val normalized = com.example.ui.i18n.AppLocale.fromCode(code).code
+    _uiState.update { it.copy(userLocaleCode = normalized) }
+    viewModelScope.launch { configStore.saveUserLocaleCode(normalized) }
   }
 
   fun openWhatsNew() {
@@ -540,6 +595,7 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun lockDeveloperPortal(reason: String = "Developer Portal locked") {
+    cancelTransientSyncs()
     _uiState.update {
       it.copy(
         admin =
@@ -789,26 +845,32 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   private suspend fun refreshPublicRegistryNow(config: GitHubConfig) {
-    val readToken =
-      _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
+    // v5 Phase 3: Public registry reads never require a PAT; /user stays operational without auth.
     val fetched =
       gitHubClient
-        .fetchPublicRegistry(config, cacheBust = true, readOnlyToken = readToken)
+        .fetchPublicRegistry(config, cacheBust = true, readOnlyToken = "")
         .getOrNull() ?: return
     val (remoteDevs, remoteRegs) = fetched
     val adminState = _uiState.value.admin
 
-    val activeTombstones = adminState.deletedIds + adminState.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
+    val activeDeviceTombstones =
+      adminState.deletedIds + adminState.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
+    val activeRegionTombstones =
+      adminState.removedRegionCodes.map { it.trim().lowercase(Locale.US) }.toSet() +
+        adminState.tombstones
+          .filter { it.entityType == DeletedEntityType.REGION }
+          .map { it.normalizedId() }
+          .toSet()
     val (finalDevs, finalRegs) =
-      if (adminState.hasLocalRegistryEdits || activeTombstones.isNotEmpty()) {
+      if (adminState.hasLocalRegistryEdits || activeDeviceTombstones.isNotEmpty() || activeRegionTombstones.isNotEmpty()) {
         val merged =
           ManifestSyncMerger.mergeRegistry(
             remoteDevices = remoteDevs,
             localDevices = adminState.devices,
-            removedDeviceCodenames = activeTombstones,
+            removedDeviceCodenames = activeDeviceTombstones,
             remoteRegions = remoteRegs,
             localRegions = adminState.regions,
-            removedRegionCodes = adminState.removedRegionCodes,
+            removedRegionCodes = activeRegionTombstones,
           )
         merged.devices to merged.regions.ifEmpty { DefaultRegistrySeeds.regions }
       } else {
@@ -839,17 +901,19 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   private fun syncPublicRegistrySilently(config: GitHubConfig) {
-    viewModelScope.launch {
-      refreshPublicRegistryNow(config)
-      val state = _uiState.value
-      if (state.portalRoute == PortalRoute.USER &&
-          config.isValidRepoConfig() &&
-          state.updater.device.isNotBlank() &&
-          state.updater.region.isNotBlank() &&
-          !state.updater.isChecking) {
-        checkForUpdates()
+    registrySyncJob?.cancel()
+    registrySyncJob =
+      viewModelScope.launch {
+        refreshPublicRegistryNow(config)
+        val state = _uiState.value
+        if (state.portalRoute == PortalRoute.USER &&
+            config.isValidRepoConfig() &&
+            state.updater.device.isNotBlank() &&
+            state.updater.region.isNotBlank() &&
+            !state.updater.isChecking) {
+          checkForUpdates()
+        }
       }
-    }
   }
 
   fun checkForUpdates() {
@@ -879,7 +943,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
-    viewModelScope.launch {
+    userCheckJob?.cancel()
+    userCheckJob = viewModelScope.launch {
       _uiState.update {
         it.copy(
           updater =
@@ -947,9 +1012,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         it.copy(updater = it.updater.copy(lastCheckedUrl = rawUrl))
       }
 
-      val roToken =
-        _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
-      val hasReadToken = roToken.isNotBlank()
+      // v5 Phase 3: /user portal reads are strictly PAT-free so downloads never lock out.
+      val roToken = ""
+      val hasReadToken = false
       gitHubClient.fetchAccessControlBundle(
         config = config,
         cacheBust = latestUpdater.cacheBust,
@@ -1670,12 +1735,16 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     touchDeveloperActivity()
     val cleanCode = codename.trim().lowercase(Locale.US)
     if (cleanCode.isEmpty()) return
+    val actionKey = "purge_device:$cleanCode"
+    if (!idempotencyGuard.tryAcquire(actionKey)) return
+
     val existingLabel =
       _uiState.value.admin.devices.firstOrNull { it.codename.equals(cleanCode, ignoreCase = true) }?.displayName
         ?.ifBlank { cleanCode } ?: cleanCode
     val deletedAt = currentUtcIso()
     val matchingManifests =
       _uiState.value.admin.stagedManifests.filter { (_, m) -> m.device.equals(cleanCode, ignoreCase = true) }
+    gitHubClient.evictCacheForDevice(cleanCode)
     val newTombstones = buildList {
       add(
         TombstoneRecord(
@@ -1701,73 +1770,135 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     }
     val updatedDevices = _uiState.value.admin.devices.filterNot { it.codename.equals(cleanCode, ignoreCase = true) }
     val updatedManifests = _uiState.value.admin.stagedManifests - matchingManifests.keys
+    val remainingApps = _uiState.value.admin.applications.filterNot { it.device.equals(cleanCode, ignoreCase = true) }
     val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, newTombstones)
     val nextDeletedIds = _uiState.value.admin.deletedIds + newTombstones.map { it.normalizedId() }
     val nextRemovedDevices = _uiState.value.admin.removedDeviceCodenames + cleanCode
+    val nextEpoch = _uiState.value.admin.purgeEpoch + 1L
 
     _uiState.update { state ->
+      val nextUpdaterDevice =
+        if (state.updater.device.equals(cleanCode, ignoreCase = true)) "" else state.updater.device
       state.copy(
+        updater =
+          state.updater.copy(
+            device = nextUpdaterDevice,
+            applications = remainingApps,
+          ),
         admin =
           state.admin.copy(
             devices = updatedDevices,
             stagedManifests = updatedManifests,
+            applications = remainingApps,
             activeManifestPath =
               if (state.admin.activeManifestPath in matchingManifests.keys) updatedManifests.keys.firstOrNull()
               else state.admin.activeManifestPath,
             removedDeviceCodenames = nextRemovedDevices,
             tombstones = mergedTombstones,
             deletedIds = nextDeletedIds,
+            purgeEpoch = nextEpoch,
             hasLocalRegistryEdits = true,
-            syncBannerMessage = "Permanently deleted '$cleanCode'. Tombstone saved so sync won't restore it.",
+            syncBannerMessage = "Purged '$cleanCode' (epoch #$nextEpoch). Local residue cleared & tombstone guard saved.",
           )
       )
     }
     viewModelScope.launch {
-      configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(updatedDevices))
-      configStore.saveTombstones(mergedTombstones)
-      configStore.saveStagedDrafts(updatedManifests)
-      if (deleteRemoteManifests) {
-        val cfg = _uiState.value.gitHubConfig
-        val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-        if (cfg.isValidRepoConfig() && token.isNotBlank()) {
-          var allOk = true
-          matchingManifests.forEach { (path, manifest) ->
-            val res = gitHubClient.deleteContentsFile(cfg, path, manifest.remoteSha, "Delete $path", token)
-            if (res !is GitHubCommitResult.Success) allOk = false
-          }
-          if (allOk) {
-            val syncedSet = newTombstones.map { it.normalizedId() }.toSet()
-            val updatedT =
-              _uiState.value.admin.tombstones.map {
-                if (it.normalizedId() in syncedSet) it.copy(syncedToRepo = true) else it
+      try {
+        val persistedEpoch = configStore.bumpPurgeEpoch()
+        val clearedSlices = configStore.purgeLocalResidueForDevice(cleanCode) + "memory_cache"
+        configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(updatedDevices))
+        configStore.saveTombstones(mergedTombstones)
+        configStore.saveStagedDrafts(updatedManifests)
+        configStore.saveBetaApplications(remainingApps)
+        var remoteStatus = "Local purge only (Read-Only / Token Not Set)"
+        if (deleteRemoteManifests) {
+          val cfg = _uiState.value.gitHubConfig
+          val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+          if (cfg.isValidRepoConfig() && token.isNotBlank()) {
+            var allOk = true
+            matchingManifests.forEach { (path, manifest) ->
+              val res = gitHubClient.deleteContentsFile(cfg, path, manifest.remoteSha, "Purge device manifest $path", token)
+              if (res !is GitHubCommitResult.Success) allOk = false
+            }
+            // Remove device entry from remote registry catalog too so zero remote residue remains.
+            val regPath = cfg.registryPath()
+            val remoteReg = gitHubClient.fetchRawContentsAtPath(cfg, regPath, token, parseAsReleases = false).getOrNull()
+            if (remoteReg != null && remoteReg.existedOnGitHub) {
+              val parsed = OtaJsonCodec.parseRegistry(remoteReg.rawJson).getOrNull()
+              if (parsed != null) {
+                val (rDevs, rRegs) = parsed
+                val filteredRemoteDevs = rDevs.filterNot { it.codename.equals(cleanCode, ignoreCase = true) }
+                val remoteDeleted = OtaJsonCodec.parseRegistryDeletedIds(remoteReg.rawJson) + cleanCode
+                val updatedRegJson = OtaJsonCodec.serializeRegistry(filteredRemoteDevs, rRegs, deletedIds = remoteDeleted)
+                val regRes =
+                  gitHubClient.commitContentsFile(
+                    config = cfg,
+                    path = regPath,
+                    jsonContent = updatedRegJson,
+                    sha = remoteReg.sha,
+                    commitMessage = "Purge device '$cleanCode' (epoch #$persistedEpoch)",
+                    token = token,
+                  )
+                if (regRes !is GitHubCommitResult.Success) allOk = false
               }
-            _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
-            configStore.saveTombstones(updatedT)
+            }
+            if (allOk) {
+              val syncedSet = newTombstones.map { it.normalizedId() }.toSet()
+              val updatedT =
+                _uiState.value.admin.tombstones.map {
+                  if (it.normalizedId() in syncedSet) it.copy(syncedToRepo = true) else it
+                }
+              _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
+              configStore.saveTombstones(updatedT)
+              remoteStatus = "Remote purge verified (epoch #$persistedEpoch)"
+            } else {
+              remoteStatus = "Partial remote purge; tombstone guard active"
+            }
           }
         }
+        val receipt =
+          com.example.data.model.PurgeReceipt.createRedacted(
+            entityKind = "DEVICE",
+            targetLabel = existingLabel,
+            remotePurgeStatus = remoteStatus,
+            purgeEpoch = persistedEpoch,
+            clearedLocalSlices = clearedSlices,
+            timestampUtc = deletedAt,
+          )
+        val nextReceipts = (listOf(receipt) + _uiState.value.admin.purgeReceipts).take(25)
+        _uiState.update {
+          it.copy(admin = it.admin.copy(purgeEpoch = persistedEpoch, purgeReceipts = nextReceipts))
+        }
+        configStore.savePurgeReceipts(nextReceipts)
+      } finally {
+        idempotencyGuard.release(actionKey)
       }
     }
-    logAdminActivity("Deleted device", cleanCode, isWarning = true)
-    emitMessage("Deleted '$cleanCode'. You can restore it in Deleted / Restore.")
+    logAdminActivity("Purged device", cleanCode, isWarning = true)
+    emitMessage("Purged '$cleanCode'. Review receipt in Deleted / Restore.")
   }
 
   fun permanentlyDeleteManifest(path: String) {
     touchDeveloperActivity()
     val cleanPath = path.trim().trimStart('/')
     if (cleanPath.isEmpty()) return
+    val actionKey = "purge_manifest:$cleanPath"
+    if (!idempotencyGuard.tryAcquire(actionKey)) return
     val targetManifest = _uiState.value.admin.stagedManifests[cleanPath]
+    val deletedAt = currentUtcIso()
     val tombstone =
       TombstoneRecord(
         id = cleanPath,
         entityType = DeletedEntityType.MANIFEST,
         label = cleanPath,
-        deletedAt = currentUtcIso(),
+        deletedAt = deletedAt,
         syncedToRepo = false,
       )
     gitHubClient.evictCacheMatchingPath(cleanPath)
     val updatedManifests = _uiState.value.admin.stagedManifests - cleanPath
     val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, listOf(tombstone))
     val nextDeletedIds = _uiState.value.admin.deletedIds + tombstone.normalizedId()
+    val nextEpoch = _uiState.value.admin.purgeEpoch + 1L
     _uiState.update { state ->
       state.copy(
         admin =
@@ -1778,29 +1909,53 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
               else state.admin.activeManifestPath,
             tombstones = mergedTombstones,
             deletedIds = nextDeletedIds,
-            syncBannerMessage = "Deleted '$cleanPath' and blocked re-sync via tombstone.",
+            purgeEpoch = nextEpoch,
+            syncBannerMessage = "Deleted manifest (epoch #$nextEpoch) and blocked re-sync via tombstone.",
           )
       )
     }
     viewModelScope.launch {
-      configStore.saveStagedDrafts(updatedManifests)
-      configStore.saveTombstones(mergedTombstones)
-      val cfg = _uiState.value.gitHubConfig
-      val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      if (cfg.isValidRepoConfig() && token.isNotBlank()) {
-        val res = gitHubClient.deleteContentsFile(cfg, cleanPath, targetManifest?.remoteSha, "Delete $cleanPath", token)
-        if (res is GitHubCommitResult.Success) {
-          val updatedT =
-            _uiState.value.admin.tombstones.map {
-              if (it.normalizedId() == tombstone.normalizedId()) it.copy(syncedToRepo = true) else it
-            }
-          _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
-          configStore.saveTombstones(updatedT)
+      try {
+        val persistedEpoch = configStore.bumpPurgeEpoch()
+        configStore.saveStagedDrafts(updatedManifests)
+        configStore.saveTombstones(mergedTombstones)
+        val cfg = _uiState.value.gitHubConfig
+        val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        var remoteStatus = "Local purge only (Read-Only / Token Not Set)"
+        if (cfg.isValidRepoConfig() && token.isNotBlank()) {
+          val res = gitHubClient.deleteContentsFile(cfg, cleanPath, targetManifest?.remoteSha, "Purge $cleanPath", token)
+          if (res is GitHubCommitResult.Success) {
+            val updatedT =
+              _uiState.value.admin.tombstones.map {
+                if (it.normalizedId() == tombstone.normalizedId()) it.copy(syncedToRepo = true) else it
+              }
+            _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
+            configStore.saveTombstones(updatedT)
+            remoteStatus = "Remote purge verified (epoch #$persistedEpoch)"
+          } else {
+            remoteStatus = "Remote purge pending; tombstone guard active"
+          }
         }
+        val receipt =
+          com.example.data.model.PurgeReceipt.createRedacted(
+            entityKind = "MANIFEST",
+            targetLabel = targetManifest?.let { "${it.device}/${it.region}" } ?: "manifest",
+            remotePurgeStatus = remoteStatus,
+            purgeEpoch = persistedEpoch,
+            clearedLocalSlices = listOf("staged_drafts", "memory_cache"),
+            timestampUtc = deletedAt,
+          )
+        val nextReceipts = (listOf(receipt) + _uiState.value.admin.purgeReceipts).take(25)
+        _uiState.update {
+          it.copy(admin = it.admin.copy(purgeEpoch = persistedEpoch, purgeReceipts = nextReceipts))
+        }
+        configStore.savePurgeReceipts(nextReceipts)
+      } finally {
+        idempotencyGuard.release(actionKey)
       }
     }
-    logAdminActivity("Deleted manifest file", cleanPath, isWarning = true)
-    emitMessage("Deleted '$cleanPath'. Review or restore under Deleted / Restore.")
+    logAdminActivity("Purged manifest file", cleanPath, isWarning = true)
+    emitMessage("Deleted manifest. Review receipt under Deleted / Restore.")
   }
 
   fun restoreTombstone(tombstoneId: String) {
@@ -1869,22 +2024,147 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun removeRegion(code: String) {
+    permanentlyDeleteRegion(code, deleteRemoteManifests = true)
+  }
+
+  fun permanentlyDeleteRegion(code: String, deleteRemoteManifests: Boolean = true) {
     touchDeveloperActivity()
-    val cleanCode = code.trim().lowercase()
-    val updated = _uiState.value.admin.regions.filterNot { it.code.equals(cleanCode, ignoreCase = true) }
-    _uiState.update {
-      it.copy(
-        admin =
-          it.admin.copy(
-            regions = updated,
-            removedRegionCodes =
-              if (cleanCode.isNotEmpty()) it.admin.removedRegionCodes + cleanCode
-              else it.admin.removedRegionCodes,
-            hasLocalRegistryEdits = true,
+    val cleanCode = code.trim().lowercase(Locale.US)
+    if (cleanCode.isEmpty()) return
+    val actionKey = "purge_region:$cleanCode"
+    if (!idempotencyGuard.tryAcquire(actionKey)) return
+
+    val deletedAt = currentUtcIso()
+    val matchingManifests =
+      _uiState.value.admin.stagedManifests.filter { (_, m) -> m.region.equals(cleanCode, ignoreCase = true) }
+    gitHubClient.evictCacheForRegion(cleanCode)
+    val regionTombstone =
+      TombstoneRecord(
+        id = cleanCode,
+        entityType = DeletedEntityType.REGION,
+        label = cleanCode.uppercase(Locale.US),
+        deletedAt = deletedAt,
+        syncedToRepo = false,
+      )
+    val newTombstones =
+      listOf(regionTombstone) +
+        matchingManifests.keys.map { path ->
+          gitHubClient.evictCacheMatchingPath(path)
+          TombstoneRecord(
+            id = path,
+            entityType = DeletedEntityType.MANIFEST,
+            label = path,
+            deletedAt = deletedAt,
+            syncedToRepo = false,
           )
+        }
+    val updatedRegions = _uiState.value.admin.regions.filterNot { it.code.equals(cleanCode, ignoreCase = true) }
+    val updatedManifests = _uiState.value.admin.stagedManifests - matchingManifests.keys
+    val remainingApps = _uiState.value.admin.applications.filterNot { it.region.equals(cleanCode, ignoreCase = true) }
+    val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, newTombstones)
+    val nextDeletedIds = _uiState.value.admin.deletedIds + newTombstones.map { it.normalizedId() }
+    val nextRemovedRegions = _uiState.value.admin.removedRegionCodes + cleanCode
+    val nextEpoch = _uiState.value.admin.purgeEpoch + 1L
+
+    _uiState.update { state ->
+      val nextUpdaterRegion =
+        if (state.updater.region.equals(cleanCode, ignoreCase = true)) {
+          updatedRegions.firstOrNull { it.isActive }?.code ?: ""
+        } else {
+          state.updater.region
+        }
+      state.copy(
+        updater = state.updater.copy(region = nextUpdaterRegion, applications = remainingApps),
+        admin =
+          state.admin.copy(
+            regions = updatedRegions,
+            stagedManifests = updatedManifests,
+            applications = remainingApps,
+            activeManifestPath =
+              if (state.admin.activeManifestPath in matchingManifests.keys) updatedManifests.keys.firstOrNull()
+              else state.admin.activeManifestPath,
+            removedRegionCodes = nextRemovedRegions,
+            tombstones = mergedTombstones,
+            deletedIds = nextDeletedIds,
+            purgeEpoch = nextEpoch,
+            hasLocalRegistryEdits = true,
+            syncBannerMessage = "Purged region '${cleanCode.uppercase(Locale.US)}' (epoch #$nextEpoch).",
+          ),
       )
     }
-    viewModelScope.launch { configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(updated)) }
+    viewModelScope.launch {
+      try {
+        val persistedEpoch = configStore.bumpPurgeEpoch()
+        val clearedSlices = configStore.purgeLocalResidueForRegion(cleanCode) + "memory_cache"
+        configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(updatedRegions))
+        configStore.saveTombstones(mergedTombstones)
+        configStore.saveStagedDrafts(updatedManifests)
+        configStore.saveBetaApplications(remainingApps)
+        var remoteStatus = "Local purge only (Read-Only / Token Not Set)"
+        if (deleteRemoteManifests) {
+          val cfg = _uiState.value.gitHubConfig
+          val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+          if (cfg.isValidRepoConfig() && token.isNotBlank()) {
+            var allOk = true
+            matchingManifests.forEach { (path, manifest) ->
+              val res = gitHubClient.deleteContentsFile(cfg, path, manifest.remoteSha, "Purge region manifest $path", token)
+              if (res !is GitHubCommitResult.Success) allOk = false
+            }
+            val regPath = cfg.registryPath()
+            val remoteReg = gitHubClient.fetchRawContentsAtPath(cfg, regPath, token, parseAsReleases = false).getOrNull()
+            if (remoteReg != null && remoteReg.existedOnGitHub) {
+              val parsed = OtaJsonCodec.parseRegistry(remoteReg.rawJson).getOrNull()
+              if (parsed != null) {
+                val (rDevs, rRegs) = parsed
+                val filteredRemoteRegs = rRegs.filterNot { it.code.equals(cleanCode, ignoreCase = true) }
+                val remoteDeleted = OtaJsonCodec.parseRegistryDeletedIds(remoteReg.rawJson) + cleanCode
+                val updatedRegJson = OtaJsonCodec.serializeRegistry(rDevs, filteredRemoteRegs, deletedIds = remoteDeleted)
+                val regRes =
+                  gitHubClient.commitContentsFile(
+                    config = cfg,
+                    path = regPath,
+                    jsonContent = updatedRegJson,
+                    sha = remoteReg.sha,
+                    commitMessage = "Purge region '$cleanCode' (epoch #$persistedEpoch)",
+                    token = token,
+                  )
+                if (regRes !is GitHubCommitResult.Success) allOk = false
+              }
+            }
+            if (allOk) {
+              val syncedSet = newTombstones.map { it.normalizedId() }.toSet()
+              val updatedT =
+                _uiState.value.admin.tombstones.map {
+                  if (it.normalizedId() in syncedSet) it.copy(syncedToRepo = true) else it
+                }
+              _uiState.update { it.copy(admin = it.admin.copy(tombstones = updatedT)) }
+              configStore.saveTombstones(updatedT)
+              remoteStatus = "Remote purge verified (epoch #$persistedEpoch)"
+            } else {
+              remoteStatus = "Partial remote purge; tombstone guard active"
+            }
+          }
+        }
+        val receipt =
+          com.example.data.model.PurgeReceipt.createRedacted(
+            entityKind = "REGION",
+            targetLabel = cleanCode.uppercase(Locale.US),
+            remotePurgeStatus = remoteStatus,
+            purgeEpoch = persistedEpoch,
+            clearedLocalSlices = clearedSlices,
+            timestampUtc = deletedAt,
+          )
+        val nextReceipts = (listOf(receipt) + _uiState.value.admin.purgeReceipts).take(25)
+        _uiState.update {
+          it.copy(admin = it.admin.copy(purgeEpoch = persistedEpoch, purgeReceipts = nextReceipts))
+        }
+        configStore.savePurgeReceipts(nextReceipts)
+      } finally {
+        idempotencyGuard.release(actionKey)
+      }
+    }
+    logAdminActivity("Purged region", cleanCode.uppercase(Locale.US), isWarning = true)
+    emitMessage("Purged region '${cleanCode.uppercase(Locale.US)}'. Receipt saved in Deleted / Restore.")
   }
 
   fun pullRegistryFromGitHub() {
@@ -3419,81 +3699,116 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
-    val config = _uiState.value.gitHubConfig
-    val hasSavedTokenFlag = _uiState.value.admin.hasSavedToken
-
-    viewModelScope.launch {
-      val savedPat = configStore.loadToken().trim()
-      if (!hasSavedTokenFlag || savedPat.isBlank()) {
-        _uiState.update {
-          it.copy(
-            admin =
-              it.admin.copy(
-                syncErrorMessage = "Write action blocked: save a Fine-Grained PAT first.",
-                syncErrorHint =
-                  "GitHub Contents API writes strictly require a saved PAT in Connection settings.",
-              )
-          )
-        }
-        return@launch
-      }
-
+    val gateResult =
+      com.example.data.model.FailClosedIntegrityGate.checkReleasePublish(
+        jsonContent = staged.editableJson,
+        releases = staged.releases,
+        explicitSecrets =
+          listOfNotNull(
+            _uiState.value.admin.tokenInput.takeIf { it.isNotBlank() },
+            _uiState.value.admin.readOnlyTokenInput.takeIf { it.isNotBlank() },
+            _uiState.value.admin.aiAssistant.apiKeyInput.takeIf { it.isNotBlank() },
+          ),
+        enforceHttps = com.example.data.model.OtaV5RuntimeConfig.FROZEN_DEFAULT.enforceHttpsForDownloads,
+      )
+    if (!gateResult.allowed) {
       _uiState.update {
         it.copy(
           admin =
             it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-              syncBannerMessage = null,
+              syncErrorMessage = gateResult.summary,
+              syncErrorHint = "Remove leaked secrets, insecure URLs, or invalid checksums before publishing.",
             )
         )
       }
+      logAdminActivity("Blocked publish by v5 gate", gateResult.blockers.firstOrNull().orEmpty(), isWarning = true)
+      return
+    }
 
-      val (updatedStaged, result) = commitStagedManifestSafely(config, staged, savedPat)
-      when (result) {
-        is GitHubCommitResult.Success -> {
-          _uiState.update { state ->
-            state.copy(
+    val actionKey = "commit_manifest:$path"
+    if (!idempotencyGuard.tryAcquire(actionKey)) {
+      return
+    }
+
+    val config = _uiState.value.gitHubConfig
+    val hasSavedTokenFlag = _uiState.value.admin.hasSavedToken
+
+    viewModelScope.launch {
+      try {
+        val savedPat = configStore.loadToken().trim()
+        if (!hasSavedTokenFlag || savedPat.isBlank()) {
+          _uiState.update {
+            it.copy(
               admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = state.admin.stagedManifests + (path to updatedStaged),
-                  syncBannerMessage = "${updatedStaged.lastSyncStatus ?: "Committed"} • ${staged.path} on ${config.branch}.",
+                it.admin.copy(
+                  syncErrorMessage = "Write action blocked: save a Fine-Grained PAT first.",
+                  syncErrorHint =
+                    "GitHub Contents API writes strictly require a saved PAT in Connection settings.",
                 )
             )
           }
-          persistStagedDraftsAsync()
-          fetchCommitHistory(staged.path)
+          return@launch
         }
-        is GitHubCommitResult.ShaConflict -> {
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = state.admin.stagedManifests + (path to updatedStaged),
-                  syncErrorMessage = result.message,
-                  syncErrorHint = "Tap 'Refresh SHA' or retry commit to merge concurrent remote changes.",
-                )
-            )
+
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncErrorHint = null,
+                syncBannerMessage = null,
+              )
+          )
+        }
+
+        val (updatedStaged, result) = commitStagedManifestSafely(config, staged, savedPat)
+        when (result) {
+          is GitHubCommitResult.Success -> {
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = state.admin.stagedManifests + (path to updatedStaged),
+                    syncBannerMessage = "${updatedStaged.lastSyncStatus ?: "Committed"} • ${staged.path} on ${config.branch}.",
+                  )
+              )
+            }
+            persistStagedDraftsAsync()
+            fetchCommitHistory(staged.path)
+          }
+          is GitHubCommitResult.ShaConflict -> {
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = state.admin.stagedManifests + (path to updatedStaged),
+                    syncErrorMessage = result.message,
+                    syncErrorHint = "Tap 'Refresh SHA' or retry commit to merge concurrent remote changes.",
+                  )
+              )
+            }
+          }
+          is GitHubCommitResult.Failure -> {
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = state.admin.stagedManifests + (path to updatedStaged),
+                    syncErrorMessage =
+                      if (result.httpCode > 0) "HTTP ${result.httpCode}: ${result.message}"
+                      else result.message,
+                    syncErrorHint = result.hint,
+                  )
+              )
+            }
           }
         }
-        is GitHubCommitResult.Failure -> {
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = state.admin.stagedManifests + (path to updatedStaged),
-                  syncErrorMessage =
-                    if (result.httpCode > 0) "HTTP ${result.httpCode}: ${result.message}"
-                    else result.message,
-                  syncErrorHint = result.hint,
-                )
-            )
-          }
-        }
+      } finally {
+        idempotencyGuard.release(actionKey, markCompleted = true)
       }
     }
   }
@@ -4476,12 +4791,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
       val versionName = pkgInfo?.versionName ?: "1.0"
       val versionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 1L
-      val token =
-        _uiState.value.admin.readOnlyTokenInput.trim()
-          .ifEmpty { _uiState.value.admin.tokenInput.trim() }
-          .ifEmpty { configStore.loadToken().trim() }
-
-      gitHubClient.fetchLatestAppRelease(config, versionName, versionCode, token).fold(
+      // Public release check works without any PAT; never lock out updates if token is unset.
+      gitHubClient.fetchLatestAppRelease(config, versionName, versionCode, token = "").fold(
         onSuccess = { info ->
           _uiState.update {
             it.copy(
@@ -5585,7 +5896,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       emitMessage("Connect your GitHub repository in Setup first.")
       return
     }
-    viewModelScope.launch {
+    accessSyncJob?.cancel()
+    accessSyncJob = viewModelScope.launch {
       _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = true)) }
       if (pushToRepo) {
         val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
@@ -5623,8 +5935,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
           },
         )
       } else {
-        val roToken = _uiState.value.admin.readOnlyTokenInput.trim().ifEmpty { configStore.loadReadOnlyToken().trim() }
-        gitHubClient.fetchAccessControlBundle(cfg, cacheBust = true, readOnlyToken = roToken).fold(
+        // v5 Phase 3: Reading access controls is PAT-free so public portals never lock out.
+        gitHubClient.fetchAccessControlBundle(cfg, cacheBust = true, readOnlyToken = "").fold(
           onSuccess = { remoteBundle ->
             val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
             val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
@@ -5678,6 +5990,43 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
         )
       }
     }
+  }
+
+  /**
+   * Generates an export-safe, deeply redacted v5 diagnostic bundle containing strictly
+   * schema/revision metadata, purge epoch, state-machine counts, and sanitized error codes.
+   */
+  fun buildRedactedDiagnosticBundle(): String {
+    val state = _uiState.value
+    val stageCounts =
+      state.admin.trackControls
+        .groupingBy { com.example.data.model.BetaLifecycleStage.inferFromTrackControl(it) }
+        .eachCount()
+    val errorCodes =
+      diagnosticLogs.value
+        .filter { it.severity == DiagnosticSeverity.ERROR || it.severity == DiagnosticSeverity.WARN }
+        .mapNotNull { entry ->
+          entry.responseCode?.let { "HTTP_$it" } ?: entry.step.takeIf { it.isNotBlank() }
+        }
+    return com.example.data.model.RedactedDiagnosticBundle.buildJson(
+      configResult = runtimeConfigResult,
+      purgeEpoch = state.admin.purgeEpoch,
+      isReadOnlyAdminMode = state.admin.isReadOnlyAdminMode,
+      deviceCount = state.admin.devices.size,
+      activeRegionCount = state.admin.regions.count { it.isActive },
+      tombstoneCount = state.admin.tombstones.size,
+      betaStageCounts = stageCounts,
+      recentPurgeReceipts = state.admin.purgeReceipts,
+      sanitizedErrorCodes = errorCodes,
+      explicitSecrets =
+        listOfNotNull(
+          state.admin.tokenInput.takeIf { it.isNotBlank() },
+          state.admin.readOnlyTokenInput.takeIf { it.isNotBlank() },
+          state.admin.aiAssistant.apiKeyInput.takeIf { it.isNotBlank() },
+          state.updater.applicantEmail.takeIf { it.isNotBlank() },
+          state.updater.applicantName.takeIf { it.isNotBlank() },
+        ),
+    )
   }
 
   private fun emitMessage(msg: String) {

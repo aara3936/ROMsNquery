@@ -105,9 +105,13 @@ fun UserPortalScreen(
   onRefreshLocalPackages: () -> Unit = {},
   onDeleteLocalPackage: (String) -> Unit = {},
   onClearLocalPackages: (Boolean) -> Unit = {},
+  onSelectLocale: (String) -> Unit = {},
+  onToggleAmbientLight: (Boolean) -> Unit = {},
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val s = com.example.ui.i18n.LocalOtaStrings.current
+  val activeLocale = com.example.ui.i18n.LocalAppLocale.current
   val context = LocalContext.current
   val updater = uiState.updater
   val config = uiState.gitHubConfig
@@ -357,18 +361,27 @@ fun UserPortalScreen(
   val portalDownloadEligible = updater.resolution is UpdateResolution.UpdateAvailable
   val portalGatedReason =
     when (val res = updater.resolution) {
-      is UpdateResolution.BuildHalted ->
-        "This download is paused for your safety: ${res.reasonSummary}"
-      is UpdateResolution.ScheduledComingSoon ->
-        "This update opens soon (${res.publishAtIso.ifBlank { "date pending" }})."
-      is UpdateResolution.StagedNotInSlab ->
-        "This update is rolling out in groups. Check back soon."
-      is UpdateResolution.UpToDate ->
-        "Your phone is already up to date."
+      is UpdateResolution.BuildHalted -> s.pausedForSafety
+      is UpdateResolution.ScheduledComingSoon -> s.openingSoon
+      is UpdateResolution.StagedNotInSlab -> s.rollingOutGroups
+      is UpdateResolution.UpToDate -> s.phoneUpToDate
       is UpdateResolution.NoUpdateAvailable ->
-        res.reason
+        com.example.data.security.SecretAndPathLeakGuard.sanitizeForUserPortal(
+          raw = res.reason,
+          fallback = s.noReleasesYet,
+        )
       else -> null
     }
+  val userSafeErrorMessage =
+    updater.errorMessage?.let { raw ->
+      com.example.data.security.SecretAndPathLeakGuard.sanitizeForUserPortal(
+        raw = raw,
+        fallback = s.fallbackBannerBody,
+      )
+    }
+  val hasValidChecksumAvailable =
+    visibleReleases.any { Formatters.isValidSha256(it.sha256) } ||
+      visibleDownloadPackages.any { Formatters.isValidSha256(it.sha256) }
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
@@ -376,7 +389,7 @@ fun UserPortalScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // 1. Primary System Update Hero Card
+    // 1. Update Status Hero + Offline-Safe Fallback Banner
     item(key = "user_hero") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth()) {
         SystemUpdateHeroCard(
@@ -388,7 +401,45 @@ fun UserPortalScreen(
       }
     }
 
-    // 2. Clean Device & Region Selector
+    if (userSafeErrorMessage != null) {
+      item(key = "user_error_banner") {
+        ForgeGlassBanner(
+          accentColor = StatusAmber,
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_error_banner"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = s.fallbackBannerTitle,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = userSafeErrorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (updater.resolution != null) {
+      item(key = "user_resolution") {
+        Column(
+          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
+        ) {
+          UserResolutionCard(resolution = updater.resolution)
+        }
+      }
+    }
+
+    // 2. Device / Region Match + Language & Optional Ambient Light Settings
     item(key = "user_settings") {
       AnimatedVisibility(
         visible = showFeedConfig,
@@ -399,6 +450,9 @@ fun UserPortalScreen(
         Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
           UserFeedAndDeviceSettingsCard(
             uiState = uiState,
+            activeLocale = activeLocale,
+            onSelectLocale = onSelectLocale,
+            onToggleAmbientLight = onToggleAmbientLight,
             onUpdateContext = onUpdateContext,
             onSyncLiveTelemetry = onSyncLiveTelemetry,
             onToggleBackgroundAlerts = handleToggleAlerts,
@@ -408,24 +462,59 @@ fun UserPortalScreen(
       }
     }
 
-    // 2a. Friendly 30% battery safety gate banner (non-technical, privacy-safe)
-    if (updater.batteryPercent < 30) {
-      item(key = "user_battery_gate_banner") {
-        ForgeGlassBanner(
-          accentColor = StatusAmber,
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_battery_gate_banner"),
+    // 3. 30% Battery Gate (Clear safety card in logical v5 order)
+    item(key = "user_battery_gate_banner") {
+      val batteryOk = updater.batteryPercent >= 30
+      val gateColor = if (batteryOk) com.example.ui.theme.StatusEmerald else StatusAmber
+      ForgeGlassBanner(
+        accentColor = gateColor,
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_battery_gate_banner"),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Icon(Icons.Filled.BatteryAlert, contentDescription = null, tint = StatusAmber)
+          Icon(
+            imageVector = Icons.Filled.BatteryAlert,
+            contentDescription = null,
+            tint = gateColor,
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-              text = "Battery below 30% (${updater.batteryPercent}%). Charge your phone before installing an update.",
-              style = MaterialTheme.typography.bodyMedium,
+              text = "${s.sectionBatteryGate} • ${updater.batteryPercent}%",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
               color = MaterialTheme.colorScheme.onSurface,
             )
+            Text(
+              text = if (batteryOk) s.batteryReadyTitle else s.batteryLowTitle,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
+        }
+      }
+    }
+
+    // 4. SHA-256 Integrity Verification Card
+    item(key = "user_integrity_card") {
+      val integrityColor =
+        if (hasValidChecksumAvailable) com.example.ui.theme.StatusEmerald
+        else MaterialTheme.colorScheme.primary
+      ForgeGlassBanner(
+        accentColor = integrityColor,
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_integrity_card"),
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = s.sectionIntegrity,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = if (hasValidChecksumAvailable) s.integrityReadyTitle else s.integrityMissingHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
     }
@@ -491,46 +580,14 @@ fun UserPortalScreen(
       }
     }
 
-    if (updater.errorMessage != null) {
-      item(key = "user_error_banner") {
-        ForgeGlassBanner(
-          accentColor = StatusCoral,
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_error_banner"),
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
-            Text(
-              text = updater.errorMessage,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-          }
-        }
-      }
-    }
-
-    // 3. Resolution Outcome & Changelog (privacy-safe; no technical logs or diagnostics)
-    if (updater.resolution != null) {
-      item(key = "user_resolution") {
-        Column(
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
-        ) {
-          UserResolutionCard(resolution = updater.resolution)
-        }
-      }
-    }
-
-    // 4. Direct User Downloads, Download Manager Slots, Released Builds & Local Storage
+    // 5. Offline Release History & Verified Downloads
     item(key = "user_packages_section") {
       Column(
         modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Text(
-          text = "Available Downloads",
+          text = s.sectionOfflineHistory,
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onBackground,
         )
@@ -877,18 +934,67 @@ fun UserPortalScreen(
 @Composable
 private fun UserFeedAndDeviceSettingsCard(
   uiState: OtaForgeUiState,
+  activeLocale: com.example.ui.i18n.AppLocale,
+  onSelectLocale: (String) -> Unit,
+  onToggleAmbientLight: (Boolean) -> Unit,
   onUpdateContext: (String, String, ReleaseChannel?, Boolean) -> Unit,
   onSyncLiveTelemetry: () -> Unit,
   onToggleBackgroundAlerts: (Boolean) -> Unit,
   onTestNotification: () -> Unit,
 ) {
+  val s = com.example.ui.i18n.LocalOtaStrings.current
   val updater = uiState.updater
 
   SectionCard(
-    title = "Your Phone & Region",
-    subtitle = "Pick your phone model and region to check for safe updates",
+    title = s.sectionDeviceRegion,
+    subtitle = s.sectionDeviceRegionSub,
     trailing = { Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
   ) {
+    // Language Selector (EN / Urdu RTL / Chinese)
+    Text(
+      text = s.languageLabel,
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurface,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    FlowRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      com.example.ui.i18n.AppLocale.entries.forEach { loc ->
+        ForgeFilterChip(
+          selected = activeLocale == loc,
+          onClick = { onSelectLocale(loc.code) },
+          label = { Text(loc.nativeLabel) },
+          modifier = Modifier.testTag("user_locale_chip_${loc.code}"),
+        )
+      }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+        Text(
+          text = s.ambientLightLabel,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = s.ambientLightSub,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      ForgeSwitch(
+        checked = uiState.ambientLightEnabled,
+        onCheckedChange = onToggleAmbientLight,
+        modifier = Modifier.testTag("user_ambient_light_switch"),
+      )
+    }
+    Spacer(modifier = Modifier.height(12.dp))
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -915,7 +1021,7 @@ private fun UserFeedAndDeviceSettingsCard(
       ) {
         Icon(Icons.Filled.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Auto-Detect", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(s.autoDetect, style = MaterialTheme.typography.labelMedium, maxLines = 1)
       }
     }
     Spacer(modifier = Modifier.height(8.dp))
@@ -957,7 +1063,7 @@ private fun UserFeedAndDeviceSettingsCard(
             updater.cacheBust,
           )
         },
-        label = { Text("Device") },
+        label = { Text(s.deviceLabel) },
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.weight(1f).testTag("updater_device_input"),
@@ -972,7 +1078,7 @@ private fun UserFeedAndDeviceSettingsCard(
             updater.cacheBust,
           )
         },
-        label = { Text("Region") },
+        label = { Text(s.regionLabel) },
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
         modifier = Modifier.weight(0.75f).testTag("updater_region_input"),
@@ -1008,12 +1114,12 @@ private fun UserFeedAndDeviceSettingsCard(
     ) {
       Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
         Text(
-          text = "Background Update Alerts",
+          text = s.backgroundAlerts,
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "Check quietly on Wi-Fi every 6 hours and let you know",
+          text = s.backgroundAlertsSub,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1032,7 +1138,7 @@ private fun UserFeedAndDeviceSettingsCard(
       ) {
         Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Preview Update Notification", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.previewNotification, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
   }

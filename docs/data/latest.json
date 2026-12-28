@@ -1,27 +1,29 @@
 {
+  "schema_version": 5,
+  "schema_id": "otaforge.history.v5",
   "app_name": "ROMsNquery",
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "v1.0",
-    "name": "ROMsNquery v1.0",
+    "tag_name": "v5.0",
+    "name": "ROMsNquery v5.0",
     "channel": "Stable",
-    "published_at": "2026-12-23T00:00:00Z",
+    "published_at": "2026-12-27T00:00:00Z",
     "html_url": "",
     "download_url": "",
     "release_notes": [
-      "Privacy-safe User Portal with Stable updates by default and clean overflow menu for optional tracks.",
-      "Open Early Access opt-in and configurable Closed Beta (Open CB or application-gated).",
-      "Automatic SHA-256 checksum verification, HTTPS-only download enforcement, and 30% battery safety check.",
-      "Offline release history and conditional caching for reliable checks on intermittent connections.",
-      "Soft-glass, touch-reactive light-sensing UI supporting light and dark modes plus reduced motion."
+      "Unified v5 versioning and frozen validated runtime config across app, schemas, cache migration, and release feeds.",
+      "PAT-free public User Portal checks and downloads with zero token lockout; clear Read-Only notice in Admin when unset.",
+      "True permanent purge for devices, regions, and manifests with purgeEpoch tracking, zero local residue, and redacted receipts.",
+      "Single-flight sync consolidation cancels superseded requests cleanly; JSON guard blocks oversized or unsafe keys.",
+      "Fail-closed pre-publish integrity and leak gate, plus English, Urdu (RTL), and Chinese localization with calm soft-glass UI."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "ROMsNquery-Android.apk",
+        "name": "ROMsNquery-v5.0-Android.apk",
         "size_bytes": null,
         "download_count": null,
         "sha256": "Verified live from GitHub Releases when published",
@@ -30,6 +32,26 @@
     ]
   },
   "history": [
+    {
+      "tag_name": "v5.0",
+      "name": "Unified v5 Architecture & Redesign",
+      "channel": "Stable",
+      "published_at": "2026-12-27T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "Pending live sync",
+      "summary": "Unified v5 schemas, EN/Urdu (RTL)/Chinese localization, battery-friendly light option, 4-stage beta lifecycle, and leak guards."
+    },
+    {
+      "tag_name": "v2.0",
+      "name": "Soft-Glass & Workflow Refresh",
+      "channel": "Stable",
+      "published_at": "2026-12-24T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "Pending live sync",
+      "summary": "Improved WCAG contrast, shorter navigation tabs, geometric emblem, and 4-step beta review workflow."
+    },
     {
       "tag_name": "v1.0",
       "name": "Initial Release Portal",

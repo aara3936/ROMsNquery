@@ -122,6 +122,7 @@ fun DeveloperSetupScreen(
   diagnosticLogCount: Int = 0,
   onOpenDiagnostics: () -> Unit = {},
   onBuildDiagnosticReport: () -> String = { "" },
+  onBuildDiagnosticBundle: () -> String = { "" },
   onClearDiagnostics: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -164,6 +165,27 @@ fun DeveloperSetupScreen(
             )
           },
         ) {
+          if (admin.isReadOnlyAdminMode) {
+            LiquidGlassSurface(
+              shape = ForgeShapeTokens.Small,
+              cornerRadius = ForgeCornerRadius.Small,
+              glowColor = StatusAmber,
+              contentPadding = 12.dp,
+              modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("admin_readonly_notice"),
+            ) {
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(18.dp))
+                Text(
+                  text = "Read-Only / Token Not Set: Admin writes (publish, push, remote purge) require a PAT. Public User Portal checks and downloads keep working with zero token.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -873,6 +895,18 @@ fun DeveloperSetupScreen(
               Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               Text("Export")
+            }
+            ForgeOutlinedButton(
+              onClick = {
+                val bundle = onBuildDiagnosticBundle()
+                clipboard.setText(AnnotatedString(bundle))
+                onCopied("Redacted v5 Diagnostic Bundle copied.")
+              },
+              modifier = Modifier.testTag("setup_export_bundle_v5_button"),
+            ) {
+              Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Diagnostic Bundle (v5)")
             }
             ForgeOutlinedButton(
               onClick = {

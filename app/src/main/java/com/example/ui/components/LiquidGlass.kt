@@ -300,11 +300,12 @@ fun LiquidGlassBackdrop(
   content: @Composable BoxScope.() -> Unit,
 ) {
   val reducedMotion = LocalPrefersReducedMotion.current
+  val ambientLightEnabled = LocalAmbientLightEnabled.current
   val liveLight = rememberLiveLightState()
 
   val phase: Float
   val pulse: Float
-  if (reducedMotion) {
+  if (reducedMotion || !ambientLightEnabled) {
     phase = 0.65f
     pulse = 1f
   } else {
@@ -342,12 +343,12 @@ fun LiquidGlassBackdrop(
   val emeraldOrb =
     if (isDarkTheme) StatusEmerald.copy(alpha = 0.07f) else StatusEmerald.copy(alpha = 0.04f)
   val pointerOrbPrimary =
-    if (isDarkTheme) CyanPrimaryDark.copy(alpha = 0.24f) else CyanPrimaryLight.copy(alpha = 0.14f)
+    if (isDarkTheme) CyanPrimaryDark.copy(alpha = 0.20f) else CyanPrimaryLight.copy(alpha = 0.12f)
   val pointerOrbSecondary =
-    if (isDarkTheme) IndigoSecondaryDark.copy(alpha = 0.14f) else IndigoSecondaryLight.copy(alpha = 0.08f)
+    if (isDarkTheme) IndigoSecondaryDark.copy(alpha = 0.12f) else IndigoSecondaryLight.copy(alpha = 0.07f)
 
   CompositionLocalProvider(
-    LocalLiveLightState provides liveLight,
+    LocalLiveLightState provides (if (ambientLightEnabled) liveLight else null),
     LocalContentColor provides MaterialTheme.colorScheme.onSurface,
   ) {
     Box(

@@ -992,7 +992,7 @@ fun DeveloperDevicesAndRegionsScreen(
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         CollapsibleSection(
           title = "Deleted / Restore (${admin.tombstones.size})",
-          subtitle = "Persistent tombstones stop deleted devices, files, and applications from coming back",
+          subtitle = "Persistent tombstones & redacted purge receipts (epoch #${admin.purgeEpoch})",
           badgeText = if (admin.tombstones.isNotEmpty()) "${admin.tombstones.size}" else "EMPTY",
           badgeColor = if (admin.tombstones.isNotEmpty()) StatusAmber else StatusEmerald,
           initiallyExpanded = false,
@@ -1000,7 +1000,7 @@ fun DeveloperDevicesAndRegionsScreen(
         ) {
           if (admin.tombstones.isEmpty()) {
             Text(
-              text = "No deleted items recorded. Permanently deleted devices, manifests, and beta applications will appear here.",
+              text = "No deleted items recorded. Permanently deleted devices, regions, manifests, and beta applications will appear here.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1051,6 +1051,50 @@ fun DeveloperDevicesAndRegionsScreen(
                       Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
                       Spacer(modifier = Modifier.width(6.dp))
                       Text("Restore", maxLines = 1)
+                    }
+                  }
+                }
+              }
+            }
+          }
+          if (admin.purgeReceipts.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+              text = "Recent Purge Receipts (Redacted)",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              admin.purgeReceipts.take(5).forEach { receipt ->
+                LiquidGlassSurface(
+                  shape = ForgeShapeTokens.Small,
+                  cornerRadius = ForgeCornerRadius.Small,
+                  glowColor = StatusEmerald,
+                  contentPadding = 10.dp,
+                  modifier = Modifier.fillMaxWidth().testTag("purge_receipt_${receipt.receiptId}"),
+                ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    FlowRow(
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      StatusBadge(receipt.entityKind, MaterialTheme.colorScheme.primary)
+                      StatusBadge("Epoch #${receipt.purgeEpoch}", StatusEmerald)
+                    }
+                    Text(
+                      text = "${receipt.targetLabel} • ${receipt.remotePurgeStatus}",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    if (receipt.clearedLocalSlices.isNotEmpty()) {
+                      Text(
+                        text = "Cleared: ${receipt.clearedLocalSlices.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
                     }
                   }
                 }

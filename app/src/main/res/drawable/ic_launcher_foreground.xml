@@ -1,8 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="72dp"
-        android:height="72dp"
-        android:drawable="@drawable/ota_forge_launcher_emblem_1796914641866"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Concentric geometric OTA signal arc (strictly inside 66dp safe zone) -->
+    <path
+        android:pathData="M 32,46 A 24,24 0 0,1 76,46"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#56CCF2"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M 40,51 A 15.5,15.5 0 0,1 68,51"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#818CF8"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+    <!-- Crisp upward OTA chevron & shaft -->
+    <path
+        android:pathData="M 54,75 L 54,46"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M 43,57 L 54,46 L 65,57"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Subtle base bar -->
+    <path
+        android:pathData="M 41,79 L 67,79"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#56CCF2"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round" />
+</vector>

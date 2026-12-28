@@ -17,7 +17,10 @@ import com.example.data.model.GitHubReleaseSummary
 import com.example.data.model.LocalPackageFileInfo
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
+import com.example.data.model.OtaV5RuntimeConfig
+import com.example.data.model.OtaV5SyncContract
 import com.example.data.model.PackageType
+import com.example.data.model.PurgeReceipt
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
@@ -404,14 +407,23 @@ data class AdminUiState(
   val betaFormSchema: BetaFormSchema = BetaFormSchema(),
   val tombstones: List<TombstoneRecord> = emptyList(),
   val deletedIds: Set<String> = emptySet(),
+  val purgeEpoch: Long = 0L,
+  val purgeReceipts: List<PurgeReceipt> = emptyList(),
+  val runtimeConfigValid: Boolean = true,
+  val runtimeConfigNote: String? = null,
   val isSyncingApplications: Boolean = false,
   // Developer AI Assistant
   val aiAssistant: AiAssistantUiState = AiAssistantUiState(),
-)
+) {
+  val isReadOnlyAdminMode: Boolean
+    get() = !hasSavedToken
+}
 
 data class OtaForgeUiState(
   val portalRoute: PortalRoute = PortalRoute.ENTRY,
   val isDarkTheme: Boolean = true,
+  val ambientLightEnabled: Boolean = false,
+  val userLocaleCode: String = "en",
   val showDiagnosticsSheet: Boolean = false,
   val showWhatsNewDialog: Boolean = false,
   val whatsNewDismissedVersion: String = "",
@@ -420,7 +432,20 @@ data class OtaForgeUiState(
   val admin: AdminUiState = AdminUiState(),
   val downloads: DownloadManagerState = DownloadManagerState(),
 ) {
+  fun buildSyncContract(): OtaV5SyncContract =
+    OtaV5SyncContract(
+      schemaVersion = com.example.data.model.OtaV5Version.SCHEMA_VERSION,
+      purgeEpoch = admin.purgeEpoch,
+      activeDeviceCodes = admin.devices.map { it.codename.trim().lowercase() }.toSet(),
+      activeRegionCodes = admin.regions.filter { it.isActive }.map { it.code.trim().lowercase() }.toSet(),
+      trackControls = admin.trackControls,
+      tombstoneIds = admin.tombstones.map { "${it.entityType.wireValue}:${it.normalizedId()}" }.toSet(),
+      isReadOnlyAdminMode = admin.isReadOnlyAdminMode,
+      userDownloadsRequirePat = false,
+    )
+
   companion object {
-    const val CURRENT_APP_UPDATE_VERSION = "2.0"
+    const val CURRENT_APP_UPDATE_VERSION = com.example.data.model.OtaV5Version.DISPLAY_VERSION
+    val FROZEN_RUNTIME_CONFIG: OtaV5RuntimeConfig = OtaV5RuntimeConfig.FROZEN_DEFAULT
   }
 }

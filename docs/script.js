@@ -4,8 +4,18 @@
   const pointerGlow = document.getElementById("pointerGlow");
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const themeStorageKey = "romsnquery_docs_theme";
-  const cacheStorageKey = "romsnquery_release_cache_v1";
+  const cacheStorageKey = "romsnquery_release_cache_v5";
+  const legacyCacheKeys = ["romsnquery_release_cache_v1", "romsnquery_release_cache_v2", "romsnquery_release_cache_v4"];
   const FALLBACK_URL = "data/latest.json";
+
+  // Purge legacy cache entries on v5 load so stale metadata never resurrects.
+  try {
+    legacyCacheKeys.forEach(function (legacyKey) {
+      window.localStorage.removeItem(legacyKey);
+    });
+  } catch (_) {
+    // Ignore storage access errors.
+  }
 
   // Safe DOM helpers (never use innerHTML for external or cached metadata).
   function clearNode(node) {
@@ -29,6 +39,22 @@
     } catch (_) {
       return false;
     }
+  }
+
+  function hasUnsafeJsonKeys(value, depth) {
+    if (depth > 20 || value === null || typeof value !== "object") return false;
+    if (Array.isArray(value)) {
+      return value.some(function (item) {
+        return hasUnsafeJsonKeys(item, depth + 1);
+      });
+    }
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      if (k === "__proto__" || k === "constructor" || k === "prototype") return true;
+      if (hasUnsafeJsonKeys(value[k], depth + 1)) return true;
+    }
+    return false;
   }
 
   function formatBytes(bytes) {
@@ -212,7 +238,7 @@
     const isLive = payload.data_source === "github_releases_live";
     const isCachedStorage = payload.data_source === "browser_cache";
 
-    const tag = latest.tag_name || "v1.0";
+    const tag = latest.tag_name || "v5.0";
     const channel = latest.channel || "Stable";
     const publishedText = formatDate(latest.published_at);
     const totalDownloads = typeof latest.total_downloads === "number" ? latest.total_downloads : null;
@@ -399,7 +425,7 @@
           const card = makeEl("article", "glass-card interactive-glass history-card");
           const top = makeEl("div", "history-top");
           const titleGroup = makeEl("div", "history-title-group");
-          titleGroup.appendChild(makeEl("h3", "mono", item.tag_name || "v1.0"));
+          titleGroup.appendChild(makeEl("h3", "mono", item.tag_name || "v5.0"));
           titleGroup.appendChild(makeEl("span", channelPillClass(item.channel), item.channel || "Stable"));
           if (item.name && item.name !== item.tag_name) {
             titleGroup.appendChild(makeEl("span", "history-meta", item.name));
@@ -460,16 +486,31 @@
     return { owner: owner, repo: repo };
   }
 
-  function fetchWithTimeout(url, options, timeoutMs) {
+  let activeLiveController = null;
+
+  function fetchWithTimeout(url, options, timeoutMs, externalSignal) {
     if (!("AbortController" in window)) {
       return fetch(url, options);
     }
     const controller = new AbortController();
+    const onExternalAbort = function () {
+      controller.abort();
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+    }
     const timer = window.setTimeout(function () {
       controller.abort();
     }, timeoutMs);
     return fetch(url, Object.assign({}, options, { signal: controller.signal })).finally(function () {
       window.clearTimeout(timer);
+      if (externalSignal) {
+        externalSignal.removeEventListener("abort", onExternalAbort);
+      }
     });
   }
 
@@ -517,12 +558,13 @@
     }, 0);
 
     return {
+      schema_version: 5,
       app_name: "ROMsNquery",
       data_source: "github_releases_live",
       is_estimated: true,
       history_total_downloads: historyTotalDownloads,
       latest: {
-        tag_name: latestRaw.tag_name || "v1.0",
+        tag_name: latestRaw.tag_name || "v5.0",
         name: latestRaw.name || latestRaw.tag_name || "Latest Release",
         channel: inferChannel(latestRaw),
         published_at: latestRaw.published_at || "",
@@ -539,9 +581,9 @@
   function loadFallback() {
     try {
       const cached = window.localStorage.getItem(cacheStorageKey);
-      if (cached) {
+      if (cached && cached.length <= 262144) {
         const parsed = JSON.parse(cached);
-        if (parsed && parsed.latest) {
+        if (parsed && parsed.latest && !hasUnsafeJsonKeys(parsed, 0)) {
           parsed.data_source = "browser_cache";
           renderReleasePortal(parsed);
         }
@@ -556,7 +598,9 @@
         return res.json();
       })
       .then(function (data) {
-        renderReleasePortal(data);
+        if (!hasUnsafeJsonKeys(data, 0)) {
+          renderReleasePortal(data);
+        }
       })
       .catch(function () {
         // Leave existing UI content intact if local file fetch is blocked (e.g. file://).
@@ -568,6 +612,12 @@
     if (!repoInfo) {
       return loadFallback();
     }
+    if (activeLiveController) {
+      activeLiveController.abort();
+    }
+    const controller = "AbortController" in window ? new AbortController() : null;
+    activeLiveController = controller;
+
     const apiUrl =
       "https://api.github.com/repos/" +
       encodeURIComponent(repoInfo.owner) +
@@ -578,14 +628,18 @@
     return fetchWithTimeout(
       apiUrl,
       { headers: { Accept: "application/vnd.github+json" } },
-      6000
+      6000,
+      controller ? controller.signal : undefined
     )
       .then(function (res) {
         if (!res.ok) throw new Error("GitHub API status " + res.status);
         return res.json();
       })
       .then(function (releases) {
-        if (!Array.isArray(releases)) throw new Error("Unexpected API payload");
+        if (activeLiveController !== controller) return;
+        if (!Array.isArray(releases) || hasUnsafeJsonKeys(releases, 0)) {
+          throw new Error("Unexpected API payload");
+        }
         const mapped = mapGitHubReleasesToPayload(releases);
         if (!mapped) throw new Error("No published releases");
         try {
@@ -595,8 +649,14 @@
         }
         renderReleasePortal(mapped);
       })
-      .catch(function () {
+      .catch(function (err) {
+        if (err && err.name === "AbortError") return;
         return loadFallback();
+      })
+      .finally(function () {
+        if (activeLiveController === controller) {
+          activeLiveController = null;
+        }
       });
   }
 

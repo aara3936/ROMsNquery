@@ -628,6 +628,7 @@ fun DeveloperPortalShell(
                       diagnosticLogCount = viewModel.diagnosticLogs.collectAsStateWithLifecycle().value.size,
                       onOpenDiagnostics = viewModel::openDiagnostics,
                       onBuildDiagnosticReport = viewModel::buildDiagnosticReport,
+                      onBuildDiagnosticBundle = viewModel::buildRedactedDiagnosticBundle,
                       onClearDiagnostics = viewModel::clearDiagnostics,
                     )
                   }

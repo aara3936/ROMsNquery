@@ -96,8 +96,23 @@ class MainActivity : ComponentActivity() {
         onDispose { removeOnNewIntentListener(listener) }
       }
       val uiState by appViewModel.uiState.collectAsStateWithLifecycle()
+      val activeLocale = com.example.ui.i18n.AppLocale.fromCode(uiState.userLocaleCode)
+      val activeStrings = com.example.ui.i18n.OtaLocalization.forLocale(activeLocale)
+      val activeDirection =
+        if (activeLocale.isRtl && uiState.portalRoute == PortalRoute.USER) {
+          androidx.compose.ui.unit.LayoutDirection.Rtl
+        } else {
+          androidx.compose.ui.unit.LayoutDirection.Ltr
+        }
       OtaForgeTheme(darkTheme = uiState.isDarkTheme) {
-        OtaForgeRootScreen(viewModel = appViewModel)
+        androidx.compose.runtime.CompositionLocalProvider(
+          com.example.ui.i18n.LocalAppLocale provides activeLocale,
+          com.example.ui.i18n.LocalOtaStrings provides activeStrings,
+          androidx.compose.ui.platform.LocalLayoutDirection provides activeDirection,
+          com.example.ui.components.LocalAmbientLightEnabled provides uiState.ambientLightEnabled,
+        ) {
+          OtaForgeRootScreen(viewModel = appViewModel)
+        }
       }
     }
   }
@@ -341,20 +356,21 @@ fun OtaForgeRootScreen(
                     ) {
                       OtaForgeBrandMark(size = 34.dp)
                       Column {
+                        val s = com.example.ui.i18n.LocalOtaStrings.current
                         Text(
-                          text = "System Update",
+                          text = s.appTitle,
                           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                         )
                         val activeTrackLabel =
                           when (updaterState.channelFilter) {
-                            ReleaseChannel.STAGED -> "Early Access"
-                            ReleaseChannel.BETA -> "Closed Beta"
-                            else -> "Stable"
+                            ReleaseChannel.STAGED -> s.earlyAccessTrack
+                            ReleaseChannel.BETA -> s.closedBetaTrack
+                            else -> s.stableTrack
                           }
                         Text(
-                          text = "$activeTrackLabel • System Updates",
+                          text = "$activeTrackLabel • ${s.systemUpdatesSubtitle}",
                           style = MaterialTheme.typography.labelSmall,
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           maxLines = 1,
@@ -574,6 +590,8 @@ fun OtaForgeRootScreen(
               onRefreshLocalPackages = viewModel::refreshLocalPackages,
               onDeleteLocalPackage = viewModel::deleteLocalPackage,
               onClearLocalPackages = viewModel::clearDownloadedPackages,
+              onSelectLocale = viewModel::setUserLocaleCode,
+              onToggleAmbientLight = viewModel::setAmbientLightEnabled,
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               modifier = Modifier.padding(innerPadding),
             )

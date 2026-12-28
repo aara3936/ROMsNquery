@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.ai.AiAssistantUiState
@@ -28,7 +29,9 @@ import com.example.data.model.TrackControlState
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
+import com.example.data.model.OtaV5RuntimeConfig
 import com.example.data.model.PackageType
+import com.example.data.model.PurgeReceipt
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.RolloutTelemetrySettings
@@ -93,6 +96,11 @@ class SecureConfigStore(private val context: Context) {
     val LAST_APPLICANT_EMAIL = stringPreferencesKey("last_applicant_email")
     val LAST_APPLICANT_HANDLE = stringPreferencesKey("last_applicant_handle")
     val WHATS_NEW_DISMISSED_VERSION = stringPreferencesKey("whats_new_dismissed_version")
+    val STORAGE_SCHEMA_VERSION = intPreferencesKey("storage_schema_version")
+    val AMBIENT_LIGHT_ENABLED = booleanPreferencesKey("ambient_light_enabled")
+    val USER_LOCALE_CODE = stringPreferencesKey("user_locale_code")
+    val PURGE_EPOCH = longPreferencesKey("purge_epoch")
+    val PURGE_RECEIPTS_JSON = stringPreferencesKey("purge_receipts_json")
   }
 
   data class ExtendedUpdaterContext(
@@ -526,6 +534,183 @@ class SecureConfigStore(private val context: Context) {
   suspend fun loadWhatsNewDismissedVersion(): String =
     context.otaDataStore.data.first()[Keys.WHATS_NEW_DISMISSED_VERSION] ?: ""
 
+  suspend fun saveAmbientLightEnabled(enabled: Boolean) {
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.AMBIENT_LIGHT_ENABLED] = enabled
+    }
+  }
+
+  suspend fun loadAmbientLightEnabled(): Boolean =
+    context.otaDataStore.data.first()[Keys.AMBIENT_LIGHT_ENABLED] ?: false
+
+  suspend fun saveUserLocaleCode(code: String) {
+    val normalized =
+      when (code.trim().lowercase()) {
+        "ur" -> "ur"
+        "zh" -> "zh"
+        else -> "en"
+      }
+    context.otaDataStore.edit { prefs ->
+      prefs[Keys.USER_LOCALE_CODE] = normalized
+    }
+  }
+
+  suspend fun loadUserLocaleCode(): String =
+    context.otaDataStore.data.first()[Keys.USER_LOCALE_CODE] ?: "en"
+
+  suspend fun loadStorageSchemaVersion(): Int =
+    context.otaDataStore.data.first()[Keys.STORAGE_SCHEMA_VERSION] ?: 0
+
+  suspend fun loadPurgeEpoch(): Long =
+    context.otaDataStore.data.first()[Keys.PURGE_EPOCH] ?: 0L
+
+  suspend fun savePurgeEpoch(epoch: Long) {
+    context.otaDataStore.edit { prefs ->
+      val current = prefs[Keys.PURGE_EPOCH] ?: 0L
+      prefs[Keys.PURGE_EPOCH] = maxOf(current, epoch)
+    }
+  }
+
+  suspend fun bumpPurgeEpoch(): Long {
+    var nextEpoch = 1L
+    context.otaDataStore.edit { prefs ->
+      nextEpoch = (prefs[Keys.PURGE_EPOCH] ?: 0L) + 1L
+      prefs[Keys.PURGE_EPOCH] = nextEpoch
+    }
+    return nextEpoch
+  }
+
+  suspend fun savePurgeReceipts(receipts: List<PurgeReceipt>) {
+    val cap = OtaV5RuntimeConfig.FROZEN_DEFAULT.maxPurgeReceiptsRetained
+    context.otaDataStore.edit { prefs ->
+      val trimmed = receipts.take(cap)
+      if (trimmed.isEmpty()) {
+        prefs.remove(Keys.PURGE_RECEIPTS_JSON)
+      } else {
+        prefs[Keys.PURGE_RECEIPTS_JSON] = encodePurgeReceipts(trimmed)
+      }
+    }
+  }
+
+  suspend fun loadPurgeReceipts(): List<PurgeReceipt> {
+    val raw = context.otaDataStore.data.first()[Keys.PURGE_RECEIPTS_JSON] ?: return emptyList()
+    return runCatching { decodePurgeReceipts(raw) }.getOrElse { emptyList() }
+  }
+
+  /**
+   * Clears local residue (last selected context, matching staged drafts, and matching
+   * beta applications) for a permanently purged device codename so nothing resurrects.
+   */
+  suspend fun purgeLocalResidueForDevice(codename: String): List<String> {
+    val clean = codename.trim().lowercase()
+    if (clean.isEmpty()) return emptyList()
+    val cleared = mutableListOf<String>()
+    context.otaDataStore.edit { prefs ->
+      if (prefs[Keys.LAST_DEVICE]?.trim()?.lowercase() == clean) {
+        prefs.remove(Keys.LAST_DEVICE)
+        prefs.remove(Keys.LAST_NOTIFIED_RELEASE_ID)
+        cleared += "user_device_selection"
+      }
+      val rawDrafts = prefs[Keys.STAGED_DRAFTS_JSON]
+      if (!rawDrafts.isNullOrBlank()) {
+        val decoded = runCatching { decodeStagedDrafts(rawDrafts) }.getOrNull()
+        if (decoded != null) {
+          val filtered = decoded.filterValues { !it.device.equals(clean, ignoreCase = true) }
+          if (filtered.size != decoded.size) {
+            if (filtered.isEmpty()) prefs.remove(Keys.STAGED_DRAFTS_JSON)
+            else prefs[Keys.STAGED_DRAFTS_JSON] = encodeStagedDrafts(filtered)
+            cleared += "staged_drafts"
+          }
+        }
+      }
+      val rawApps = prefs[Keys.BETA_APPLICATIONS_JSON]
+      if (!rawApps.isNullOrBlank()) {
+        val apps = OtaJsonCodec.parseBetaApplications(rawApps).getOrNull()
+        if (apps != null) {
+          val remaining = apps.filterNot { it.device.equals(clean, ignoreCase = true) }
+          if (remaining.size != apps.size) {
+            if (remaining.isEmpty()) prefs.remove(Keys.BETA_APPLICATIONS_JSON)
+            else prefs[Keys.BETA_APPLICATIONS_JSON] = OtaJsonCodec.serializeBetaApplications(remaining)
+            cleared += "beta_applications"
+          }
+        }
+      }
+    }
+    return cleared
+  }
+
+  /**
+   * Clears local residue (last selected region, matching staged drafts, and matching
+   * beta applications) for a permanently purged region code so nothing resurrects.
+   */
+  suspend fun purgeLocalResidueForRegion(regionCode: String): List<String> {
+    val clean = regionCode.trim().lowercase()
+    if (clean.isEmpty()) return emptyList()
+    val cleared = mutableListOf<String>()
+    context.otaDataStore.edit { prefs ->
+      if (prefs[Keys.LAST_REGION]?.trim()?.lowercase() == clean) {
+        prefs.remove(Keys.LAST_REGION)
+        prefs.remove(Keys.LAST_NOTIFIED_RELEASE_ID)
+        cleared += "user_region_selection"
+      }
+      val rawDrafts = prefs[Keys.STAGED_DRAFTS_JSON]
+      if (!rawDrafts.isNullOrBlank()) {
+        val decoded = runCatching { decodeStagedDrafts(rawDrafts) }.getOrNull()
+        if (decoded != null) {
+          val filtered = decoded.filterValues { !it.region.equals(clean, ignoreCase = true) }
+          if (filtered.size != decoded.size) {
+            if (filtered.isEmpty()) prefs.remove(Keys.STAGED_DRAFTS_JSON)
+            else prefs[Keys.STAGED_DRAFTS_JSON] = encodeStagedDrafts(filtered)
+            cleared += "staged_drafts"
+          }
+        }
+      }
+      val rawApps = prefs[Keys.BETA_APPLICATIONS_JSON]
+      if (!rawApps.isNullOrBlank()) {
+        val apps = OtaJsonCodec.parseBetaApplications(rawApps).getOrNull()
+        if (apps != null) {
+          val remaining = apps.filterNot { it.region.equals(clean, ignoreCase = true) }
+          if (remaining.size != apps.size) {
+            if (remaining.isEmpty()) prefs.remove(Keys.BETA_APPLICATIONS_JSON)
+            else prefs[Keys.BETA_APPLICATIONS_JSON] = OtaJsonCodec.serializeBetaApplications(remaining)
+            cleared += "beta_applications"
+          }
+        }
+      }
+    }
+    return cleared
+  }
+
+  /**
+   * Idempotent v5 cache/storage migration guard.
+   * Upgrades legacy v2/v4 storage in place, purges corrupt transient drafts so stale records
+   * cannot resurrect, and preserves encrypted credentials, tombstones, and download history.
+   */
+  suspend fun runV5MigrationIfNeeded(): Boolean {
+    var migrated = false
+    context.otaDataStore.edit { prefs ->
+      val storedVersion = prefs[Keys.STORAGE_SCHEMA_VERSION] ?: 0
+      if (storedVersion < com.example.data.model.OtaV5Version.CACHE_SCHEMA_VERSION) {
+        // Purge corrupt or unreadable staged drafts from legacy schemas.
+        val rawDrafts = prefs[Keys.STAGED_DRAFTS_JSON]
+        if (!rawDrafts.isNullOrBlank()) {
+          val decoded = runCatching { decodeStagedDrafts(rawDrafts) }.getOrNull()
+          if (decoded == null) {
+            prefs.remove(Keys.STAGED_DRAFTS_JSON)
+          }
+        }
+        // Reset legacy dismissed What's New version markers so users see v5 highlights cleanly once.
+        val dismissed = prefs[Keys.WHATS_NEW_DISMISSED_VERSION].orEmpty()
+        if (dismissed.isNotBlank() && dismissed != com.example.data.model.OtaV5Version.DISPLAY_VERSION) {
+          prefs.remove(Keys.WHATS_NEW_DISMISSED_VERSION)
+        }
+        prefs[Keys.STORAGE_SCHEMA_VERSION] = com.example.data.model.OtaV5Version.CACHE_SCHEMA_VERSION
+        migrated = true
+      }
+    }
+    return migrated
+  }
+
   private fun getOrCreateAesKey(): SecretKey {
     val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
     val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -901,6 +1086,54 @@ class SecureConfigStore(private val context: Context) {
               toolBadges = badges,
               isLocalFallback = o.optBoolean("isLocalFallback", false),
               modelUsed = o.optString("modelUsed"),
+            )
+          )
+        }
+      }
+    }
+
+    fun encodePurgeReceipts(receipts: List<PurgeReceipt>): String {
+      val arr = JSONArray()
+      receipts.take(OtaV5RuntimeConfig.FROZEN_DEFAULT.maxPurgeReceiptsRetained).forEach { r ->
+        arr.put(
+          JSONObject().apply {
+            put("receipt_id", r.receiptId)
+            put("entity_kind", r.entityKind)
+            put("target_label", r.targetLabel)
+            put("remote_purge_status", r.remotePurgeStatus)
+            put("purge_epoch", r.purgeEpoch)
+            put("cleared_local_slices", JSONArray(r.clearedLocalSlices))
+            put("timestamp_utc", r.timestampUtc)
+          }
+        )
+      }
+      return arr.toString()
+    }
+
+    fun decodePurgeReceipts(json: String): List<PurgeReceipt> {
+      val arr = JSONArray(json)
+      return buildList {
+        for (i in 0 until arr.length()) {
+          val o = arr.optJSONObject(i) ?: continue
+          val slicesArr = o.optJSONArray("cleared_local_slices")
+          val slices =
+            buildList {
+              if (slicesArr != null) {
+                for (j in 0 until slicesArr.length()) {
+                  val s = slicesArr.optString(j).trim()
+                  if (s.isNotEmpty()) add(s)
+                }
+              }
+            }
+          add(
+            PurgeReceipt(
+              receiptId = o.optString("receipt_id"),
+              entityKind = o.optString("entity_kind"),
+              targetLabel = o.optString("target_label"),
+              remotePurgeStatus = o.optString("remote_purge_status"),
+              purgeEpoch = o.optLong("purge_epoch", 0L),
+              clearedLocalSlices = slices,
+              timestampUtc = o.optString("timestamp_utc"),
             )
           )
         }

@@ -1020,7 +1020,7 @@ class AdminUpgradeAndQueriesTest {
     assertTrue(parsedLegacy.trackControls.first().acceptingApplications)
 
     // What's New v2.0 metadata & side button presence
-    assertEquals("2.0", com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
+    assertEquals("5.0", com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
     val mainActivity = File("src/main/java/com/example/MainActivity.kt").readText()
     assertTrue(mainActivity.contains("WhatsNewDialog"))
     assertTrue(mainActivity.contains("WhatsNewSideButton"))

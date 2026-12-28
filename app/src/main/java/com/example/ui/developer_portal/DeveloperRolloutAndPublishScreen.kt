@@ -1,6 +1,7 @@
 package com.example.ui.developer_portal
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -934,6 +936,52 @@ fun DeveloperRolloutAndPublishScreen(
                 isError = activeManifest.jsonParseError != null || !schemaValidation.isValid,
                 modifier = Modifier.fillMaxWidth().testTag("editable_json_preview"),
               )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            val dryRunDiff =
+              remember(activeManifest.path, activeManifest.originalReleases, activeManifest.releases) {
+                com.example.domain.ManifestSyncMerger.computeDiffPreview(
+                  path = activeManifest.path,
+                  beforeReleases = activeManifest.originalReleases,
+                  afterReleases = activeManifest.releases,
+                )
+              }
+            val leakCheck =
+              remember(activeManifest.editableJson) {
+                com.example.data.security.SecretAndPathLeakGuard.scanAndSanitize(
+                  input = activeManifest.editableJson,
+                  redactInternalPaths = false,
+                  redactRepoUrls = false,
+                )
+              }
+            Surface(
+              shape = ForgeShapeTokens.Small,
+              color = (if (leakCheck.isClean) StatusEmerald else StatusAmber).copy(alpha = 0.09f),
+              border =
+                BorderStroke(
+                  1.dp,
+                  (if (leakCheck.isClean) StatusEmerald else StatusAmber).copy(alpha = 0.35f),
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("dry_run_diff_preview_card"),
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                Text(
+                  text = "Dry-Run Diff Preview: ${dryRunDiff.formatOneLine()}",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text =
+                    if (leakCheck.isClean) "Secret check: Clean (no tokens, API keys, or emails found)."
+                    else "Secret check warning: ${leakCheck.summaryLine}",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = if (leakCheck.isClean) StatusEmerald else StatusAmber,
+                )
+              }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
