@@ -1,38 +1,59 @@
 {
   "schema_version": 5,
-  "service_pack": 2,
+  "service_pack": 5,
   "schema_id": "otaforge.history.v5",
   "app_name": "ROMsNquery",
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "v5.SP2",
-    "name": "ROMsNquery v5.SP2",
+    "tag_name": "v5.SP05",
+    "name": "ROMsNquery v5.SP05",
     "channel": "Stable",
     "published_at": "2026-12-28T00:00:00Z",
     "html_url": "",
     "download_url": "",
+    "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
-      "Unified v5 versioning and frozen validated runtime config across app, schemas, cache migration, and release feeds.",
-      "PAT-free public User Portal checks and downloads with zero token lockout; clear Read-Only notice in Admin when unset.",
-      "True permanent purge for devices, regions, and manifests with purgeEpoch tracking, zero local residue, and redacted receipts.",
-      "Single-flight sync consolidation cancels superseded requests cleanly; JSON guard blocks oversized or unsafe keys.",
-      "Fail-closed pre-publish integrity and leak gate, plus English, Urdu (RTL), and Chinese localization with calm soft-glass UI."
+      "Unified v5.SP05 (versionCode 505) with embedded official SHA-256 signature and built-in in-app Changelogs.",
+      "Built-in Early Access and two-mode Closed Beta (Type A Application-Gated visual Form Builder with zero raw JSON; Type B Direct Release Gate) apply live to /user immediately.",
+      "Full-width Developer workspace rail covering Sync/Publish, Devices & Regions, Beta Service, Releases, Query & Checker with match reasons, and masked Logs.",
+      "Reflowed /user into 4 clean blocks with unified 30% Battery + SHA-256 safety panel, copyable signature, and right-aligned toggle columns.",
+      "Rebuilt Required Reading editorial reader with scroll-driven progress tracking and full EN / Urdu (RTL) / Chinese typography."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "ROMsNquery-v5.SP2-Android.apk",
+        "name": "ROMsNquery-v5.SP05-Android.apk",
         "size_bytes": null,
         "download_count": null,
-        "sha256": "Verified live from GitHub Releases when published",
+        "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
         "download_url": ""
       }
     ]
   },
   "history": [
+    {
+      "tag_name": "v5.SP05",
+      "name": "v5 Service Pack 05 — Built-In Beta Service & Changelogs",
+      "channel": "Stable",
+      "published_at": "2026-12-28T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
+      "summary": "Instant live Early Access & two-mode Closed Beta toggles, zero-JSON visual custom-field Form Builder, deterministic Query & Checker match reasons, in-app Changelogs, and official SHA-256 signature."
+    },
+    {
+      "tag_name": "v5.SP3",
+      "name": "v5 Service Pack 3 — Workspace & Reader Reflow",
+      "channel": "Stable",
+      "published_at": "2026-12-28T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "Pending live sync",
+      "summary": "Full-width Developer workspace rail (Sync, Profiles, Beta Gate, Release Queue, Logs), editorial Required Reading reader with progress bar, and 4-block User Portal reflow."
+    },
     {
       "tag_name": "v5.SP2",
       "name": "v5 Service Pack 2 — Polish & Coherence",

@@ -464,12 +464,17 @@ internal fun BetaApplicationFormDialog(
   var currentBuild by remember(initialBuild) { mutableStateOf(initialBuild) }
   var note by remember { mutableStateOf("") }
   var acceptedTerms by remember { mutableStateOf(!formSchema.requireConsent) }
+  var customAnswers by remember(formSchema.customFields) { mutableStateOf(mapOf<String, String>()) }
 
   val trackName = if (track == ReleaseChannel.BETA) "Closed Beta" else track.label
   val emailSyntaxOk =
     email.trim().isEmpty() || (email.trim().contains("@") && email.trim().contains("."))
   val hasValidContact =
     (email.trim().isNotBlank() && emailSyntaxOk) || handle.trim().isNotBlank()
+  val customFieldsRequiredOk =
+    formSchema.customFields.all { field ->
+      !field.required || customAnswers[field.id]?.trim().orEmpty().isNotEmpty()
+    }
   val canSubmit =
     (!formSchema.requireDevice || device.trim().isNotEmpty()) &&
       (!formSchema.requireRegion || region.trim().isNotEmpty()) &&
@@ -478,6 +483,7 @@ internal fun BetaApplicationFormDialog(
       (!formSchema.showContact || !formSchema.requireContact || hasValidContact) &&
       emailSyntaxOk &&
       (!formSchema.showNote || !formSchema.requireNote || note.trim().isNotEmpty()) &&
+      customFieldsRequiredOk &&
       (!formSchema.requireConsent || acceptedTerms)
 
   Dialog(
@@ -603,12 +609,39 @@ internal fun BetaApplicationFormDialog(
           )
         }
 
+        if (formSchema.eligibilityRulesNote.isNotBlank()) {
+          Text(
+            text = "Eligibility: ${formSchema.eligibilityRulesNote}",
+            style = SystemFontCaption,
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+
+        if (formSchema.customFields.isNotEmpty()) {
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+          formSchema.customFields.forEach { field ->
+            val currentVal = customAnswers[field.id].orEmpty()
+            ForgeTextField(
+              value = currentVal,
+              onValueChange = { updated ->
+                customAnswers = customAnswers + (field.id to updated)
+              },
+              label = { Text(if (field.required) "${field.label} *" else field.label) },
+              placeholder = if (field.placeholder.isNotBlank()) {
+                { Text(field.placeholder) }
+              } else null,
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("beta_custom_field_${field.id}"),
+            )
+          }
+        }
+
         if (formSchema.requireConsent) {
           HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Text(
               text =
@@ -617,13 +650,18 @@ internal fun BetaApplicationFormDialog(
                 },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.weight(1f).padding(end = 10.dp),
+              modifier = Modifier.weight(1f),
             )
-            ForgeSwitch(
-              checked = acceptedTerms,
-              onCheckedChange = { acceptedTerms = it },
-              modifier = Modifier.testTag("beta_form_consent_switch"),
-            )
+            androidx.compose.foundation.layout.Box(
+              modifier = Modifier.widthIn(min = 56.dp),
+              contentAlignment = Alignment.CenterEnd,
+            ) {
+              ForgeSwitch(
+                checked = acceptedTerms,
+                onCheckedChange = { acceptedTerms = it },
+                modifier = Modifier.testTag("beta_form_consent_switch"),
+              )
+            }
           }
         }
 
@@ -639,7 +677,17 @@ internal fun BetaApplicationFormDialog(
           }
           ForgeButton(
             onClick = {
-              onSubmit(track, name, email, handle, device, region, currentBuild, note)
+              val extraLines =
+                formSchema.customFields.mapNotNull { f ->
+                  val v = customAnswers[f.id]?.trim().orEmpty()
+                  if (v.isNotBlank()) "${f.label}: $v" else null
+                }
+              val combinedNote =
+                buildList {
+                  if (note.trim().isNotEmpty()) add(note.trim())
+                  addAll(extraLines)
+                }.joinToString("\n")
+              onSubmit(track, name, email, handle, device, region, currentBuild, combinedNote)
             },
             enabled = canSubmit,
             modifier = Modifier.weight(1.3f).testTag("beta_form_submit_button"),

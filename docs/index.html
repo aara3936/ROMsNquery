@@ -7,8 +7,12 @@
   <title>ROMsNquery v5 — Verified Android Updates</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="workspace.css" />
 </head>
 <body>
+  <div class="rnq-v5sp3-progress" aria-hidden="true">
+    <div class="rnq-v5sp3-progress-bar" id="rnqReadingProgress"></div>
+  </div>
   <div class="ambient-canvas" aria-hidden="true">
     <div class="orb orb-a"></div>
     <div class="orb orb-b"></div>
@@ -47,7 +51,7 @@
     <section class="hero">
       <div class="reveal">
         <div class="hero-brand-row">
-          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>v5.SP2 &middot; Stable</span>
+          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>v5.SP05 &middot; Stable</span>
           <span class="badge badge-amber" id="dataSourceBadge">Cached Fallback</span>
         </div>
         <h1>Updates built for <span class="gradient-text">clarity &amp; trust.</span></h1>
@@ -118,7 +122,7 @@
       <div class="telemetry-grid">
         <article class="glass-panel interactive-glass metric-card reveal">
           <span class="metric-tag">Latest Tag</span>
-          <strong class="mono" id="metaTag">v5.SP2</strong>
+          <strong class="mono" id="metaTag">v5.SP05</strong>
           <span class="metric-note" id="metaChannel">Stable track</span>
         </article>
 
@@ -153,7 +157,7 @@
               <span>SHA-256 Checksum</span>
               <button type="button" class="copy-btn" id="copyShaBtn" aria-label="Copy SHA-256 checksum">Copy</button>
             </div>
-            <code class="mono checksum-text" id="metaSha256">Verified live from GitHub Releases when published</code>
+            <code class="mono checksum-text" id="metaSha256">f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076</code>
           </div>
 
           <div class="adoption-box">
@@ -369,6 +373,41 @@
             <span>Offline-ready timeline paired with SHA-256 verification and 30% battery safety.</span>
           </figcaption>
         </figure>
+      </div>
+    </section>
+
+    <!-- Editorial Required Reading Reference -->
+    <section id="reading" class="section">
+      <div class="rnq-editorial-band reveal">
+        <div class="rnq-editorial-header">
+          <div>
+            <span class="rnq-editorial-kicker">Required Reading &middot; v5.SP05</span>
+            <h2 class="rnq-editorial-title">Four-Block Safety Handbook</h2>
+          </div>
+          <span class="rnq-editorial-meta" id="rnqReadPercentLabel">0% read</span>
+        </div>
+        <div class="rnq-editorial-grid">
+          <article class="rnq-editorial-chapter">
+            <span class="rnq-editorial-num">01</span>
+            <h3>Status &amp; Active Track</h3>
+            <p>Stable is active by default with zero login required. Switch to Early Access or Closed Beta whenever published.</p>
+          </article>
+          <article class="rnq-editorial-chapter">
+            <span class="rnq-editorial-num">02</span>
+            <h3>Device &amp; Region Match</h3>
+            <p>Confirm lowercase device alias and region settings, plus optional ambient light and background alerts in aligned toggle columns.</p>
+          </article>
+          <article class="rnq-editorial-chapter">
+            <span class="rnq-editorial-num">03</span>
+            <h3>30% Battery &amp; SHA-256</h3>
+            <p>One unified safety panel enforces charge level &ge; 30% and strict 64-character SHA-256 verification before install or export.</p>
+          </article>
+          <article class="rnq-editorial-chapter">
+            <span class="rnq-editorial-num">04</span>
+            <h3>Downloads &amp; History</h3>
+            <p>Pause, resume, verify local ZIPs, inspect release notes, and browse offline cached history even when rate-limited.</p>
+          </article>
+        </div>
       </div>
     </section>
 

@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,7 +32,9 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,6 +80,7 @@ import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
+import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
 import com.example.ui.theme.forgeCollapseExit
 import com.example.ui.theme.forgeExpandEnter
@@ -416,10 +421,10 @@ fun UserPortalScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // 1. Update Status Hero + Quick Language Bar
-    item(key = "user_hero") {
+    // Block 1: Status / Track (Hero, single EN/UR/ZH selector, inline status/error, active track)
+    item(key = "user_block_status_track") {
       Column(
-        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth().testTag("user_block_status_track"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         SystemUpdateHeroCard(
@@ -435,16 +440,18 @@ fun UserPortalScreen(
           contentPadding = 10.dp,
           modifier = Modifier.fillMaxWidth().testTag("user_quick_locale_bar"),
         ) {
-          Row(
+          FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
               text = s.languageLabel,
               style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 6.dp),
+              modifier = Modifier.align(Alignment.CenterVertically).padding(horizontal = 6.dp),
+              maxLines = 1,
+              softWrap = false,
             )
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -461,134 +468,35 @@ fun UserPortalScreen(
             }
           }
         }
-      }
-    }
-
-    if (userSafeErrorMessage != null) {
-      item(key = "user_error_banner") {
-        ForgeGlassBanner(
-          accentColor = StatusAmber,
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_error_banner"),
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        if (userSafeErrorMessage != null) {
+          ForgeGlassBanner(
+            accentColor = StatusAmber,
+            modifier = Modifier.fillMaxWidth().testTag("user_error_banner"),
           ) {
-            Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text(
-                text = s.fallbackBannerTitle,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-              )
-              Text(
-                text = userSafeErrorMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber)
+              Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                  text = s.fallbackBannerTitle,
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = userSafeErrorMessage,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
           }
         }
-      }
-    }
-
-    if (updater.resolution != null) {
-      item(key = "user_resolution") {
-        Column(
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
-        ) {
+        if (updater.resolution != null) {
           UserResolutionCard(resolution = updater.resolution)
         }
-      }
-    }
-
-    // 2. Device / Region Match + Language & Optional Ambient Light Settings
-    item(key = "user_settings") {
-      AnimatedVisibility(
-        visible = showFeedConfig,
-        enter = forgeExpandEnter(reducedMotion),
-        exit = forgeCollapseExit(reducedMotion),
-        modifier = forgeItemMotion(reducedMotion),
-      ) {
-        Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
-          UserFeedAndDeviceSettingsCard(
-            uiState = uiState,
-            activeLocale = activeLocale,
-            onSelectLocale = onSelectLocale,
-            onToggleAmbientLight = onToggleAmbientLight,
-            onUpdateContext = onUpdateContext,
-            onSyncLiveTelemetry = onSyncLiveTelemetry,
-            onToggleBackgroundAlerts = handleToggleAlerts,
-            onTestNotification = onTestNotification,
-          )
-        }
-      }
-    }
-
-    // 3. 30% Battery Gate (Clear safety card in logical v5 order)
-    item(key = "user_battery_gate_banner") {
-      val batteryOk = updater.batteryPercent >= 30
-      val gateColor = if (batteryOk) com.example.ui.theme.StatusEmerald else StatusAmber
-      ForgeGlassBanner(
-        accentColor = gateColor,
-        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_battery_gate_banner"),
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.BatteryAlert,
-            contentDescription = null,
-            tint = gateColor,
-          )
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = "${s.sectionBatteryGate} • ${updater.batteryPercent}%",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text = if (batteryOk) s.batteryReadyTitle else s.batteryLowTitle,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-    }
-
-    // 4. SHA-256 Integrity Verification Card
-    item(key = "user_integrity_card") {
-      val integrityColor =
-        if (hasValidChecksumAvailable) com.example.ui.theme.StatusEmerald
-        else MaterialTheme.colorScheme.primary
-      ForgeGlassBanner(
-        accentColor = integrityColor,
-        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).testTag("user_integrity_card"),
-      ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(
-            text = s.sectionIntegrity,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
-          )
-          Text(
-            text = if (hasValidChecksumAvailable) s.integrityReadyTitle else s.integrityMissingHint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-    }
-
-    // 2b. Subtle optional track indicator (shown ONLY when Early Access or Closed Beta is actively selected)
-    if (activeTrack == ReleaseChannel.STAGED || activeTrack == ReleaseChannel.BETA) {
-      item(key = "user_active_track_note") {
-        Column(
-          modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        if (activeTrack == ReleaseChannel.STAGED || activeTrack == ReleaseChannel.BETA) {
           ActiveTrackIndicatorBanner(
             activeTrack = activeTrack,
             onSwitchToStable = {
@@ -643,8 +551,159 @@ fun UserPortalScreen(
       }
     }
 
-    // 5. Offline Release History & Verified Downloads
-    item(key = "user_packages_section") {
+    // Block 2: Device / Region (Collapsible settings with right-aligned toggle column)
+    item(key = "user_block_device_region") {
+      AnimatedVisibility(
+        visible = showFeedConfig,
+        enter = forgeExpandEnter(reducedMotion),
+        exit = forgeCollapseExit(reducedMotion),
+        modifier = forgeItemMotion(reducedMotion),
+      ) {
+        Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().testTag("user_block_device_region")) {
+          UserFeedAndDeviceSettingsCard(
+            uiState = uiState,
+            onToggleAmbientLight = onToggleAmbientLight,
+            onUpdateContext = onUpdateContext,
+            onSyncLiveTelemetry = onSyncLiveTelemetry,
+            onToggleBackgroundAlerts = handleToggleAlerts,
+            onTestNotification = onTestNotification,
+          )
+        }
+      }
+    }
+
+    // Block 3: Unified 30% Battery + SHA-256 Safety & Integrity block
+    item(key = "user_block_safety_integrity") {
+      val batteryOk = updater.batteryPercent >= 30
+      val gateColor = if (batteryOk) StatusEmerald else StatusAmber
+      val integrityColor = if (hasValidChecksumAvailable) StatusEmerald else MaterialTheme.colorScheme.primary
+      LiquidGlassSurface(
+        shape = ForgeShapeTokens.Medium,
+        cornerRadius = ForgeCornerRadius.Medium,
+        glowColor = if (batteryOk && hasValidChecksumAvailable) StatusEmerald else gateColor,
+        contentPadding = 16.dp,
+        modifier =
+          forgeItemMotion(reducedMotion)
+            .widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .testTag("user_block_safety_integrity"),
+      ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+          val sideBySide = maxWidth >= 420.dp
+          if (sideBySide) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(16.dp),
+              verticalAlignment = Alignment.Top,
+            ) {
+              Row(
+                modifier = Modifier.weight(1f).testTag("user_battery_gate_banner"),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(Icons.Filled.BatteryAlert, contentDescription = null, tint = gateColor)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = "${s.sectionBatteryGate} • ${updater.batteryPercent}%",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = if (batteryOk) s.batteryReadyTitle else s.batteryLowTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              Row(
+                modifier = Modifier.weight(1f).testTag("user_integrity_card"),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = integrityColor)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = s.sectionIntegrity,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = if (hasValidChecksumAvailable) s.integrityReadyTitle else s.integrityMissingHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          } else {
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().testTag("user_battery_gate_banner"),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(Icons.Filled.BatteryAlert, contentDescription = null, tint = gateColor)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = "${s.sectionBatteryGate} • ${updater.batteryPercent}%",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = if (batteryOk) s.batteryReadyTitle else s.batteryLowTitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+              Row(
+                modifier = Modifier.fillMaxWidth().testTag("user_integrity_card"),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = integrityColor)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = s.sectionIntegrity,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = if (hasValidChecksumAvailable) s.integrityReadyTitle else s.integrityMissingHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
+          Spacer(modifier = Modifier.height(10.dp))
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+          Spacer(modifier = Modifier.height(8.dp))
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "App Signature (SHA-256) • ${com.example.data.model.OtaV5Version.RELEASE_LABEL}",
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            androidx.compose.foundation.text.selection.SelectionContainer {
+              Text(
+                text = com.example.data.model.OtaV5Version.OFFICIAL_RELEASE_SHA256,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Block 4: Download / History (Verified downloads, slots, flashing guide, releases, local storage)
+    item(key = "user_block_downloads_history") {
       Column(
         modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -1040,8 +1099,6 @@ fun UserPortalScreen(
 @Composable
 private fun UserFeedAndDeviceSettingsCard(
   uiState: OtaForgeUiState,
-  activeLocale: com.example.ui.i18n.AppLocale,
-  onSelectLocale: (String) -> Unit,
   onToggleAmbientLight: (Boolean) -> Unit,
   onUpdateContext: (String, String, ReleaseChannel?, Boolean) -> Unit,
   onSyncLiveTelemetry: () -> Unit,
@@ -1056,33 +1113,12 @@ private fun UserFeedAndDeviceSettingsCard(
     subtitle = s.sectionDeviceRegionSub,
     trailing = { Icon(Icons.Filled.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
   ) {
-    // Language Selector (EN / Urdu RTL / Chinese)
-    Text(
-      text = s.languageLabel,
-      style = MaterialTheme.typography.labelLarge,
-      color = MaterialTheme.colorScheme.onSurface,
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      com.example.ui.i18n.AppLocale.entries.forEach { loc ->
-        ForgeFilterChip(
-          selected = activeLocale == loc,
-          onClick = { onSelectLocale(loc.code) },
-          label = { Text(loc.nativeLabel) },
-          modifier = Modifier.testTag("user_locale_chip_${loc.code}"),
-        )
-      }
-    }
-    Spacer(modifier = Modifier.height(10.dp))
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+      Column(modifier = Modifier.weight(1f)) {
         Text(
           text = s.ambientLightLabel,
           style = MaterialTheme.typography.bodyMedium,
@@ -1094,11 +1130,16 @@ private fun UserFeedAndDeviceSettingsCard(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      ForgeSwitch(
-        checked = uiState.ambientLightEnabled,
-        onCheckedChange = onToggleAmbientLight,
-        modifier = Modifier.testTag("user_ambient_light_switch"),
-      )
+      Box(
+        modifier = Modifier.widthIn(min = 56.dp),
+        contentAlignment = Alignment.CenterEnd,
+      ) {
+        ForgeSwitch(
+          checked = uiState.ambientLightEnabled,
+          onCheckedChange = onToggleAmbientLight,
+          modifier = Modifier.testTag("user_ambient_light_switch"),
+        )
+      }
     }
     Spacer(modifier = Modifier.height(12.dp))
     Row(
@@ -1216,9 +1257,9 @@ private fun UserFeedAndDeviceSettingsCard(
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+      Column(modifier = Modifier.weight(1f)) {
         Text(
           text = s.backgroundAlerts,
           style = MaterialTheme.typography.bodyMedium,
@@ -1230,11 +1271,16 @@ private fun UserFeedAndDeviceSettingsCard(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      ForgeSwitch(
-        checked = updater.backgroundAlertsEnabled,
-        onCheckedChange = onToggleBackgroundAlerts,
-        modifier = Modifier.testTag("background_ota_alerts_switch"),
-      )
+      Box(
+        modifier = Modifier.widthIn(min = 56.dp),
+        contentAlignment = Alignment.CenterEnd,
+      ) {
+        ForgeSwitch(
+          checked = updater.backgroundAlertsEnabled,
+          onCheckedChange = onToggleBackgroundAlerts,
+          modifier = Modifier.testTag("background_ota_alerts_switch"),
+        )
+      }
     }
     if (updater.backgroundAlertsEnabled) {
       Spacer(modifier = Modifier.height(8.dp))

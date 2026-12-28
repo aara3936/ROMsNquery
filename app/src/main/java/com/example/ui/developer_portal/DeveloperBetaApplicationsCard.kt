@@ -100,7 +100,6 @@ internal fun DeveloperBetaApplicationsCard(
   onRemoveAllowlistEntry: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
   var statusFilter by remember { mutableStateOf<BetaApplicationStatus?>(null) }
-  var showImportDialog by remember { mutableStateOf(false) }
   var declineTarget by remember { mutableStateOf<BetaApplication?>(null) }
   var deleteTarget by remember { mutableStateOf<BetaApplication?>(null) }
 
@@ -158,17 +157,6 @@ internal fun DeveloperBetaApplicationsCard(
       }
     }
 
-  if (showImportDialog) {
-    ImportApplicantCodeDialog(
-      onDismiss = { showImportDialog = false },
-      onImport = { raw ->
-        if (onImportApplicationRequest(raw)) {
-          showImportDialog = false
-        }
-      },
-    )
-  }
-
   declineTarget?.let { target ->
     DeclineApplicantNoteDialog(
       application = target,
@@ -210,12 +198,12 @@ internal fun DeveloperBetaApplicationsCard(
   val totalApprovedReach = approvedCount + activeControl.closedBetaAllowlist.size
 
   SectionCard(
-    title = "Beta & Early Access Lifecycle",
-    subtitle = "4 clear steps: Control -> Submit -> Review -> Publish live to /user.",
+    title = "Built-In Early Access & Closed Beta Service",
+    subtitle = "Toggles apply live to /user immediately. Remote sync/publish is optional and non-blocking.",
     badges = {
       StatusBadge(
-        text = if (activeControl.acceptingApplications) "Accepting Apps" else "Apps Paused",
-        color = if (activeControl.acceptingApplications) StatusEmerald else StatusAmber,
+        text = if (activeControl.acceptingApplications && !activeControl.closedBetaOpenMode) "Accepting Apps" else if (activeControl.closedBetaOpenMode) "Type B Direct" else "Apps Paused",
+        color = if (activeControl.acceptingApplications || activeControl.closedBetaOpenMode) StatusEmerald else StatusAmber,
       )
       if (pendingCount > 0) StatusBadge("$pendingCount Pending", StatusAmber)
       StatusBadge("$totalApprovedReach Approved", if (totalApprovedReach > 0) StatusEmerald else MaterialTheme.colorScheme.primary)
@@ -224,22 +212,21 @@ internal fun DeveloperBetaApplicationsCard(
       Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
     },
   ) {
-    // 4-Step Visual Lifecycle Strip
-    val step1Active = activeControl.acceptingApplications || activeControl.earlyAccessEnabled
-    val step2Active = applications.isNotEmpty() || activeControl.acceptingApplications
-    val step3Active = totalApprovedReach > 0
-    val step4Active =
-      (activeControl.earlyAccessPublished && !activeControl.earlyAccessLocked) ||
-        (activeControl.closedBetaPublished && !activeControl.closedBetaLocked)
+    // Live Local-First Track Status Strip (No manual step blocks required)
+    val eaLive = activeControl.earlyAccessEnabled && !activeControl.earlyAccessLocked && activeControl.earlyAccessPublished
+    val cbLive = activeControl.closedBetaEnabled && !activeControl.closedBetaLocked && activeControl.closedBetaPublished
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      LifecycleStepPill("1. Control", step1Active, if (step1Active) StatusEmerald else StatusAmber)
-      LifecycleStepPill("2. Submit", step2Active, if (applications.isNotEmpty()) StatusEmerald else MaterialTheme.colorScheme.primary)
-      LifecycleStepPill("3. Review", step3Active, if (pendingCount > 0) StatusAmber else StatusEmerald)
-      LifecycleStepPill("4. Publish", step4Active, if (step4Active) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant)
+      LifecycleStepPill(if (eaLive) "EA: Live in /user" else "EA: Locked", eaLive, if (eaLive) StatusEmerald else StatusAmber)
+      LifecycleStepPill(
+        if (cbLive) (if (activeControl.closedBetaOpenMode) "CB Type B: Open" else "CB Type A: Gated") else "CB: Locked",
+        cbLive,
+        if (cbLive) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      LifecycleStepPill("$pendingCount Pending Queue", pendingCount > 0, if (pendingCount > 0) StatusAmber else StatusEmerald)
     }
 
     Spacer(modifier = Modifier.height(12.dp))
@@ -320,19 +307,11 @@ internal fun DeveloperBetaApplicationsCard(
     }
 
     Spacer(modifier = Modifier.height(10.dp))
-    // Live Sync Controls
+    // Optional Non-Blocking Remote Sync Controls (No raw JSON authoring in main flow)
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      ForgeOutlinedButton(
-        onClick = { showImportDialog = true },
-        modifier = Modifier.testTag("dev_import_beta_request_button"),
-      ) {
-        Icon(Icons.AutoMirrored.Filled.Input, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text("Paste Request Code")
-      }
       ForgeOutlinedButton(
         onClick = { onSyncApplications(false) },
         enabled = !isSyncingApplications,
@@ -340,7 +319,7 @@ internal fun DeveloperBetaApplicationsCard(
       ) {
         Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Pull Live State")
+        Text("Refresh Remote")
       }
       ForgeButton(
         onClick = { onSyncApplications(true) },
@@ -349,7 +328,7 @@ internal fun DeveloperBetaApplicationsCard(
       ) {
         Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Publish Controls Online")
+        Text("Sync Queue Online")
       }
     }
 
@@ -676,7 +655,7 @@ internal fun DeveloperBetaApplicationsCard(
                   }
                 }
               },
-              label = { Text("Application-Gated") },
+              label = { Text("Type A: App-Gated") },
               modifier = Modifier.testTag("mode_closed_cb_gated"),
             )
             ForgeFilterChip(
@@ -686,7 +665,7 @@ internal fun DeveloperBetaApplicationsCard(
                   showOpenCbConfirmDialog = true
                 }
               },
-              label = { Text("Open CB (Direct)") },
+              label = { Text("Type B: Direct Gate") },
               glowColor = StatusAmber,
               modifier = Modifier.testTag("mode_open_cb_direct"),
             )
@@ -1047,15 +1026,19 @@ internal fun DeveloperBetaApplicationsCard(
     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
     Spacer(modifier = Modifier.height(12.dp))
 
-    // Step 2: Configurable User Submission Form Schema
+    // Built-In Visual Form Builder (Type A • Zero Raw JSON)
     CollapsibleSection(
-      title = "Step 2 • User Submission Form Fields",
-      subtitle = "Customize device, region, build, contact, and note fields shown in /user",
-      badgeText = "SCHEMA",
+      title = "Form Builder • Closed Beta Type A",
+      subtitle = "Structured UI fields, eligibility rules, and live custom inputs — zero raw JSON",
+      badgeText = "${betaFormSchema.customFields.size} CUSTOM",
       badgeColor = MaterialTheme.colorScheme.primary,
-      initiallyExpanded = false,
+      initiallyExpanded = true,
       testTag = "beta_form_schema_editor_toggle",
     ) {
+      var newFieldLabel by remember { mutableStateOf("") }
+      var newFieldPlaceholder by remember { mutableStateOf("") }
+      var newFieldRequired by remember { mutableStateOf(false) }
+
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ForgeTextField(
           value = betaFormSchema.title,
@@ -1070,6 +1053,20 @@ internal fun DeveloperBetaApplicationsCard(
           label = { Text("Form Subtitle") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("schema_subtitle_input"),
+        )
+        ForgeTextField(
+          value = betaFormSchema.allowedRegionsCsv,
+          onValueChange = { value -> onUpdateBetaFormSchema { it.copy(allowedRegionsCsv = value) } },
+          label = { Text("Allowed Regions Rule (e.g. gl, in, eu)") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("schema_allowed_regions_input"),
+        )
+        ForgeTextField(
+          value = betaFormSchema.eligibilityRulesNote,
+          onValueChange = { value -> onUpdateBetaFormSchema { it.copy(eligibilityRulesNote = value) } },
+          label = { Text("Eligibility / Device Rules Note") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("schema_rules_note_input"),
         )
         SchemaToggleRow("Require Device Model", betaFormSchema.requireDevice) { v ->
           onUpdateBetaFormSchema { it.copy(requireDevice = v) }
@@ -1136,8 +1133,112 @@ internal fun DeveloperBetaApplicationsCard(
             modifier = Modifier.fillMaxWidth(),
           )
         }
+
+        // Structured Custom Field Manager
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
         Text(
-          text = "Tap 'Publish Controls Online' above to sync form changes to GitHub.",
+          text = "Custom Structured Fields",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        betaFormSchema.customFields.forEach { field ->
+          Surface(
+            shape = ForgeShapeTokens.Small,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = field.label + if (field.required) " *" else "",
+                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (field.placeholder.isNotBlank()) {
+                  Text(
+                    text = field.placeholder,
+                    style = SystemFontCaption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              ForgeIconButton(
+                onClick = {
+                  onUpdateBetaFormSchema { curr ->
+                    curr.copy(customFields = curr.customFields.filterNot { it.id == field.id })
+                  }
+                },
+                modifier = Modifier.testTag("remove_custom_field_${field.id}"),
+              ) {
+                Icon(Icons.Filled.Delete, contentDescription = "Remove custom field", tint = StatusCoral)
+              }
+            }
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ForgeTextField(
+            value = newFieldLabel,
+            onValueChange = { newFieldLabel = it },
+            label = { Text("New Field Label") },
+            singleLine = true,
+            modifier = Modifier.weight(1f).testTag("new_custom_field_label_input"),
+          )
+          ForgeTextField(
+            value = newFieldPlaceholder,
+            onValueChange = { newFieldPlaceholder = it },
+            label = { Text("Hint") },
+            singleLine = true,
+            modifier = Modifier.weight(0.9f).testTag("new_custom_field_hint_input"),
+          )
+        }
+        SchemaToggleRow("Mark new field as required", newFieldRequired) { newFieldRequired = it }
+        ForgeOutlinedButton(
+          onClick = {
+            val cleanLabel = newFieldLabel.trim()
+            if (cleanLabel.isNotBlank()) {
+              val id =
+                cleanLabel
+                  .lowercase()
+                  .replace(Regex("[^a-z0-9]+"), "_")
+                  .trim('_')
+                  .ifBlank { "field_${betaFormSchema.customFields.size + 1}" }
+              val uniqueId =
+                if (betaFormSchema.customFields.any { it.id == id }) "${id}_${betaFormSchema.customFields.size + 1}"
+                else id
+              onUpdateBetaFormSchema { curr ->
+                curr.copy(
+                  customFields =
+                    curr.customFields +
+                      com.example.data.model.BetaCustomField(
+                        id = uniqueId,
+                        label = cleanLabel,
+                        placeholder = newFieldPlaceholder.trim(),
+                        required = newFieldRequired,
+                      ),
+                )
+              }
+              newFieldLabel = ""
+              newFieldPlaceholder = ""
+              newFieldRequired = false
+            }
+          },
+          enabled = newFieldLabel.isNotBlank(),
+          modifier = Modifier.fillMaxWidth().testTag("add_custom_field_button"),
+        ) {
+          Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Add Field & Apply Live to /user")
+        }
+        Text(
+          text = "All form edits apply immediately to /user via live local state. Use 'Sync Queue Online' above when you want remote backup.",
           style = SystemFontCaption,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1154,16 +1255,21 @@ private fun SchemaToggleRow(
 ) {
   Row(
     modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
       text = label,
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurface,
-      modifier = Modifier.weight(1f).padding(end = 8.dp),
+      modifier = Modifier.weight(1f),
     )
-    ForgeSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    Box(
+      modifier = Modifier.widthIn(min = 56.dp),
+      contentAlignment = Alignment.CenterEnd,
+    ) {
+      ForgeSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
   }
 }
 
@@ -1185,73 +1291,6 @@ private fun LifecycleStepPill(
       maxLines = 1,
       modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
     )
-  }
-}
-
-@Composable
-private fun ImportApplicantCodeDialog(
-  onDismiss: () -> Unit,
-  onImport: (String) -> Unit,
-) {
-  var rawText by remember { mutableStateOf("") }
-  Dialog(
-    onDismissRequest = onDismiss,
-    properties = DialogProperties(usePlatformDefaultWidth = false),
-  ) {
-    LiquidGlassSurface(
-      shape = ForgeShapeTokens.Large,
-      cornerRadius = ForgeCornerRadius.Large,
-      glowColor = MaterialTheme.colorScheme.primary,
-      accentHighlighted = true,
-      isModalBackdrop = true,
-      contentPadding = 20.dp,
-      modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 500.dp).heightIn(max = 560.dp),
-    ) {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text = "Paste Applicant Request Code",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          )
-          ForgeIconButton(onClick = onDismiss) {
-            Icon(Icons.Filled.Close, contentDescription = "Close dialog")
-          }
-        }
-        Text(
-          text = "Paste the JSON request copied from a user's Pending screen to approve, reject, or revoke access.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ForgeTextField(
-          value = rawText,
-          onValueChange = { rawText = it },
-          label = { Text("Request JSON") },
-          minLines = 4,
-          maxLines = 8,
-          textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-          modifier = Modifier.fillMaxWidth().testTag("import_beta_request_input"),
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          ForgeOutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-            Text("Cancel")
-          }
-          ForgeButton(
-            onClick = { onImport(rawText) },
-            enabled = rawText.isNotBlank(),
-            modifier = Modifier.weight(1f).testTag("import_beta_request_confirm"),
-          ) {
-            Text("Add Applicant")
-          }
-        }
-      }
-    }
   }
 }
 

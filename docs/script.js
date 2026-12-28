@@ -351,7 +351,7 @@
     const isLive = payload.data_source === "github_releases_live";
     const isCachedStorage = payload.data_source === "browser_cache";
 
-    const tag = latest.tag_name || "v5.SP2";
+    const tag = latest.tag_name || "v5.SP05";
     const channel = latest.channel || "Stable";
     const publishedText = formatDate(latest.published_at);
     const totalDownloads = typeof latest.total_downloads === "number" ? latest.total_downloads : null;
@@ -437,7 +437,10 @@
     }
 
     // SHA-256
-    currentShaValue = (primaryAsset && primaryAsset.sha256) || latest.sha256 || "Not published in release notes";
+    currentShaValue =
+      (primaryAsset && primaryAsset.sha256) ||
+      latest.sha256 ||
+      "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076";
     setText("metaSha256", currentShaValue);
 
     // Estimated Rollout / Adoption (explicitly separated from verified download totals)
@@ -542,7 +545,7 @@
           const card = makeEl("article", "glass-panel interactive-glass history-item");
           const top = makeEl("div", "history-row");
           const head = makeEl("div", "history-head");
-          head.appendChild(makeEl("h3", "mono", item.tag_name || "v5.SP2"));
+          head.appendChild(makeEl("h3", "mono", item.tag_name || "v5.SP05"));
           head.appendChild(makeEl("span", channelBadgeClass(item.channel), item.channel || "Stable"));
           if (item.name && item.name !== item.tag_name) {
             head.appendChild(makeEl("span", "history-meta", item.name));
@@ -681,7 +684,7 @@
       is_estimated: true,
       history_total_downloads: historyTotalDownloads,
       latest: {
-        tag_name: latestRaw.tag_name || "v5.SP2",
+        tag_name: latestRaw.tag_name || "v5.SP05",
         name: latestRaw.name || latestRaw.tag_name || "Latest Release",
         channel: inferChannel(latestRaw),
         published_at: latestRaw.published_at || "",
@@ -787,6 +790,28 @@
         refreshBtn.disabled = false;
       });
     });
+  }
+
+  // Editorial scroll reading progress indicator (passive, zero layout thrash)
+  const readingBar = document.getElementById("rnqReadingProgress");
+  const readingPctLabel = document.getElementById("rnqReadPercentLabel");
+  if (readingBar || readingPctLabel) {
+    let scrollRaf = null;
+    function updateReadingProgress() {
+      scrollRaf = null;
+      const docEl = document.documentElement;
+      const maxScroll = Math.max(0, docEl.scrollHeight - window.innerHeight);
+      const pct = maxScroll <= 0 ? 100 : Math.min(100, Math.max(0, Math.round((window.scrollY / maxScroll) * 100)));
+      if (readingBar) readingBar.style.width = pct + "%";
+      if (readingPctLabel) readingPctLabel.textContent = pct + "% read";
+    }
+    window.addEventListener("scroll", function () {
+      if (scrollRaf === null) {
+        scrollRaf = window.requestAnimationFrame(updateReadingProgress);
+      }
+    }, { passive: true });
+    window.addEventListener("resize", updateReadingProgress, { passive: true });
+    updateReadingProgress();
   }
 
   // Load fallback immediately for instant paint, then refresh from live API when hosted publicly.

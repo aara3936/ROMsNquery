@@ -5736,12 +5736,10 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       )
     }
     viewModelScope.launch { configStore.saveTrackControls(merged) }
-    if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
-      reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
-    }
+    reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
     logAdminActivity(
-      action = "Updated track controls",
-      detail = "$cleanDevice/${cleanRegion.uppercase()} • EA=${!next.earlyAccessLocked && next.earlyAccessEnabled}, CB=${!next.closedBetaLocked && next.closedBetaEnabled} (${next.closedBetaAllowlist.size} allowlisted)",
+      action = "Updated live track controls",
+      detail = "$cleanDevice/${cleanRegion.uppercase()} • EA=${!next.earlyAccessLocked && next.earlyAccessEnabled}, CB=${!next.closedBetaLocked && next.closedBetaEnabled} (${if (next.closedBetaOpenMode) "Type B Direct" else "Type A Gated"}, ${next.closedBetaAllowlist.size} allowlisted)",
     )
   }
 

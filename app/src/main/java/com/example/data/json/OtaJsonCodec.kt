@@ -994,12 +994,48 @@ object OtaJsonCodec {
       put("note_label", s.noteLabel)
       put("consent_text", s.consentText)
       put("require_consent", s.requireConsent)
+      if (s.allowedRegionsCsv.isNotBlank()) put("allowed_regions_csv", s.allowedRegionsCsv)
+      if (s.eligibilityRulesNote.isNotBlank()) put("eligibility_rules_note", s.eligibilityRulesNote)
+      if (s.customFields.isNotEmpty()) {
+        val arr = JSONArray()
+        s.customFields.forEach { f ->
+          arr.put(
+            JSONObject().apply {
+              put("id", f.id)
+              put("label", f.label)
+              put("placeholder", f.placeholder)
+              put("required", f.required)
+            }
+          )
+        }
+        put("custom_fields", arr)
+      }
       if (s.updatedAt.isNotBlank()) put("updated_at", s.updatedAt)
     }
 
   private fun jsonToBetaFormSchema(o: JSONObject?): BetaFormSchema {
     if (o == null) return BetaFormSchema()
     val d = BetaFormSchema()
+    val customArr = o.optJSONArray("custom_fields")
+    val customFields =
+      if (customArr == null) emptyList()
+      else buildList {
+        for (i in 0 until customArr.length()) {
+          val fObj = customArr.optJSONObject(i) ?: continue
+          val id = fObj.optString("id").trim()
+          val label = fObj.optString("label").trim()
+          if (id.isNotBlank() && label.isNotBlank()) {
+            add(
+              com.example.data.model.BetaCustomField(
+                id = id,
+                label = label,
+                placeholder = fObj.optString("placeholder").trim(),
+                required = fObj.optBoolean("required", false),
+              )
+            )
+          }
+        }
+      }
     return BetaFormSchema(
       title = o.optString("title").ifBlank { d.title },
       subtitle = o.optString("subtitle").ifBlank { d.subtitle },
@@ -1017,6 +1053,9 @@ object OtaJsonCodec {
       noteLabel = o.optString("note_label").ifBlank { d.noteLabel },
       consentText = o.optString("consent_text").ifBlank { d.consentText },
       requireConsent = o.optBoolean("require_consent", d.requireConsent),
+      allowedRegionsCsv = o.optString("allowed_regions_csv"),
+      eligibilityRulesNote = o.optString("eligibility_rules_note"),
+      customFields = customFields,
       updatedAt = o.optString("updated_at", o.optString("updatedAt")),
     )
   }

@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -7,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,11 +24,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,14 +50,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.model.OtaV5Version
 import com.example.ui.OtaForgeUiState
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusViolet
 import com.example.ui.theme.forgeSnappySpring
@@ -67,17 +78,42 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = "v${OtaForgeUiState.CURRENT_APP_UPDATE_VERSION}",
-        title = "Service Pack 2 — Polish, Coherence & Clarity",
+        title = "Total Rebuild — Built-In Beta Service & Verified Signature",
         badge = "LATEST",
+        accent = Color(0xFF38BDF8),
+        highlights =
+          listOf(
+            "Service Pack bumped to v5.SP05 (versionCode 505) with embedded verified SHA-256 build signature.",
+            "Instant Developer-to-/user live toggles: opening Early Access or Closed Beta takes effect immediately without waiting for manual GitHub push.",
+            "Two-mode Closed Beta: Type A (Application-Gated with visual custom-field Form Builder & zero raw JSON) and Type B (Direct Release Gate).",
+            "Rebuilt full-width Developer workspace rail covering Sync/Publish, Devices & Regions, Beta Service, Releases, Query & Checker, and embedded masked Logs.",
+            "Reflowed /user into 4 crisp blocks with unified 30% Battery + SHA-256 integrity panel, copyable signature, and right-aligned toggle columns.",
+            "Rebuilt Required Reading editorial reader with live scroll reading progress bar and full EN / Urdu (RTL) / Chinese typography.",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "v5.SP3",
+        title = "Workspace Shell & Editorial Reader",
+        badge = "PRIOR",
         accent = Color(0xFF56CCF2),
         highlights =
           listOf(
-            "Configurable Service Pack version schema (v5.SP2 / versionCode 502) synced across app, tests, and release portal.",
+            "Replaced legacy floating Developer bars with a dedicated full-width workspace shell and fixed navigation rail.",
+            "Rebuilt Required Reading from scratch as an editorial reader with scroll-driven progress tracking.",
+            "Consolidated User Portal layout into four responsive sections with zero duplicate language selectors.",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "v5.SP2",
+        title = "Service Pack 2 — Polish, Coherence & Clarity",
+        badge = "PRIOR",
+        accent = Color(0xFF56CCF2),
+        highlights =
+          listOf(
             "Track mismatch banner in User Portal offers a one-tap switch when Closed Beta or Early Access has active builds.",
-            "Read-Only mode clarity: when no token is saved, top-bar Push switches to Export Patch (JSON clipboard) without contradicting Read-Only.",
-            "Opaque modal & menu surfaces eliminate card bleed-through; pinned header/footer prevents bottom clipping on compact screens.",
-            "Mutually exclusive Closed Beta access modes (Gated Allowlist vs. Open CB Direct) with confirmation dialog before opening access.",
-            "Authoritative Upgrade Path checks flag missing Full ROM (*) fallbacks with a one-tap Add Full ROM Fallback action and unified commit validation.",
+            "Read-Only mode clarity: when no token is saved, top-bar Push switches to Export Patch (JSON clipboard).",
+            "Opaque modal & menu surfaces eliminate bleed-through; pinned header/footer prevents bottom clipping on compact screens.",
+            "Authoritative Upgrade Path checks flag missing Full ROM (*) fallbacks with unified commit validation.",
           ),
       ),
       WhatsNewEntry(
@@ -88,43 +124,27 @@ object AppChangelog {
         highlights =
           listOf(
             "Unified v5 versioning and frozen runtime configuration across app, schemas, cache migration, and release feeds.",
-            "PAT-free public downloads: User Portal checks and downloads work with zero token, while admin writes show a clear Read-Only notice if unset.",
-            "True permanent purge for devices, regions, and manifests with purgeEpoch tracking, zero local residue, and redacted Admin Purge Receipts.",
-            "Single-flight sync consolidation cancels superseded or background requests cleanly on tab switch or teardown.",
-            "Fail-closed pre-publish integrity & leak gate, safe JSON prototype-pollution guard, and export-safe v5 Diagnostic Bundle.",
-            "Localization & RTL support for English, Urdu (RTL), and Chinese with optional battery-friendly ambient light adaptation (off by default).",
-          ),
-      ),
-      WhatsNewEntry(
-        version = "v2.0",
-        title = "UI/UX & Workflow Rewrite",
-        badge = "PRIOR",
-        accent = StatusViolet,
-        highlights =
-          listOf(
-            "High-contrast Soft-Glass surfaces across cards, top bars, and channel headings.",
-            "Zero-truncation navigation: Setup, Devices, Build, Release and bottom tabs Devices, Beta, Releases.",
-            "4-step Beta & Early Access workflow with start/stop applications and live approved count.",
+            "PAT-free public downloads: User Portal checks and downloads work with zero token.",
+            "True permanent purge for devices, regions, and manifests with persistent tombstones and zero zombie resurrection.",
+            "Localization & RTL support for English, Urdu (RTL), and Simplified Chinese.",
           ),
       ),
       WhatsNewEntry(
         version = "v1.4",
-        title = "Lifecycle, Privacy & Release Controls",
+        title = "Privacy & Diagnostic Isolation",
         badge = "PRIOR",
         accent = StatusEmerald,
         highlights =
           listOf(
-            "Permanent delete with persistent tombstone sync so refreshes never resurrect removed devices or files.",
-            "Open CB vs. application-gated Closed Beta toggle with customizable user signup fields.",
             "Developer-only masked Live Logs & Root Cause diagnostics kept strictly out of the User Portal.",
+            "SHA-256 verification and 30% battery floor enforced before every package export or install.",
           ),
       ),
     )
 }
 
 /**
- * Compact translucent side pill button giving instant access to the What's New changelog dialog.
- * Preserves a >= 48.dp interactive touch target and high WCAG AA contrast.
+ * Compact translucent side pill button giving instant access to the in-app Changelogs dialog.
  */
 @Composable
 fun WhatsNewSideButton(
@@ -135,7 +155,7 @@ fun WhatsNewSideButton(
   val accent = MaterialTheme.colorScheme.primary
   Surface(
     shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 8.dp, bottomEnd = 8.dp),
-    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
     border =
       BorderStroke(
         width = 1.dp,
@@ -167,12 +187,12 @@ fun WhatsNewSideButton(
     ) {
       Icon(
         imageVector = Icons.Filled.AutoAwesome,
-        contentDescription = "Open What's New",
+        contentDescription = "Open Changelogs",
         tint = accent,
         modifier = Modifier.size(18.dp),
       )
       Text(
-        text = "What's New",
+        text = "Changelogs",
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
@@ -186,8 +206,10 @@ fun WhatsNewDialog(
   onDismiss: (dontShowAgain: Boolean) -> Unit,
   initiallyDontShowAgain: Boolean = false,
 ) {
+  val context = LocalContext.current
   val reducedMotion = LocalPrefersReducedMotion.current
   var dontShowAgain by remember(initiallyDontShowAgain) { mutableStateOf(initiallyDontShowAgain) }
+  var shaCopied by remember { mutableStateOf(false) }
   var entered by remember { mutableStateOf(false) }
   LaunchedEffect(Unit) { entered = true }
 
@@ -206,11 +228,11 @@ fun WhatsNewDialog(
 
   val isDarkBackdrop = MaterialTheme.colorScheme.surface.luminance() < 0.45f
   val modalSurfaceColor =
-    if (isDarkBackdrop) Color(0xFF0B1324).copy(alpha = 0.97f)
-    else Color(0xFFF8FAFF).copy(alpha = 0.98f)
+    if (isDarkBackdrop) Color(0xFF0B1324).copy(alpha = 0.98f)
+    else Color(0xFFF8FAFF).copy(alpha = 0.99f)
   val modalBorderColor =
     if (isDarkBackdrop) Color.White.copy(alpha = 0.16f)
-    else Color(0xFF0F172A).copy(alpha = 0.12f)
+    else Color(0xFF0F172A).copy(alpha = 0.14f)
 
   Dialog(
     onDismissRequest = { onDismiss(dontShowAgain) },
@@ -229,8 +251,8 @@ fun WhatsNewDialog(
           .imePadding()
           .padding(vertical = 12.dp)
           .fillMaxWidth(0.94f)
-          .widthIn(max = 500.dp)
-          .fillMaxHeight(0.86f)
+          .widthIn(max = 540.dp)
+          .fillMaxHeight(0.88f)
           .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -260,12 +282,12 @@ fun WhatsNewDialog(
             )
             Column {
               Text(
-                text = "What's New (v${OtaForgeUiState.CURRENT_APP_UPDATE_VERSION})",
+                text = "Changelogs (${OtaV5Version.RELEASE_LABEL})",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "Recent improvements & release highlights",
+                text = "Release history & verified build signature",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -275,7 +297,67 @@ fun WhatsNewDialog(
             onClick = { onDismiss(dontShowAgain) },
             modifier = Modifier.testTag("whats_new_close_button"),
           ) {
-            Icon(Icons.Filled.Close, contentDescription = "Close What's New")
+            Icon(Icons.Filled.Close, contentDescription = "Close Changelogs")
+          }
+        }
+
+        // Official Verified SHA-256 Signature Card
+        Surface(
+          shape = ForgeShapeTokens.Medium,
+          color = StatusEmerald.copy(alpha = 0.10f),
+          border = BorderStroke(1.dp, StatusEmerald.copy(alpha = 0.36f)),
+          modifier = Modifier.fillMaxWidth().testTag("official_sha256_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.VerifiedUser,
+                  contentDescription = null,
+                  tint = StatusEmerald,
+                  modifier = Modifier.size(16.dp),
+                )
+                Text(
+                  text = "Official SHA-256 Signature",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                  color = StatusEmerald,
+                )
+              }
+              ForgeOutlinedButton(
+                onClick = {
+                  val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                  cb?.setPrimaryClip(ClipData.newPlainText("SHA-256", OtaV5Version.OFFICIAL_RELEASE_SHA256))
+                  shaCopied = true
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("copy_official_sha256_button"),
+              ) {
+                Icon(
+                  imageVector = if (shaCopied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                  contentDescription = null,
+                  modifier = Modifier.size(14.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (shaCopied) "Copied" else "Copy", maxLines = 1)
+              }
+            }
+            SelectionContainer {
+              Text(
+                text = OtaV5Version.OFFICIAL_RELEASE_SHA256,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+            }
           }
         }
 
@@ -284,7 +366,7 @@ fun WhatsNewDialog(
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           AppChangelog.entries.forEach { entry ->
-            val cardAccent = if (entry.badge == "LATEST") MaterialTheme.colorScheme.primary else StatusViolet
+            val cardAccent = if (entry.badge == "LATEST") MaterialTheme.colorScheme.primary else entry.accent
             Surface(
               shape = ForgeShapeTokens.Medium,
               color = cardAccent.copy(alpha = 0.09f),
@@ -335,17 +417,17 @@ fun WhatsNewDialog(
 
         Row(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "Don't show again",
               style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "You can reopen this anytime via What's New",
+              text = "Reopen anytime via the Changelogs button",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -367,7 +449,7 @@ fun WhatsNewDialog(
           modifier = Modifier.fillMaxWidth().testTag("whats_new_got_it_button"),
         ) {
           Spacer(modifier = Modifier.width(4.dp))
-          Text("Got It")
+          Text("Done")
         }
       }
     }

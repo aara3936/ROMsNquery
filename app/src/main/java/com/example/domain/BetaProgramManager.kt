@@ -94,7 +94,9 @@ object BetaProgramManager {
     val hasVerifiedBeta = openVerified.any { it.channel == ReleaseChannel.BETA }
 
     val earlyExplicitlyLocked = control != null && (control.earlyAccessLocked || !control.earlyAccessEnabled)
-    val earlyOpen = hasVerifiedEarly && !earlyExplicitlyLocked
+    val earlyLiveOpened =
+      control != null && control.earlyAccessEnabled && control.earlyAccessPublished && !control.earlyAccessLocked
+    val earlyOpen = !earlyExplicitlyLocked && (earlyLiveOpened || hasVerifiedEarly)
     val earlyStatus =
       when {
         earlyExplicitlyLocked -> TrackGateStatus.LOCKED
@@ -104,7 +106,9 @@ object BetaProgramManager {
       }
 
     val betaExplicitlyLocked = control != null && (control.closedBetaLocked || !control.closedBetaEnabled)
-    val betaOpen = hasVerifiedBeta && !betaExplicitlyLocked
+    val betaLiveOpened =
+      control != null && control.closedBetaEnabled && control.closedBetaPublished && !control.closedBetaLocked
+    val betaOpen = !betaExplicitlyLocked && (betaLiveOpened || hasVerifiedBeta)
     val isClosedBetaOpenMode = control?.closedBetaOpenMode == true
     val betaStatus =
       when {
@@ -125,6 +129,35 @@ object BetaProgramManager {
       matchedControl = control,
     )
   }
+
+  /**
+   * Returns a deterministic human-readable explanation of why a track is open or gated.
+   */
+  fun explainTrackState(availability: TrackAvailability, channel: ReleaseChannel): String =
+    when (channel) {
+      ReleaseChannel.STABLE ->
+        if (availability.stableOpen) "Stable track has a verified public build ready."
+        else "Stable track has no verified build for this device/region yet."
+      ReleaseChannel.STAGED ->
+        when (availability.earlyAccessStatus) {
+          TrackGateStatus.ACTIVE -> "Early Access is OPEN live (no application or PAT required)."
+          TrackGateStatus.LOCKED -> "Early Access is locked by Developer Mode toggle."
+          TrackGateStatus.OPEN -> "Early Access is enabled and waiting for a verified build."
+          else -> "Early Access is unpublished for this device/region."
+        }
+      ReleaseChannel.BETA ->
+        when {
+          availability.closedBetaStatus == TrackGateStatus.LOCKED ->
+            "Closed Beta is locked by Developer Mode."
+          availability.betaOpen && availability.matchedControl?.closedBetaOpenMode == true ->
+            "Closed Beta Type B (Direct Release Gate) is OPEN to all users on this device/region."
+          availability.betaOpen ->
+            "Closed Beta Type A (Application-Gated) is OPEN for approved applicants & allowlisted users."
+          else ->
+            "Closed Beta is unpublished for this device/region."
+        }
+      else -> "Channel state: ${channel.label}"
+    }
 
   /**
    * Finds the user's application for a given track & device.

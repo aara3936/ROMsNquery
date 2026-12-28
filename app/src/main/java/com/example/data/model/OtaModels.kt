@@ -636,6 +636,13 @@ data class TombstoneRecord(
   fun normalizedId(): String = id.trim().lowercase()
 }
 
+data class BetaCustomField(
+  val id: String,
+  val label: String,
+  val placeholder: String = "",
+  val required: Boolean = false,
+)
+
 data class BetaFormSchema(
   val title: String = "Closed Beta Application",
   val subtitle: String = "Complete this short form to request Closed Beta access.",
@@ -653,6 +660,9 @@ data class BetaFormSchema(
   val noteLabel: String = "Optional Note",
   val consentText: String = "I understand Closed Beta software is pre-release and downloads follow track access rules.",
   val requireConsent: Boolean = true,
+  val allowedRegionsCsv: String = "",
+  val eligibilityRulesNote: String = "",
+  val customFields: List<BetaCustomField> = emptyList(),
   val updatedAt: String = "",
 )
 

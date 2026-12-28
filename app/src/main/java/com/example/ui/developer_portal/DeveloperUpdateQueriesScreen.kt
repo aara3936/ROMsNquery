@@ -163,11 +163,60 @@ fun DeveloperUpdateQueriesScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
+    if (coverageDevice.isNotBlank()) {
+      item(key = "queries_track_match_reasons") {
+        val checkRegion = testRegion.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "global" }
+        val devAliases =
+          admin.devices
+            .firstOrNull { it.codename.equals(coverageDevice, ignoreCase = true) }
+            ?.aliases
+            .orEmpty()
+        val liveAvail =
+          remember(allReleases, coverageDevice, checkRegion, devAliases, admin.trackControls) {
+            com.example.domain.BetaProgramManager.computeTrackAvailability(
+              releases = allReleases,
+              device = coverageDevice,
+              region = checkRegion,
+              aliases = devAliases,
+              trackControls = admin.trackControls,
+            )
+          }
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          SectionCard(
+            title = "Live Track Match Reasons (${coverageDevice.uppercase()} • ${checkRegion.uppercase()})",
+            subtitle = "Deterministic evaluation combining loaded releases and instant Developer Mode gates",
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              listOf(ReleaseChannel.STABLE, ReleaseChannel.STAGED, ReleaseChannel.BETA).forEach { ch ->
+                val isOpen = liveAvail.isTrackOpen(ch)
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.Top,
+                ) {
+                  StatusBadge(
+                    text = if (isOpen) "OPEN" else "GATED",
+                    color = if (isOpen) StatusEmerald else StatusAmber,
+                  )
+                  Text(
+                    text = com.example.domain.BetaProgramManager.explainTrackState(liveAvail, ch),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
     item(key = "queries_search_card") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "Find & Manage Updates",
-          subtitle = "Search, sort, and manage every loaded software update in one place",
+          title = "Query & Update Checker",
+          subtitle = "Search, inspect exact match reasons, and manage every loaded release in one place",
           trailing = {
             StatusBadge(
               text = "${filtered.size} shown",
