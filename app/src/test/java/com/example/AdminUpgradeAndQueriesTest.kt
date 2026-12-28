@@ -164,7 +164,11 @@ class AdminUpgradeAndQueriesTest {
 
       // Top-right overflow menu (⋮) with Check for updates, Early Access, Beta (and NO CB)
       assertTrue("MainActivity must provide user overflow menu button", activitySource.contains("user_overflow_menu_button"))
-      assertTrue("MainActivity overflow menu must include Check for updates", activitySource.contains("\"Check for updates\""))
+      assertTrue(
+        "MainActivity overflow menu must include localized Check for updates",
+        activitySource.contains("menuStrings.checkForUpdates") &&
+          com.example.ui.i18n.OtaLocalization.english.checkForUpdates == "Check for updates",
+      )
       assertTrue("MainActivity overflow menu must gate Early Access", activitySource.contains("earlyAccessOpen"))
       assertTrue("MainActivity overflow menu must gate Beta", activitySource.contains("betaOpen"))
       assertFalse("MainActivity overflow menu must keep CB out of User Mode", activitySource.contains("ReleaseChannel.CB"))

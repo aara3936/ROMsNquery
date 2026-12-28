@@ -2,11 +2,15 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +54,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -77,84 +84,160 @@ import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeSnappySpring
 
 /**
- * Minimal crisp geometric OTA icon for headers and lock screens:
- * translucent dark-glass rounded tile with concentric broadcast arc and sharp upward update chevron.
+ * Crisp geometric brand mark matching ROMsNquery's standalone SVG emblem:
+ * layered dark-glass tile containing concentric OTA signal rings and a precision signal spark.
  */
 @Composable
 fun OtaForgeBrandMark(
   modifier: Modifier = Modifier,
   size: Dp = 40.dp,
+  onClick: (() -> Unit)? = null,
 ) {
   val corner = size * 0.30f
-  val primaryAccent = MaterialTheme.colorScheme.primary
+  val reducedMotion = LocalPrefersReducedMotion.current
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val isHovered by interactionSource.collectIsHoveredAsState()
+  val scale by
+    animateFloatAsState(
+      targetValue =
+        when {
+          reducedMotion || onClick == null -> 1f
+          isPressed -> 0.94f
+          isHovered -> 1.04f
+          else -> 1f
+        },
+      animationSpec = forgeSnappySpring(reducedMotion),
+      label = "brand_mark_scale",
+    )
+
   Surface(
-    modifier = modifier.size(size),
+    modifier =
+      modifier
+        .size(size)
+        .graphicsLayer {
+          scaleX = scale
+          scaleY = scale
+        }
+        .then(
+          if (onClick != null) {
+            Modifier.clickable(
+              interactionSource = interactionSource,
+              indication = null,
+              onClick = onClick,
+            )
+          } else {
+            Modifier
+          },
+        ),
     shape = RoundedCornerShape(corner),
-    color = Color(0xFF0C1526),
+    color = Color(0xFF0A1324),
     border =
       BorderStroke(
         width = 1.dp,
         brush =
           Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.42f), primaryAccent.copy(alpha = 0.52f)),
+            colors =
+              listOf(
+                Color.White.copy(alpha = 0.52f),
+                Color(0xFF56CCF2).copy(alpha = 0.65f),
+                Color(0xFF8F9BFA).copy(alpha = 0.55f),
+              ),
           ),
       ),
     tonalElevation = 0.dp,
   ) {
-    Canvas(modifier = Modifier.size(size).padding(size * 0.20f)) {
+    Canvas(modifier = Modifier.size(size).padding(size * 0.14f)) {
       val w = this.size.width
       val h = this.size.height
       if (w <= 1f || h <= 1f) return@Canvas
       val cx = w / 2f
+      val cy = h / 2f
+      val strokePx = (w * 0.085f).coerceAtLeast(1.5f)
 
-      // Subtle diagonal glass highlight across upper half
+      // Upper specular glass catch-light
       drawRoundRect(
         brush =
           Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
           ),
         topLeft = Offset.Zero,
-        size = Size(w, h * 0.48f),
-        cornerRadius = CornerRadius(w * 0.24f, w * 0.24f),
+        size = Size(w, h * 0.45f),
+        cornerRadius = CornerRadius(w * 0.22f, w * 0.22f),
       )
 
-      // Minimal geometric signal arc
-      val strokePx = (w * 0.115f).coerceAtLeast(1.8f)
+      // Subtle atmospheric center glow
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(Color(0xFF56CCF2).copy(alpha = 0.28f), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = w * 0.52f,
+          ),
+        radius = w * 0.52f,
+        center = Offset(cx, cy),
+      )
+
+      // Outer layered OTA ring (two opposing orbital arcs for modern geometric balance)
+      val outerPad = w * 0.06f
+      val outerSize = Size(w - outerPad * 2f, h - outerPad * 2f)
       drawArc(
-        color = Color(0xFF56CCF2),
-        startAngle = 210f,
-        sweepAngle = 120f,
+        brush =
+          Brush.linearGradient(
+            colors = listOf(Color(0xFF56CCF2), Color(0xFF8F9BFA)),
+          ),
+        startAngle = -142f,
+        sweepAngle = 212f,
         useCenter = false,
-        topLeft = Offset(w * 0.10f, h * 0.10f),
-        size = Size(w * 0.80f, h * 0.80f),
+        topLeft = Offset(outerPad, outerPad),
+        size = outerSize,
         style = Stroke(width = strokePx, cap = StrokeCap.Round),
       )
-
-      // Crisp upward OTA update arrow (shaft + minimal chevron)
-      val shaftBottom = h * 0.86f
-      val arrowTip = h * 0.34f
-      drawLine(
-        color = Color(0xFFF8FAFC),
-        start = Offset(cx, shaftBottom),
-        end = Offset(cx, arrowTip),
-        strokeWidth = strokePx,
-        cap = StrokeCap.Round,
+      drawArc(
+        color = Color(0xFF8F9BFA).copy(alpha = 0.48f),
+        startAngle = 92f,
+        sweepAngle = 104f,
+        useCenter = false,
+        topLeft = Offset(outerPad, outerPad),
+        size = outerSize,
+        style = Stroke(width = strokePx * 0.78f, cap = StrokeCap.Round),
       )
-      val arrowHead =
+
+      // Inner crisp signal arc
+      val innerPad = w * 0.23f
+      val innerSize = Size(w - innerPad * 2f, h - innerPad * 2f)
+      drawArc(
+        color = Color(0xFFF8FAFC).copy(alpha = 0.30f),
+        startAngle = -55f,
+        sweepAngle = 190f,
+        useCenter = false,
+        topLeft = Offset(innerPad, innerPad),
+        size = innerSize,
+        style = Stroke(width = strokePx * 0.65f, cap = StrokeCap.Round),
+      )
+
+      // Center precision signal spark (4-point geometric star)
+      val outerR = w * 0.23f
+      val innerR = w * 0.08f
+      val spark =
         Path().apply {
-          moveTo(cx - w * 0.25f, h * 0.58f)
-          lineTo(cx, arrowTip)
-          lineTo(cx + w * 0.25f, h * 0.58f)
+          moveTo(cx, cy - outerR)
+          lineTo(cx + innerR, cy - innerR)
+          lineTo(cx + outerR, cy)
+          lineTo(cx + innerR, cy + innerR)
+          lineTo(cx, cy + outerR)
+          lineTo(cx - innerR, cy + innerR)
+          lineTo(cx - outerR, cy)
+          lineTo(cx - innerR, cy - innerR)
+          close()
         }
-      drawPath(
-        path = arrowHead,
-        color = Color(0xFFF8FAFC),
-        style =
-          Stroke(
-            width = strokePx,
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-          ),
+      drawPath(path = spark, color = Color(0xFFF8FAFC))
+
+      // Luminous emerald signal beacon dot at upper-right orbit gap
+      drawCircle(
+        color = Color(0xFF34D399),
+        radius = (w * 0.07f).coerceAtLeast(1.6f),
+        center = Offset(w * 0.80f, h * 0.22f),
       )
     }
   }
@@ -675,9 +758,13 @@ fun WorkflowStepBanner(
     accentHighlighted = false,
     contentPadding = 10.dp,
   ) {
+    val scrollState = rememberScrollState()
     Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .horizontalScroll(scrollState),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       sections.forEachIndexed { index, sec ->
@@ -693,9 +780,9 @@ fun WorkflowStepBanner(
           animateColorAsState(
             targetValue =
               when {
-                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
-                done -> StatusEmerald.copy(alpha = 0.13f)
-                else -> Color.White.copy(alpha = 0.05f)
+                selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                done -> StatusEmerald.copy(alpha = 0.14f)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
               },
             animationSpec = forgeSnappySpring(reducedMotion),
             label = "workflow_step_bg_${sec.name}",
@@ -708,13 +795,13 @@ fun WorkflowStepBanner(
             BorderStroke(
               width = if (selected) 1.25.dp else 1.dp,
               color =
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                else if (done) StatusEmerald.copy(alpha = 0.40f)
-                else Color.White.copy(alpha = 0.16f),
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                else if (done) StatusEmerald.copy(alpha = 0.44f)
+                else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
             ),
           modifier =
             Modifier
-              .weight(1f)
+              .widthIn(min = 88.dp)
               .height(48.dp)
               .glowyInteractive(
                 interactionSource = interactionSource,
@@ -731,14 +818,14 @@ fun WorkflowStepBanner(
               .testTag("workflow_step_${sec.name.lowercase()}"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
           ) {
             Surface(
               shape = RoundedCornerShape(6.dp),
               color = accent.copy(alpha = if (selected || done) 0.22f else 0.12f),
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(20.dp),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 if (done) {
@@ -753,11 +840,13 @@ fun WorkflowStepBanner(
                     text = "${index + 1}",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = accent,
+                    maxLines = 1,
+                    softWrap = false,
                   )
                 }
               }
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             val stepLabel =
               when (sec) {
                 DeveloperSection.SETUP -> "Setup"
@@ -769,13 +858,12 @@ fun WorkflowStepBanner(
             Text(
               text = stepLabel,
               style =
-                MaterialTheme.typography.labelSmall.copy(
+                MaterialTheme.typography.labelMedium.copy(
                   fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 ),
               color = if (selected) MaterialTheme.colorScheme.onSurface else accent,
               maxLines = 1,
               softWrap = false,
-              overflow = TextOverflow.Ellipsis,
             )
           }
         }

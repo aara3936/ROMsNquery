@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
         } else {
           androidx.compose.ui.unit.LayoutDirection.Ltr
         }
-      OtaForgeTheme(darkTheme = uiState.isDarkTheme) {
+      OtaForgeTheme(darkTheme = uiState.isDarkTheme, appLocale = activeLocale) {
         androidx.compose.runtime.CompositionLocalProvider(
           com.example.ui.i18n.LocalAppLocale provides activeLocale,
           com.example.ui.i18n.LocalOtaStrings provides activeStrings,
@@ -379,6 +379,7 @@ fun OtaForgeRootScreen(
                       }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                      val s = com.example.ui.i18n.LocalOtaStrings.current
                       ForgeIconButton(
                         onClick = viewModel::openWhatsNew,
                         glowColor = MaterialTheme.colorScheme.primary,
@@ -386,7 +387,7 @@ fun OtaForgeRootScreen(
                       ) {
                         Icon(
                           imageVector = Icons.Filled.AutoAwesome,
-                          contentDescription = "Open What's New",
+                          contentDescription = s.whatsNew,
                         )
                       }
                       ForgeIconButton(
@@ -396,7 +397,7 @@ fun OtaForgeRootScreen(
                       ) {
                         Icon(
                           imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                          contentDescription = "Toggle theme",
+                          contentDescription = s.toggleTheme,
                         )
                       }
                       ForgeIconButton(
@@ -406,7 +407,7 @@ fun OtaForgeRootScreen(
                       ) {
                         Icon(
                           imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                          contentDescription = "Switch Portal",
+                          contentDescription = s.switchPortal,
                         )
                       }
                       Box {
@@ -417,7 +418,7 @@ fun OtaForgeRootScreen(
                         ) {
                           Icon(
                             imageVector = Icons.Filled.MoreVert,
-                            contentDescription = "More update options",
+                            contentDescription = s.moreOptions,
                           )
                         }
                         DropdownMenu(
@@ -425,16 +426,17 @@ fun OtaForgeRootScreen(
                           onDismissRequest = { showUserOverflowMenu = false },
                           modifier = Modifier.testTag("user_overflow_menu"),
                         ) {
+                          val menuStrings = com.example.ui.i18n.LocalOtaStrings.current
                           DropdownMenuItem(
                             text = {
                               Column {
-                                Text("Check for updates", style = MaterialTheme.typography.bodyMedium)
+                                Text(menuStrings.checkForUpdates, style = MaterialTheme.typography.bodyMedium)
                                 Text(
                                   text =
                                     if (updaterState.channelFilter == ReleaseChannel.STABLE || updaterState.channelFilter == null) {
-                                      "Stable track (default)"
+                                      menuStrings.stableDefaultSub
                                     } else {
-                                      "Switch to Stable and check"
+                                      menuStrings.switchToStableAndCheck
                                     },
                                   style = MaterialTheme.typography.labelSmall,
                                   color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -466,16 +468,16 @@ fun OtaForgeRootScreen(
                               Column {
                                 Text(
                                   text =
-                                    if (earlyEnabled) "Early Access"
-                                    else "Early Access (Unavailable)",
+                                    if (earlyEnabled) menuStrings.earlyAccessTrack
+                                    else menuStrings.earlyAccessUnavailableTitle,
                                   style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
                                   text =
                                     when {
-                                      earlySelected -> "Active right now"
-                                      earlyEnabled -> "Verified early release ready"
-                                      else -> "No verified Early Access build yet"
+                                      earlySelected -> menuStrings.activeNow
+                                      earlyEnabled -> menuStrings.earlyAccessReadySub
+                                      else -> menuStrings.earlyAccessUnavailableSub
                                     },
                                   style = MaterialTheme.typography.labelSmall,
                                   color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -503,29 +505,29 @@ fun OtaForgeRootScreen(
                                 Text(
                                   text =
                                     when {
-                                      !betaEnabled -> "Closed Beta (Locked)"
-                                      topOpenCb -> "Closed Beta • Open"
+                                      !betaEnabled -> menuStrings.closedBetaLockedTitle
+                                      topOpenCb -> menuStrings.closedBetaOpenTitle
                                       topBetaApplication?.status == BetaApplicationStatus.APPROVED ||
-                                        (topBetaApplication == null && topBetaAllowlisted) -> "Closed Beta • Approved"
-                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Closed Beta • Pending"
-                                      topBetaApplication?.status == BetaApplicationStatus.REVOKED -> "Closed Beta • Revoked"
-                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> "Closed Beta • Rejected"
-                                      else -> "Closed Beta"
+                                        (topBetaApplication == null && topBetaAllowlisted) -> menuStrings.closedBetaApprovedTitle
+                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> menuStrings.closedBetaPendingTitle
+                                      topBetaApplication?.status == BetaApplicationStatus.REVOKED -> menuStrings.closedBetaRevokedTitle
+                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> menuStrings.closedBetaRejectedTitle
+                                      else -> menuStrings.closedBetaTrack
                                     },
                                   style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
                                   text =
                                     when {
-                                      !betaEnabled -> "Not open right now"
-                                      betaSelected -> "Active right now"
-                                      topOpenCb -> "Direct access enabled"
+                                      !betaEnabled -> menuStrings.closedBetaNotOpenSub
+                                      betaSelected -> menuStrings.activeNow
+                                      topOpenCb -> menuStrings.closedBetaDirectSub
                                       topBetaApplication?.status == BetaApplicationStatus.APPROVED ||
-                                        (topBetaApplication == null && topBetaAllowlisted) -> "Approved tester access"
-                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> "Application waiting for review"
-                                      topBetaApplication?.status == BetaApplicationStatus.REVOKED -> "Access was revoked"
-                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> "Application was not approved"
-                                      else -> "Application required to join"
+                                        (topBetaApplication == null && topBetaAllowlisted) -> menuStrings.closedBetaApprovedSub
+                                      topBetaApplication?.status == BetaApplicationStatus.PENDING -> menuStrings.closedBetaPendingSub
+                                      topBetaApplication?.status == BetaApplicationStatus.REVOKED -> menuStrings.closedBetaRevokedSub
+                                      topBetaApplication?.status == BetaApplicationStatus.DECLINED -> menuStrings.closedBetaDeclinedSub
+                                      else -> menuStrings.closedBetaRequiredSub
                                     },
                                   style = MaterialTheme.typography.labelSmall,
                                   color = MaterialTheme.colorScheme.onSurfaceVariant,

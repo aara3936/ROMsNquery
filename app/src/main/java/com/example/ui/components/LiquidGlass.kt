@@ -453,31 +453,31 @@ fun LiquidGlassSurface(
   val isDark = MaterialTheme.colorScheme.background.red < 0.2f
 
   val fillTop =
-    if (isDark) Color(0xFFC2DCFF).copy(alpha = if (accentHighlighted) 0.21f else 0.16f)
-    else Color.White.copy(alpha = 0.82f)
+    if (isDark) Color(0xFFD0E4FF).copy(alpha = if (accentHighlighted) 0.23f else 0.17f)
+    else Color.White.copy(alpha = 0.90f)
   val fillMid =
-    if (isDark) Color(0xFF4C6B99).copy(alpha = if (accentHighlighted) 0.15f else 0.12f)
-    else Color(0xFFF6F9FF).copy(alpha = 0.70f)
+    if (isDark) Color(0xFF476999).copy(alpha = if (accentHighlighted) 0.16f else 0.12f)
+    else Color(0xFFF5F9FF).copy(alpha = 0.78f)
   val fillBottom =
-    if (isDark) Color(0xFF1D3050).copy(alpha = 0.10f)
-    else Color(0xFFEAF2FD).copy(alpha = 0.58f)
+    if (isDark) Color(0xFF14243D).copy(alpha = 0.14f)
+    else Color(0xFFE7EFFC).copy(alpha = 0.68f)
 
   val rimTopLeft =
     if (accentHighlighted) {
-      Color.White.copy(alpha = if (isDark) 0.34f else 0.82f)
+      Color.White.copy(alpha = if (isDark) 0.42f else 0.92f)
     } else {
-      Color.White.copy(alpha = if (isDark) 0.28f else 0.76f)
+      Color.White.copy(alpha = if (isDark) 0.34f else 0.86f)
     }
   val rimMid =
-    if (accentHighlighted) animatedGlow.copy(alpha = if (isDark) 0.42f else 0.34f)
-    else Color.White.copy(alpha = if (isDark) 0.13f else 0.38f)
+    if (accentHighlighted) animatedGlow.copy(alpha = if (isDark) 0.50f else 0.40f)
+    else Color.White.copy(alpha = if (isDark) 0.16f else 0.46f)
   val rimBottomRight =
-    if (accentHighlighted) animatedGlow.copy(alpha = if (isDark) 0.18f else 0.14f)
-    else Color.White.copy(alpha = if (isDark) 0.06f else 0.22f)
+    if (accentHighlighted) animatedGlow.copy(alpha = if (isDark) 0.22f else 0.18f)
+    else Color.White.copy(alpha = if (isDark) 0.08f else 0.28f)
 
   val topSheenColor =
-    if (isDark) Color.White.copy(alpha = 0.07f)
-    else Color.White.copy(alpha = 0.58f)
+    if (isDark) Color.White.copy(alpha = 0.10f)
+    else Color.White.copy(alpha = 0.68f)
 
   Box(modifier = modifier) {
     if (isModalBackdrop) {

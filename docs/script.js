@@ -106,11 +106,11 @@
     return "Stable";
   }
 
-  function channelPillClass(channel) {
+  function channelBadgeClass(channel) {
     const lower = String(channel || "").toLowerCase();
-    if (lower.includes("beta")) return "status-pill pill-indigo";
-    if (lower.includes("early") || lower.includes("alpha")) return "status-pill pill-cyan";
-    return "status-pill pill-emerald";
+    if (lower.includes("beta")) return "badge badge-indigo";
+    if (lower.includes("early") || lower.includes("alpha")) return "badge badge-cyan";
+    return "badge badge-emerald";
   }
 
   function parseNotesLines(notes) {
@@ -129,6 +129,11 @@
         .slice(0, 10);
     }
     return ["Release notes will appear here when a public release is published."];
+  }
+
+  function setText(id, value) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
   }
 
   // Theme handling
@@ -162,6 +167,119 @@
       }
     });
   }
+
+  // Locale tagline preview (EN / Urdu RTL / Chinese)
+  const localeCopy = {
+    en: "Calm, verified Android updates ready for everyday devices.",
+    ur: "روزمرہ ڈیوائسز کے لیے پرسکون اور تصدیق شدہ اینڈرائیڈ اپ ڈیٹس۔",
+    zh: "为日常设备打造的安静、可验证的 Android 系统更新体验。",
+  };
+  const localeBtns = document.querySelectorAll(".locale-btn");
+  const localeTagline = document.getElementById("localeTagline");
+  localeBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      const lang = btn.getAttribute("data-lang") || "en";
+      localeBtns.forEach(function (other) {
+        other.setAttribute("aria-pressed", String(other === btn));
+      });
+      if (localeTagline) {
+        localeTagline.setAttribute("data-locale", lang);
+        localeTagline.textContent = localeCopy[lang] || localeCopy.en;
+      }
+    });
+  });
+
+  // Interactive Channel Comparison tabs
+  const channelData = {
+    stable: {
+      badge: "Default Track",
+      badgeClass: "badge badge-emerald",
+      title: "Stable Channel",
+      desc: "Recommended for everyday phones. Verified public releases with automatic SHA-256 checksum checks and 30% battery safety gating.",
+      items: [
+        "No sign-up, token, or application required",
+        "HTTPS delivery with strict SHA-256 digest gate",
+        "Offline release history preserved automatically",
+        "Clear pause/halt safety messaging whenever needed",
+      ],
+    },
+    early: {
+      badge: "Opt-In Preview",
+      badgeClass: "badge badge-cyan",
+      title: "Early Access Channel",
+      desc: "Try upcoming verified features ahead of broad rollout. Unlocks right from the overflow menu when published for your device and region.",
+      items: [
+        "Direct one-tap opt-in from the User Portal menu",
+        "Zero application form required to participate",
+        "Identical SHA-256 and 30% battery protection",
+        "Switch back to Stable anytime in one tap",
+      ],
+    },
+    beta: {
+      badge: "Open CB or Gated",
+      badgeClass: "badge badge-indigo",
+      title: "Closed Beta Channel",
+      desc: "Flexible preview track supporting both Open CB (direct tester access) and Application-Gated rounds managed by maintainers.",
+      items: [
+        "Configurable in-app Beta application form",
+        "Clear 4-stage lifecycle: Pending, Approved, Rejected, Revoked",
+        "Public reads remain PAT-free even for gated rounds",
+        "Maintainer reviews stay strictly inside locked Admin Mode",
+      ],
+    },
+  };
+
+  const channelTabs = document.querySelectorAll(".channel-tab");
+  const channelPanel = document.getElementById("channelDetailPanel");
+  const channelChecklist = document.getElementById("channelChecklist");
+
+  function renderChannel(key) {
+    const info = channelData[key] || channelData.stable;
+    const badgeEl = document.getElementById("channelBadge");
+    if (badgeEl) {
+      badgeEl.className = info.badgeClass;
+      badgeEl.textContent = info.badge;
+    }
+    setText("channelTitle", info.title);
+    setText("channelDesc", info.desc);
+    if (channelPanel) {
+      channelPanel.setAttribute("aria-labelledby", "tab-" + key);
+    }
+    if (channelChecklist) {
+      clearNode(channelChecklist);
+      info.items.forEach(function (itemText) {
+        const li = makeEl("li");
+        li.appendChild(makeEl("span", "check-icon", "\u2713"));
+        li.appendChild(makeEl("span", "", itemText));
+        channelChecklist.appendChild(li);
+      });
+    }
+  }
+
+  renderChannel("stable");
+  channelTabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      const key = tab.getAttribute("data-channel") || "stable";
+      channelTabs.forEach(function (t) {
+        t.setAttribute("aria-selected", String(t === tab));
+      });
+      renderChannel(key);
+    });
+  });
+
+  // Interactive FAQ accordion
+  const faqTriggers = document.querySelectorAll(".faq-trigger");
+  faqTriggers.forEach(function (trigger) {
+    trigger.addEventListener("click", function () {
+      const expanded = trigger.getAttribute("aria-expanded") === "true";
+      const targetId = trigger.getAttribute("aria-controls");
+      const panel = targetId ? document.getElementById(targetId) : null;
+      trigger.setAttribute("aria-expanded", String(!expanded));
+      if (panel) {
+        panel.setAttribute("data-open", String(!expanded));
+      }
+    });
+  });
 
   // Live pointer/touch-reactive lighting
   if (!prefersReducedMotion && pointerGlow) {
@@ -198,7 +316,7 @@
     });
   }
 
-  // Scroll reveal
+  // Smooth scroll reveals
   const revealEls = document.querySelectorAll(".reveal");
   if (prefersReducedMotion || !("IntersectionObserver" in window)) {
     revealEls.forEach(function (el) {
@@ -214,20 +332,15 @@
           }
         });
       },
-      { threshold: 0.1 }
+      { threshold: 0.08 }
     );
     revealEls.forEach(function (el) {
       observer.observe(el);
     });
   }
 
-  // Release Portal Rendering
+  // Release Telemetry Rendering
   let currentShaValue = "";
-
-  function setText(id, value) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = value;
-  }
 
   function renderReleasePortal(payload) {
     const latest = payload.latest || {};
@@ -244,21 +357,27 @@
     const totalDownloads = typeof latest.total_downloads === "number" ? latest.total_downloads : null;
     const formattedDownloads = formatCount(totalDownloads);
 
-    setText("heroVersionBadge", tag + " \u00B7 " + channel);
+    const versionBadge = document.getElementById("heroVersionBadge");
+    if (versionBadge) {
+      clearNode(versionBadge);
+      versionBadge.appendChild(makeEl("span", "badge-dot"));
+      versionBadge.appendChild(document.createTextNode(tag + " \u00B7 " + channel));
+    }
+
     const sourceBadge = document.getElementById("dataSourceBadge");
     if (sourceBadge) {
       sourceBadge.textContent = isLive
-        ? "Live Release Data"
+        ? "Verified Live Data"
         : isCachedStorage
           ? "Cached Release Data"
           : "Cached Fallback";
-      sourceBadge.className = isLive ? "status-pill pill-emerald" : "status-pill pill-amber";
+      sourceBadge.className = isLive ? "badge badge-emerald" : "badge badge-amber";
     }
 
     setText("metaTag", tag);
     setText("metaChannel", channel + " track");
     setText("metaDate", publishedText);
-    setText("metaSourceSub", isLive ? "From GitHub Releases API" : "Cached / offline snapshot");
+    setText("metaSourceSub", isLive ? "GitHub Releases API" : "Cached fallback snapshot");
     setText("metaSize", primaryAsset ? formatBytes(primaryAsset.size_bytes) : "\u2014");
     setText(
       "metaAssetCount",
@@ -269,22 +388,22 @@
     setText(
       "metaDownloadsSub",
       isLive
-        ? "Cumulative across latest assets"
+        ? "Verified asset sum (GitHub API)"
         : formattedDownloads !== null
-          ? "Cached cumulative count"
-          : "Live counts unavailable offline"
+          ? "Cached asset download sum"
+          : "Live counts require online API"
     );
 
     setText(
       "releaseStatusSummary",
       isLive
-        ? "Showing live public release metadata and cumulative asset downloads."
+        ? "Showing verified public release metadata and cumulative asset downloads."
         : "Showing safe cached fallback metadata (offline, local preview, or API rate limit reached)."
     );
     setText(
       "heroMetaNote",
       isLive
-        ? "Latest public release: " + tag + " (" + publishedText + ") \u00B7 " + (formattedDownloads || "0") + " total downloads"
+        ? "Latest public release: " + tag + " (" + publishedText + ") \u00B7 " + (formattedDownloads || "0") + " verified downloads"
         : "Offline-safe fallback active \u00B7 Live metadata loads automatically on GitHub Pages."
     );
 
@@ -298,9 +417,9 @@
         heroBtn.setAttribute("rel", "noopener noreferrer");
         if (heroLabel) heroLabel.textContent = "Download " + tag;
       } else {
-        heroBtn.setAttribute("href", "#release-hub");
+        heroBtn.setAttribute("href", "#telemetry");
         heroBtn.removeAttribute("rel");
-        if (heroLabel) heroLabel.textContent = "View Release Details";
+        if (heroLabel) heroLabel.textContent = "Download APK / Bundle";
       }
     }
 
@@ -321,7 +440,7 @@
     currentShaValue = (primaryAsset && primaryAsset.sha256) || latest.sha256 || "Not published in release notes";
     setText("metaSha256", currentShaValue);
 
-    // Estimated Rollout / Adoption (explicitly marked estimated/cached — never faked live users)
+    // Estimated Rollout / Adoption (explicitly separated from verified download totals)
     const adoptionBadge = document.getElementById("adoptionBadge");
     const adoptionFill = document.getElementById("adoptionBarFill");
     const adoptionWrap = document.getElementById("adoptionBarWrap");
@@ -336,25 +455,25 @@
     if (adoptionPercent !== null) {
       if (adoptionBadge) {
         adoptionBadge.textContent = (isLive ? "Estimated: " : "Estimated / Cached: ") + adoptionPercent + "%";
-        adoptionBadge.className = "status-pill pill-cyan";
+        adoptionBadge.className = "badge badge-cyan";
       }
       if (adoptionFill) adoptionFill.style.width = adoptionPercent + "%";
       if (adoptionWrap) adoptionWrap.setAttribute("aria-valuenow", String(adoptionPercent));
       if (adoptionNote) {
         adoptionNote.textContent =
-          "Estimated share of cumulative downloads on the latest release vs. recent releases. Active-user telemetry is not collected.";
+          "Estimated share of cumulative downloads on the latest release vs. recent releases. Active-user telemetry is never collected.";
       }
     } else {
       if (adoptionBadge) {
         adoptionBadge.textContent = isLive ? "Estimated (Pending)" : "Estimated / Cached";
-        adoptionBadge.className = "status-pill pill-amber";
+        adoptionBadge.className = "badge badge-amber";
       }
       if (adoptionFill) adoptionFill.style.width = "0%";
       if (adoptionWrap) adoptionWrap.setAttribute("aria-valuenow", "0");
       if (adoptionNote) {
         adoptionNote.textContent =
           latest.estimated_rollout_label ||
-          "Exact active-user telemetry is not collected for privacy. Adoption estimates appear only when live cumulative release downloads are available.";
+          "We distinguish verified download totals (from GitHub Releases API) from estimated adoption. Active-user telemetry is never collected.";
       }
     }
 
@@ -375,17 +494,17 @@
       clearNode(assetsContainer);
       if (assets.length === 0) {
         assetsContainer.appendChild(
-          makeEl("p", "muted-note", "No downloadable release assets are listed yet.")
+          makeEl("p", "small-note", "No downloadable release assets are listed yet.")
         );
       } else {
         assets.forEach(function (asset) {
           const row = makeEl("div", "asset-row");
-          const info = makeEl("div", "asset-info");
+          const info = makeEl("div");
           info.appendChild(makeEl("div", "asset-name mono", asset.name || "release-asset"));
           const dlText = formatCount(asset.download_count);
           const metaParts = [
             "Size: " + formatBytes(asset.size_bytes),
-            "Downloads: " + (dlText !== null ? dlText : "Cached / unavailable"),
+            "Verified downloads: " + (dlText !== null ? dlText : "Offline / cached"),
           ];
           if (asset.sha256) {
             const shortSha = String(asset.sha256).length > 22
@@ -396,16 +515,14 @@
           info.appendChild(makeEl("div", "asset-meta mono", metaParts.join("  \u00B7  ")));
           row.appendChild(info);
 
-          const actions = makeEl("div", "asset-actions");
           if (isSafeHttpsUrl(asset.download_url)) {
-            const dlLink = makeEl("a", "btn btn-primary btn-compact", "Download");
+            const dlLink = makeEl("a", "btn btn-primary btn-sm", "Download");
             dlLink.setAttribute("href", asset.download_url);
             dlLink.setAttribute("rel", "noopener noreferrer");
-            actions.appendChild(dlLink);
+            row.appendChild(dlLink);
           } else {
-            actions.appendChild(makeEl("span", "status-pill pill-amber", "Fallback Entry"));
+            row.appendChild(makeEl("span", "badge badge-amber", "Fallback Entry"));
           }
-          row.appendChild(actions);
           assetsContainer.appendChild(row);
         });
       }
@@ -418,19 +535,19 @@
       const historyItems = Array.isArray(payload.history) ? payload.history : [];
       if (historyItems.length === 0) {
         historyContainer.appendChild(
-          makeEl("p", "muted-note", "No release history records are cached yet.")
+          makeEl("p", "small-note", "No release history records are cached yet.")
         );
       } else {
         historyItems.forEach(function (item) {
-          const card = makeEl("article", "glass-card interactive-glass history-card");
-          const top = makeEl("div", "history-top");
-          const titleGroup = makeEl("div", "history-title-group");
-          titleGroup.appendChild(makeEl("h3", "mono", item.tag_name || "v5.0"));
-          titleGroup.appendChild(makeEl("span", channelPillClass(item.channel), item.channel || "Stable"));
+          const card = makeEl("article", "glass-panel interactive-glass history-item");
+          const top = makeEl("div", "history-row");
+          const head = makeEl("div", "history-head");
+          head.appendChild(makeEl("h3", "mono", item.tag_name || "v5.0"));
+          head.appendChild(makeEl("span", channelBadgeClass(item.channel), item.channel || "Stable"));
           if (item.name && item.name !== item.tag_name) {
-            titleGroup.appendChild(makeEl("span", "history-meta", item.name));
+            head.appendChild(makeEl("span", "history-meta", item.name));
           }
-          top.appendChild(titleGroup);
+          top.appendChild(head);
           top.appendChild(makeEl("span", "history-meta mono", formatDate(item.published_at)));
           card.appendChild(top);
 
@@ -441,7 +558,7 @@
             "SHA-256: " + (item.sha256 ? String(item.sha256).slice(0, 18) : "Pending"),
           ].join("  \u00B7  ");
           card.appendChild(makeEl("div", "history-meta mono", metaLine));
-          card.appendChild(makeEl("p", "history-summary", item.summary || "Verified release milestone."));
+          card.appendChild(makeEl("p", "small-note", item.summary || "Verified release milestone."));
           historyContainer.appendChild(card);
         });
       }
@@ -474,7 +591,7 @@
     });
   }
 
-  // Runtime GitHub Pages owner/repo discovery (no hardcoded private repo URLs).
+  // Runtime GitHub Pages owner/repo discovery (zero hardcoded repo URLs).
   function detectPublicRepoFromPagesUrl() {
     const host = (window.location.hostname || "").toLowerCase();
     if (!host.endsWith(".github.io")) return null;
@@ -603,7 +720,7 @@
         }
       })
       .catch(function () {
-        // Leave existing UI content intact if local file fetch is blocked (e.g. file://).
+        // Leave existing UI content intact if local file fetch is blocked.
       });
   }
 

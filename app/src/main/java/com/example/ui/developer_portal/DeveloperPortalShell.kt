@@ -367,7 +367,7 @@ fun DeveloperPortalShell(
                           .testTag("bottom_nav_${item.section.name.lowercase()}"),
                     ) {
                       Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                       ) {
@@ -402,7 +402,7 @@ fun DeveloperPortalShell(
                             if (selected) MaterialTheme.colorScheme.onSurface
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                           maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
+                          softWrap = false,
                         )
                       }
                     }

@@ -75,6 +75,7 @@ internal fun SystemUpdateHeroCard(
   onToggleSettings: () -> Unit,
   isSettingsOpen: Boolean,
 ) {
+  val s = com.example.ui.i18n.LocalOtaStrings.current
   val updater = uiState.updater
   val reducedMotion = LocalPrefersReducedMotion.current
   val deviceInfo =
@@ -87,21 +88,21 @@ internal fun SystemUpdateHeroCard(
     when (val res = updater.resolution) {
       is UpdateResolution.UpdateAvailable ->
         Triple(
-          "${res.primaryRelease.romVersion.ifBlank { "System Update" }} • ${res.primaryRelease.toIncremental}",
-          if (res.primaryRelease.mandatoryUpdate) "MANDATORY SECURITY UPDATE" else "UPDATE AVAILABLE",
+          "${res.primaryRelease.romVersion.ifBlank { s.appTitle }} • ${res.primaryRelease.toIncremental}",
+          if (res.primaryRelease.mandatoryUpdate) s.heroMandatoryBadge else s.heroUpdateBadge,
           if (res.primaryRelease.mandatoryUpdate) StatusCoral else StatusEmerald,
         )
       is UpdateResolution.ScheduledComingSoon ->
-        Triple("Scheduled Update Coming Soon", "SCHEDULED", StatusAmber)
+        Triple(s.heroScheduled, s.heroScheduledBadge, StatusAmber)
       is UpdateResolution.StagedNotInSlab ->
-        Triple("Staged Rollout In Progress", "STAGED ROLLOUT", StatusAmber)
+        Triple(s.heroStaged, s.heroStagedBadge, StatusAmber)
       is UpdateResolution.BuildHalted ->
-        Triple("Release ${res.statusLabel}", res.statusLabel, StatusCoral)
+        Triple(s.resHaltedTitle, res.statusLabel, StatusCoral)
       is UpdateResolution.UpToDate ->
-        Triple("Your System Is Up to Date", "UP TO DATE", StatusEmerald)
+        Triple(s.heroUpToDate, s.heroUpToDateBadge, StatusEmerald)
       is UpdateResolution.NoUpdateAvailable ->
-        Triple("No Update Found", "NO MATCH", StatusSlate)
-      null -> Triple("Ready to Check for Updates", "SYSTEM UPDATE", MaterialTheme.colorScheme.primary)
+        Triple(s.heroNoUpdate, s.heroNoMatchBadge, StatusSlate)
+      null -> Triple(s.heroReady, s.appTitle.uppercase(), MaterialTheme.colorScheme.primary)
     }
 
   val animatedAccent by
@@ -127,7 +128,7 @@ internal fun SystemUpdateHeroCard(
       ) {
         StatusBadge(text = heroBadge, color = animatedAccent)
         StatusBadge(
-          text = if (uiState.gitHubConfig.isValidRepoConfig()) "OTA Cloud" else "Feed Ready",
+          text = if (uiState.gitHubConfig.isValidRepoConfig()) s.otaCloudBadge else s.feedReadyBadge,
           color = animatedAccent,
         )
       }
@@ -171,7 +172,7 @@ internal fun SystemUpdateHeroCard(
             Spacer(modifier = Modifier.height(3.dp))
             Text(
               text =
-                "${deviceInfo?.displayName ?: updater.device.ifBlank { "Select Device" }} • ${updater.region.uppercase()}",
+                "${deviceInfo?.displayName ?: updater.device.ifBlank { s.selectDevice }} • ${updater.region.uppercase()}",
               style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -197,11 +198,11 @@ internal fun SystemUpdateHeroCard(
               color = MaterialTheme.colorScheme.onPrimary,
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Checking...", maxLines = 1)
+            Text(s.checking, maxLines = 1, softWrap = false)
           } else {
             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Check for Update", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(s.checkForUpdateBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }
 
@@ -213,7 +214,7 @@ internal fun SystemUpdateHeroCard(
         ) {
           Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text(if (isSettingsOpen) "Done" else "Device", maxLines = 1)
+          Text(if (isSettingsOpen) s.doneBtn else s.deviceSettingsBtn, maxLines = 1, softWrap = false)
           Icon(
             imageVector = if (isSettingsOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
             contentDescription = null,
@@ -228,17 +229,18 @@ internal fun SystemUpdateHeroCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UserResolutionCard(resolution: UpdateResolution) {
+  val s = com.example.ui.i18n.LocalOtaStrings.current
   when (resolution) {
     is UpdateResolution.UpdateAvailable -> {
       val rel = resolution.primaryRelease
       SectionCard(
         title =
-          if (rel.mandatoryUpdate) "Critical Security Update & Notes"
-          else "Release Notes & Compatibility",
+          if (rel.mandatoryUpdate) s.resMandatoryTitle
+          else s.resUpdateTitle,
         subtitle = resolution.matchReason,
         accentColor = if (rel.mandatoryUpdate) StatusCoral else StatusEmerald,
         badges = {
-          if (rel.mandatoryUpdate) StatusBadge("MANDATORY", StatusCoral)
+          if (rel.mandatoryUpdate) StatusBadge(s.heroMandatoryBadge, StatusCoral)
           ChannelBadge(rel.channel)
         },
       ) {
@@ -286,13 +288,13 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
       val mins = (remainingSec % 3600) / 60
       val secs = remainingSec % 60
       SectionCard(
-        title = "Update Coming Soon",
-        subtitle = "This update is scheduled and will open automatically.",
+        title = s.resScheduledTitle,
+        subtitle = s.resScheduledSub,
         accentColor = StatusAmber,
         trailing = { Icon(Icons.Filled.Schedule, contentDescription = null, tint = StatusAmber) },
       ) {
         Text(
-          text = String.format(Locale.US, "%02dh : %02dm : %02ds until update opens", hours, mins, secs),
+          text = String.format(Locale.US, "%02dh : %02dm : %02ds", hours, mins, secs),
           style =
             MaterialTheme.typography.titleMedium.copy(
               fontFeatureSettings = TABULAR_NUMBERS,
@@ -302,7 +304,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         if (resolution.publishAtIso.isNotBlank()) {
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "Opening time: ${resolution.publishAtIso}",
+            text = "${s.openingSoon} (${resolution.publishAtIso})",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -311,13 +313,12 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
     }
     is UpdateResolution.StagedNotInSlab -> {
       SectionCard(
-        title = "Rolling Out Gradually",
-        subtitle = "This update is rolling out in groups. Check back soon.",
+        title = s.resStagedTitle,
+        subtitle = s.rollingOutGroups,
         accentColor = StatusAmber,
       ) {
         Text(
-          text =
-            "Your phone will receive this update automatically as the rollout expands.",
+          text = s.resStagedBody,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -325,13 +326,13 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
     }
     is UpdateResolution.BuildHalted -> {
       SectionCard(
-        title = "Update Temporarily Paused",
-        subtitle = "Downloads are paused for your safety right now.",
+        title = s.resHaltedTitle,
+        subtitle = s.resHaltedSub,
         accentColor = StatusCoral,
         trailing = { Icon(Icons.Filled.Block, contentDescription = null, tint = StatusCoral) },
       ) {
         Text(
-          text = "Please check back later for the next available update.",
+          text = s.resHaltedBody,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -339,16 +340,16 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
     }
     is UpdateResolution.UpToDate -> {
       SectionCard(
-        title = "System Up to Date",
-        subtitle = "Your phone is already on the latest available software.",
+        title = s.resUpToDateTitle,
+        subtitle = s.resUpToDateSub,
         accentColor = StatusEmerald,
         trailing = { Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusEmerald) },
       ) {}
     }
     is UpdateResolution.NoUpdateAvailable -> {
       SectionCard(
-        title = "Update Unavailable",
-        subtitle = resolution.reason.ifBlank { "No update is available right now." },
+        title = s.resUnavailableTitle,
+        subtitle = resolution.reason.ifBlank { s.noReleasesYet },
         accentColor = StatusSlate,
       ) {}
     }

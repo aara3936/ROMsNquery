@@ -389,15 +389,51 @@ fun UserPortalScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // 1. Update Status Hero + Offline-Safe Fallback Banner
+    // 1. Update Status Hero + Quick Language Bar
     item(key = "user_hero") {
-      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth()) {
+      Column(
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 680.dp).fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         SystemUpdateHeroCard(
           uiState = uiState,
           onCheckUpdates = onCheckUpdates,
           onToggleSettings = { showFeedConfig = !showFeedConfig },
           isSettingsOpen = showFeedConfig,
         )
+        LiquidGlassSurface(
+          shape = ForgeShapeTokens.Medium,
+          cornerRadius = ForgeCornerRadius.Medium,
+          glowColor = MaterialTheme.colorScheme.primary,
+          contentPadding = 10.dp,
+          modifier = Modifier.fillMaxWidth().testTag("user_quick_locale_bar"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = s.languageLabel,
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 6.dp),
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              com.example.ui.i18n.AppLocale.entries.forEach { loc ->
+                ForgeFilterChip(
+                  selected = activeLocale == loc,
+                  onClick = { onSelectLocale(loc.code) },
+                  label = { Text(loc.nativeLabel, maxLines = 1, softWrap = false) },
+                  modifier = Modifier.testTag("user_quick_locale_${loc.code}"),
+                )
+              }
+            }
+          }
+        }
       }
     }
 
@@ -594,9 +630,9 @@ fun UserPortalScreen(
 
         if (visibleDownloadPackages.isNotEmpty()) {
           SectionCard(
-            title = "Safe Downloads",
+            title = s.safeDownloads,
             subtitle =
-              "Verified update files for ${updater.device.ifBlank { "your phone" }} (${updater.region.uppercase()})",
+              "${updater.device.ifBlank { s.selectDevice }} (${updater.region.uppercase()})",
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
               if (!portalDownloadEligible && !portalGatedReason.isNullOrBlank()) {
@@ -705,7 +741,7 @@ fun UserPortalScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                          text = if (canDownload) "Download ROM" else disabledLabel,
+                          text = if (canDownload) s.downloadRom else disabledLabel,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
                         )
@@ -717,11 +753,11 @@ fun UserPortalScreen(
                       ) {
                         Icon(
                           Icons.Filled.OpenInBrowser,
-                          contentDescription = "Open download in browser",
+                          contentDescription = s.browser,
                           modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Browser", maxLines = 1)
+                        Text(s.browser, maxLines = 1, softWrap = false)
                       }
                     }
                   }
@@ -735,10 +771,10 @@ fun UserPortalScreen(
             updater.resolution != null) {
           EmptyStatePanel(
             icon = Icons.Filled.Inventory2,
-            title = "No Releases Published Yet",
+            title = s.noReleasesYet,
             message =
-              "No downloadable ROM packages are available yet for ${updater.device.ifBlank { "this device" }} (${updater.region.uppercase()}). Tap Check for Update after publishing a release.",
-            actionLabel = "Check Again",
+              "${updater.device.ifBlank { s.selectDevice }} (${updater.region.uppercase()})",
+            actionLabel = s.checkAgain,
             onAction = onCheckUpdates,
           )
         }
@@ -797,12 +833,12 @@ fun UserPortalScreen(
         if (visibleReleases.isNotEmpty()) {
           val hasIncompleteOnly = visibleReleases.none { OtaJsonCodec.isUserDownloadAvailable(it) }
           SectionCard(
-            title = "Available Releases (${visibleReleases.size})",
+            title = "${s.availableReleases} (${visibleReleases.size})",
             subtitle =
               if (hasIncompleteOnly) {
-                "Update details are being prepared for this device."
+                s.integrityMissingHint
               } else {
-                "Available builds for ${updater.device.ifBlank { "your phone" }} (${updater.region.uppercase()})"
+                "${updater.device.ifBlank { s.selectDevice }} (${updater.region.uppercase()})"
               },
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -885,14 +921,14 @@ fun UserPortalScreen(
                         Text(
                           text =
                             when {
-                              releaseActive -> "Download ROM"
+                              releaseActive -> s.downloadRom
                               rel.halted || rel.status == ReleaseStatus.HALTED -> "Halted"
                               rel.status != ReleaseStatus.ACTIVE -> rel.status.label
                               rel.url.isBlank() -> "Missing URL"
                               !Formatters.isValidHttpUrl(rel.url) -> "Invalid URL"
                               rel.sizeBytes <= 0L -> "Size Missing"
                               !Formatters.isValidSha256(rel.sha256) -> "SHA-256 Missing"
-                              else -> "Not Eligible"
+                              else -> s.unavailable
                             },
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis,
@@ -905,11 +941,11 @@ fun UserPortalScreen(
                       ) {
                         Icon(
                           Icons.Filled.OpenInBrowser,
-                          contentDescription = "Open download in browser",
+                          contentDescription = s.browser,
                           modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Browser", maxLines = 1)
+                        Text(s.browser, maxLines = 1, softWrap = false)
                       }
                     }
                   }
@@ -1002,13 +1038,13 @@ private fun UserFeedAndDeviceSettingsCard(
     ) {
       Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
         Text(
-          text = "Phone Model",
+          text = s.phoneModelLabel,
           style = MaterialTheme.typography.labelLarge,
           color = MaterialTheme.colorScheme.onSurface,
         )
         if (updater.hardwareLabel.isNotBlank()) {
           Text(
-            text = "Hardware: ${updater.hardwareLabel}",
+            text = "${s.hardwarePrefix}: ${updater.hardwareLabel}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

@@ -3,324 +3,441 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="ROMsNquery v5 release portal — privacy-safe, verified Android updates with SHA-256 checks, 30% battery safety, EN/Urdu (RTL)/Chinese localization, offline history, and calm soft-glass design." />
-  <title>ROMsNquery v5 — Release Portal</title>
+  <meta name="description" content="ROMsNquery v5 — Verified Android OTA release portal with SHA-256 integrity checks, 30% battery safety, EN / Urdu (RTL) / Chinese localization, offline history, and soft-glass design." />
+  <title>ROMsNquery v5 — Verified Android Updates</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="ambient-field" aria-hidden="true">
-    <div class="ambient-orb orb-cyan"></div>
-    <div class="ambient-orb orb-indigo"></div>
-    <div class="ambient-orb orb-emerald"></div>
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="orb orb-a"></div>
+    <div class="orb orb-b"></div>
+    <div class="orb orb-c"></div>
+    <div class="grid-overlay"></div>
     <div class="pointer-glow" id="pointerGlow"></div>
   </div>
 
   <header class="site-header">
-    <nav class="nav-shell glass-pill" aria-label="Primary navigation">
+    <nav class="nav-bar glass-bar" aria-label="Primary navigation">
       <a class="brand" href="#top" aria-label="ROMsNquery home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3l7 3.5v5c0 4.5-3 8.3-7 9.5-4-1.2-7-5-7-9.5v-5L12 3z" />
-            <path d="M9.5 12.2l1.8 1.8 3.6-3.8" />
-          </svg>
-        </span>
-        <span class="brand-text">ROMsNquery</span>
+        <img src="assets/logo.svg" alt="" width="34" height="34" />
+        <span class="brand-name">ROMsNquery</span>
       </a>
 
       <div class="nav-links">
-        <a href="#release-hub">Release</a>
+        <a href="#telemetry">Telemetry</a>
         <a href="#channels">Channels</a>
-        <a href="#safety">Safety</a>
+        <a href="#integrity">Integrity</a>
         <a href="#history">History</a>
-        <a href="#screenshots">Screenshots</a>
+        <a href="#showcase">Showcase</a>
+        <a href="#faq">FAQ</a>
       </div>
 
-      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Toggle light or dark theme" aria-pressed="false">
-        <span class="theme-icon theme-icon-dark" aria-hidden="true">&#9790;</span>
-        <span class="theme-icon theme-icon-light" aria-hidden="true">&#9728;</span>
-      </button>
+      <div class="nav-actions">
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="Toggle light or dark glass theme" aria-pressed="false">
+          <span class="icon-moon" aria-hidden="true">&#9790;</span>
+          <span class="icon-sun" aria-hidden="true">&#9728;</span>
+        </button>
+      </div>
     </nav>
   </header>
 
-  <main id="top">
-    <!-- Hero -->
-    <section class="hero section-wrap">
-      <div class="hero-copy glass-card interactive-glass reveal">
-        <div class="hero-badges">
-          <span class="status-pill pill-cyan" id="heroVersionBadge">v5.0 &middot; Stable</span>
-          <span class="status-pill pill-amber" id="dataSourceBadge">Cached Fallback</span>
+  <main id="top" class="container">
+    <!-- Hero & Brand Showcase -->
+    <section class="hero">
+      <div class="reveal">
+        <div class="hero-brand-row">
+          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>v5.0 &middot; Stable</span>
+          <span class="badge badge-amber" id="dataSourceBadge">Cached Fallback</span>
         </div>
-        <h1>ROMsNquery v5</h1>
-        <p class="hero-subtitle">Calm, verified Android updates built for real devices.</p>
-        <p class="lead">
-          A privacy-first release portal with English, Urdu (RTL), and Chinese localization, battery-friendly soft-glass surfaces, SHA-256 package verification, 30% battery safety checks, and offline release history across Stable, Early Access, and Closed Beta channels.
+        <h1>Updates built for <span class="gradient-text">clarity &amp; trust.</span></h1>
+        <p class="hero-lead">
+          ROMsNquery v5 delivers verified Android OTA packages with PAT-free public downloads, SHA-256 checksum validation, 30% battery safety gating, offline release history, and native English, Urdu (RTL), and Chinese interfaces.
         </p>
-        <div class="cta-row">
-          <a class="btn btn-primary" id="heroDownloadBtn" href="#release-hub">
+
+        <div class="hero-cta-row">
+          <a class="btn btn-primary" id="heroDownloadBtn" href="#telemetry">
             <span aria-hidden="true">&#8681;</span>
-            <span id="heroDownloadLabel">Download Latest</span>
+            <span id="heroDownloadLabel">Download APK / Bundle</span>
           </a>
-          <a class="btn btn-ghost" href="#history">Release History</a>
+          <a class="btn btn-secondary" href="#channels">Compare Channels</a>
         </div>
+
+        <div class="quick-jump">
+          <span>Jump to:</span>
+          <a href="#channels">Channels</a>
+          <a href="#integrity">Integrity</a>
+          <a href="#faq">FAQ</a>
+        </div>
+
+        <div class="locale-strip" role="group" aria-label="Preview localized tagline">
+          <button type="button" class="locale-btn" data-lang="en" aria-pressed="true">English</button>
+          <button type="button" class="locale-btn" data-lang="ur" aria-pressed="false">اردو</button>
+          <button type="button" class="locale-btn" data-lang="zh" aria-pressed="false">中文</button>
+        </div>
+        <p class="locale-tagline" id="localeTagline" data-locale="en">
+          Calm, verified Android updates ready for everyday devices.
+        </p>
         <p class="hero-meta" id="heroMetaNote">
           Loading latest public release metadata with safe offline fallback.
         </p>
       </div>
 
-      <div class="hero-media glass-card interactive-glass reveal">
+      <aside class="glass-panel interactive-glass hero-visual reveal">
+        <div class="hero-visual-top">
+          <div class="hero-logo-lockup">
+            <img src="assets/logo.svg" alt="ROMsNquery geometric emblem" width="44" height="44" />
+            <div>
+              <strong>ROMsNquery v5</strong>
+              <span>Soft-Glass Release Engine</span>
+            </div>
+          </div>
+          <span class="badge badge-emerald">SHA-256</span>
+        </div>
         <img
+          class="showcase-shot"
           src="assets/portal-overview.png"
-          alt="ROMsNquery soft-glass system update overview showing status cards and progress indicator"
+          alt="ROMsNquery v5 system update overview with soft-glass status cards"
           loading="eager"
           decoding="async"
         />
-      </div>
+      </aside>
     </section>
 
-    <!-- Live Release Metadata & Download Metrics -->
-    <section id="release-hub" class="section-wrap">
-      <div class="section-heading reveal">
-        <span class="eyebrow">Release Hub</span>
-        <h2>Latest release metadata &amp; downloads</h2>
-        <p id="releaseStatusSummary">Showing cached fallback metadata until a public GitHub Release is available.</p>
+    <!-- Release Telemetry & Metrics -->
+    <section id="telemetry" class="section">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow">Release Telemetry</span>
+          <h2>Verified downloads &amp; estimated adoption</h2>
+          <p id="releaseStatusSummary">Showing safe cached fallback metadata until a public GitHub Release is available.</p>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="refreshReleaseBtn">Refresh Live Data</button>
       </div>
 
-      <div class="kpi-grid">
-        <article class="glass-card interactive-glass kpi-card reveal">
-          <span class="kpi-label">Latest Tag</span>
-          <strong class="kpi-value mono" id="metaTag">v5.0</strong>
-          <span class="kpi-sub" id="metaChannel">Stable track</span>
+      <div class="telemetry-grid">
+        <article class="glass-panel interactive-glass metric-card reveal">
+          <span class="metric-tag">Latest Tag</span>
+          <strong class="mono" id="metaTag">v5.0</strong>
+          <span class="metric-note" id="metaChannel">Stable track</span>
         </article>
 
-        <article class="glass-card interactive-glass kpi-card reveal">
-          <span class="kpi-label">Published Date</span>
-          <strong class="kpi-value" id="metaDate">Dec 27, 2026</strong>
-          <span class="kpi-sub" id="metaSourceSub">Cached snapshot</span>
+        <article class="glass-panel interactive-glass metric-card reveal">
+          <span class="metric-tag">Published Date</span>
+          <strong id="metaDate">Dec 27, 2026</strong>
+          <span class="metric-note" id="metaSourceSub">Cached fallback snapshot</span>
         </article>
 
-        <article class="glass-card interactive-glass kpi-card reveal">
-          <span class="kpi-label">Asset Size</span>
-          <strong class="kpi-value mono" id="metaSize">&mdash;</strong>
-          <span class="kpi-sub" id="metaAssetCount">1 package listed</span>
+        <article class="glass-panel interactive-glass metric-card reveal">
+          <span class="metric-tag">Asset Size</span>
+          <strong class="mono" id="metaSize">&mdash;</strong>
+          <span class="metric-note" id="metaAssetCount">1 package listed</span>
         </article>
 
-        <article class="glass-card interactive-glass kpi-card reveal">
-          <span class="kpi-label">Total Downloads</span>
-          <strong class="kpi-value mono" id="metaDownloads">Offline</strong>
-          <span class="kpi-sub" id="metaDownloadsSub">Live counts require GitHub API</span>
+        <article class="glass-panel interactive-glass metric-card reveal">
+          <span class="metric-tag">Verified Download Totals</span>
+          <strong class="mono" id="metaDownloads">Offline</strong>
+          <span class="metric-note" id="metaDownloadsSub">Exact API asset sum when online</span>
         </article>
       </div>
 
-      <div class="hub-grid">
-        <!-- Integrity & Rollout Card -->
-        <article class="glass-card interactive-glass hub-panel reveal">
-          <div class="panel-header">
-            <h3>Integrity &amp; Estimated Adoption</h3>
-            <span class="status-pill pill-emerald">Verified Rules</span>
+      <div class="split-grid">
+        <article class="glass-panel interactive-glass panel-pad reveal">
+          <div class="panel-top">
+            <h3>Integrity &amp; Rollout Estimate</h3>
+            <span class="badge badge-emerald">Strict Gate</span>
           </div>
 
-          <div class="checksum-box">
-            <div class="checksum-head">
-              <span class="kpi-label">SHA-256 Checksum</span>
+          <div class="integrity-box">
+            <div class="box-row">
+              <span>SHA-256 Checksum</span>
               <button type="button" class="copy-btn" id="copyShaBtn" aria-label="Copy SHA-256 checksum">Copy</button>
             </div>
-            <code class="mono checksum-value" id="metaSha256">Verified live from GitHub Releases when published</code>
+            <code class="mono checksum-text" id="metaSha256">Verified live from GitHub Releases when published</code>
           </div>
 
           <div class="adoption-box">
-            <div class="adoption-head">
+            <div class="box-row">
               <span>Estimated Rollout / Adoption</span>
-              <span class="status-pill pill-amber" id="adoptionBadge">Estimated / Cached</span>
+              <span class="badge badge-amber" id="adoptionBadge">Estimated / Cached</span>
             </div>
-            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="adoptionBarWrap">
-              <div class="progress-fill" id="adoptionBarFill" style="width: 0%;"></div>
+            <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="adoptionBarWrap">
+              <div class="meter-fill" id="adoptionBarFill" style="width: 0%;"></div>
             </div>
-            <p class="adoption-note" id="adoptionNote">
-              Exact active-user telemetry is not collected for privacy. When live GitHub Releases counts are available, this indicator estimates adoption strictly from cumulative release downloads.
+            <p class="small-note" id="adoptionNote">
+              We distinguish verified download totals (from GitHub Releases API) from estimated adoption. Active-user telemetry is never collected.
             </p>
           </div>
         </article>
 
-        <!-- Release Notes Card -->
-        <article class="glass-card interactive-glass hub-panel reveal">
-          <div class="panel-header">
+        <article class="glass-panel interactive-glass panel-pad reveal">
+          <div class="panel-top">
             <h3>Release Notes</h3>
             <a class="inline-link" id="viewReleaseLink" href="#history">All versions</a>
           </div>
           <div class="notes-list" id="releaseNotesContainer">
-            <p class="muted-note">Loading release notes...</p>
+            <p class="small-note">Loading release notes...</p>
           </div>
         </article>
       </div>
 
-      <!-- Assets List -->
-      <article class="glass-card interactive-glass assets-panel reveal">
-        <div class="panel-header">
+      <article class="glass-panel interactive-glass panel-pad reveal">
+        <div class="panel-top">
           <div>
             <h3>Downloadable Assets</h3>
-            <p class="panel-sub">Per-asset size, download counts, and checksum verification status.</p>
+            <p class="small-note">Per-asset verified download count, size, and SHA-256 checksum status.</p>
           </div>
-          <button type="button" class="btn btn-ghost btn-compact" id="refreshReleaseBtn">Refresh Live Data</button>
+          <span class="badge badge-cyan">PAT-Free Public Reads</span>
         </div>
         <div class="assets-list" id="assetsListContainer"></div>
       </article>
     </section>
 
-    <!-- Release Channels -->
-    <section id="channels" class="section-wrap">
-      <div class="section-heading reveal">
-        <span class="eyebrow">Release Channels</span>
-        <h2>Stable by default, flexible when you opt in</h2>
-        <p>Optional tracks stay tucked inside the overflow menu and unlock only when published for your device and region.</p>
+    <!-- Interactive Channel Comparison -->
+    <section id="channels" class="section">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow">Channel Comparison</span>
+          <h2>Choose how fast you receive updates</h2>
+          <p>Switch tracks below to inspect eligibility, rollout pacing, and Closed Beta access stages.</p>
+        </div>
       </div>
 
-      <div class="channel-grid">
-        <article class="glass-card interactive-glass channel-card reveal">
-          <span class="status-pill pill-emerald">Default</span>
-          <h3>Stable</h3>
-          <p>Automatic default update track for everyday devices, delivering verified public releases with clean status guidance.</p>
-          <ul class="mini-list">
-            <li>No sign-up or opt-in required</li>
-            <li>Integrity and battery checks enforced</li>
-          </ul>
+      <div class="channel-tabs reveal" role="tablist" aria-label="Update channels">
+        <button type="button" class="channel-tab" role="tab" aria-selected="true" data-channel="stable" id="tab-stable">Stable</button>
+        <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="early" id="tab-early">Early Access</button>
+        <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="beta" id="tab-beta">Closed Beta</button>
+      </div>
+
+      <div class="channel-stage">
+        <article class="glass-panel interactive-glass channel-detail-card reveal" id="channelDetailPanel" role="tabpanel" aria-labelledby="tab-stable">
+          <span class="badge badge-emerald" id="channelBadge">Default Track</span>
+          <h3 id="channelTitle">Stable Channel</h3>
+          <p id="channelDesc">Recommended for everyday phones. Verified public releases with automatic SHA-256 and 30% battery protection enabled by default.</p>
+          <ul class="channel-checklist" id="channelChecklist"></ul>
         </article>
 
-        <article class="glass-card interactive-glass channel-card reveal">
-          <span class="status-pill pill-cyan">Opt-in</span>
-          <h3>Early Access</h3>
-          <p>Preview upcoming improvements as soon as a verified Early Access build is opened for your device and region.</p>
-          <ul class="mini-list">
-            <li>Direct opt-in from the menu</li>
-            <li>No application form needed</li>
-          </ul>
-        </article>
-
-        <article class="glass-card interactive-glass channel-card reveal">
-          <span class="status-pill pill-indigo">Open or Gated</span>
-          <h3>Closed Beta</h3>
-          <p>Supports both <strong>Open CB</strong> (direct tester access) and <strong>Application-Gated</strong> rounds managed by maintainers.</p>
-          <ul class="mini-list">
-            <li>Configurable in-app request form</li>
-            <li>Status tracking: Pending, Approved, Rejected, Revoked</li>
-          </ul>
+        <article class="glass-panel panel-pad reveal">
+          <div class="panel-top">
+            <h3>Side-by-Side Overview</h3>
+            <span class="badge badge-cyan">v5 Architecture</span>
+          </div>
+          <div class="compare-table-wrap">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th>Feature</th>
+                  <th>Stable</th>
+                  <th>Early Access</th>
+                  <th>Closed Beta</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Access</td>
+                  <td>Public</td>
+                  <td>Menu Opt-in</td>
+                  <td>Open CB / Gated</td>
+                </tr>
+                <tr>
+                  <td>PAT Required</td>
+                  <td>No</td>
+                  <td>No</td>
+                  <td>No (public read)</td>
+                </tr>
+                <tr>
+                  <td>SHA-256 Gate</td>
+                  <td>Enforced</td>
+                  <td>Enforced</td>
+                  <td>Enforced</td>
+                </tr>
+                <tr>
+                  <td>Battery Check</td>
+                  <td>&ge; 30%</td>
+                  <td>&ge; 30%</td>
+                  <td>&ge; 30%</td>
+                </tr>
+                <tr>
+                  <td>Rollout Waves</td>
+                  <td>Full / Staged</td>
+                  <td>Preview wave</td>
+                  <td>Tester wave</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </article>
       </div>
     </section>
 
-    <!-- Safety & Integrity -->
-    <section id="safety" class="section-wrap">
-      <div class="section-heading reveal">
-        <span class="eyebrow">Safety &amp; Integrity</span>
-        <h2>Built to protect every update</h2>
-        <p>Automatic safety gates ensure downloads remain trustworthy without exposing technical internals to users.</p>
+    <!-- SHA-256 & 30% Battery Safety Guide -->
+    <section id="integrity" class="section">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow">Safety &amp; Integrity Guide</span>
+          <h2>Four gates protect every update</h2>
+          <p>Every package is checked automatically before flashing so corrupted or unsafe downloads are stopped early.</p>
+        </div>
       </div>
 
-      <div class="feature-grid">
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-emerald" aria-hidden="true">&#10003;</div>
-          <h3>SHA-256 Verification</h3>
-          <p>Every package is checked for valid HTTPS delivery, non-zero size, and matching SHA-256 digest before and after download.</p>
+      <div class="safety-grid">
+        <article class="glass-panel interactive-glass safety-card reveal">
+          <div class="safety-icon emerald" aria-hidden="true">&#10003;</div>
+          <h3>1. SHA-256 Digest</h3>
+          <p>Matches the package hash against published release metadata and flags mismatches before export or install.</p>
         </article>
 
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-amber" aria-hidden="true">&#9889;</div>
-          <h3>30% Battery Requirement</h3>
-          <p>Friendly safety alerts prevent risky installs whenever battery charge falls below 30%, protecting against interrupted flashes.</p>
+        <article class="glass-panel interactive-glass safety-card reveal">
+          <div class="safety-icon amber" aria-hidden="true">&#9889;</div>
+          <h3>2. 30% Battery Floor</h3>
+          <p>Blocks risky install prompts when charge drops below 30% to prevent power loss during partition updates.</p>
         </article>
 
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-cyan" aria-hidden="true">&#9729;</div>
-          <h3>Offline Release History</h3>
-          <p>Cached release metadata and past download records stay readable anytime, even offline or when rate-limited.</p>
+        <article class="glass-panel interactive-glass safety-card reveal">
+          <div class="safety-icon" aria-hidden="true">&#9729;</div>
+          <h3>3. Offline History</h3>
+          <p>Locally cached release records stay readable offline or during API rate limits without losing past milestones.</p>
         </article>
 
-        <article class="glass-card interactive-glass feature-card reveal">
-          <div class="icon-badge badge-indigo" aria-hidden="true">&#128274;</div>
-          <h3>PAT-Free &amp; Locked Privacy</h3>
-          <p>Public downloads require zero tokens. Admin writes, permanent purge receipts, fail-closed leak gates, and redacted v5 diagnostic bundles stay strictly separated.</p>
+        <article class="glass-panel interactive-glass safety-card reveal">
+          <div class="safety-icon indigo" aria-hidden="true">&#128274;</div>
+          <h3>4. Zero-Leak Separation</h3>
+          <p>User downloads need zero tokens. Admin writes, purge receipts, and redacted diagnostic bundles stay strictly locked.</p>
         </article>
       </div>
     </section>
 
-    <!-- Offline Release History -->
-    <section id="history" class="section-wrap">
-      <div class="section-heading reveal">
-        <span class="eyebrow">Offline Release History</span>
-        <h2>Recent releases &amp; milestones</h2>
-        <p>Automatically displays recent public GitHub Releases when reachable, with safe fallback records when offline.</p>
+    <!-- Offline Release History Preview -->
+    <section id="history" class="section">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow">Offline History Preview</span>
+          <h2>Recent milestones &amp; snapshots</h2>
+          <p>Populated automatically from public GitHub Releases with a safe local fallback when offline.</p>
+        </div>
       </div>
 
-      <div class="history-list" id="historyListContainer"></div>
+      <div class="history-grid" id="historyListContainer"></div>
     </section>
 
-    <!-- Screenshots -->
-    <section id="screenshots" class="section-wrap">
-      <div class="section-heading reveal">
-        <span class="eyebrow">Screenshots</span>
-        <h2>Inside the soft-glass experience</h2>
-        <p>Fluid, touch-reactive surfaces tuned for both dark and light themes with reduced-motion accessibility.</p>
+    <!-- UI Showcase Gallery -->
+    <section id="showcase" class="section">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow">UI Showcase Gallery</span>
+          <h2>Crafted soft-glass surfaces</h2>
+          <p>High-contrast light and dark modes with localized Plus Jakarta Sans, Inter, Noto Nastaliq Urdu, and Noto Sans SC typography.</p>
+        </div>
       </div>
 
-      <div class="screenshot-grid">
-        <figure class="glass-card interactive-glass shot-card reveal">
+      <div class="gallery-grid">
+        <figure class="glass-panel interactive-glass gallery-card reveal">
           <img
             src="assets/portal-overview.png"
-            alt="ROMsNquery system update portal overview with soft-glass status card"
+            alt="ROMsNquery soft-glass update portal overview"
             loading="lazy"
             decoding="async"
           />
           <figcaption>
-            <strong>Update Portal Overview</strong>
-            <span>Calm status summary, progress ring, and direct verified actions.</span>
+            <strong>System Update Hub</strong>
+            <span>Clear status hierarchy, luminous rim highlights, and instant language switching.</span>
           </figcaption>
         </figure>
 
-        <figure class="glass-card interactive-glass shot-card reveal">
+        <figure class="glass-panel interactive-glass gallery-card reveal">
           <img
             src="assets/channels-flow.png"
-            alt="Visual diagram showing Stable, Early Access, and Closed Beta release channels"
+            alt="ROMsNquery Stable, Early Access, and Closed Beta channel flow"
             loading="lazy"
             decoding="async"
           />
           <figcaption>
-            <strong>Channel Access Flow</strong>
-            <span>Default Stable updates with opt-in Early Access and Closed Beta control.</span>
+            <strong>Channel Lifecycle</strong>
+            <span>Stable by default, optional Early Access, and Open or Gated Closed Beta control.</span>
           </figcaption>
         </figure>
 
-        <figure class="glass-card interactive-glass shot-card reveal">
+        <figure class="glass-panel interactive-glass gallery-card reveal">
           <img
             src="assets/release-history.png"
-            alt="Offline release history timeline with verification shield and battery safety gauge"
+            alt="ROMsNquery offline release history with safety checks"
             loading="lazy"
             decoding="async"
           />
           <figcaption>
-            <strong>History &amp; Safety Checks</strong>
-            <span>Offline-ready timeline paired with SHA-256 and 30% battery protection.</span>
+            <strong>History &amp; Safety</strong>
+            <span>Offline-ready timeline paired with SHA-256 verification and 30% battery safety.</span>
           </figcaption>
         </figure>
       </div>
     </section>
 
-    <!-- Quick Setup -->
-    <section id="setup" class="section-wrap">
-      <div class="setup-card glass-card interactive-glass reveal">
+    <!-- Interactive FAQ Accordion -->
+    <section id="faq" class="section">
+      <div class="section-head reveal">
         <div>
-          <span class="eyebrow">Build Locally</span>
-          <h2>Ready for Android Studio</h2>
-          <p>Requires Android 7.0+ (API 24+) and JDK 17+. Zero hardcoded API keys, tokens, or personal credentials are bundled.</p>
+          <span class="eyebrow">FAQ</span>
+          <h2>Common questions</h2>
+          <p>Quick answers on privacy, downloads, channels, and verification.</p>
         </div>
-        <pre class="code-box"><code>./gradlew assembleDebug
-./gradlew testDebugUnitTest</code></pre>
+      </div>
+
+      <div class="faq-list">
+        <article class="glass-panel faq-item reveal">
+          <button type="button" class="faq-trigger" aria-expanded="true" aria-controls="faq-1">
+            <span>Do I need a token or login to check and download updates?</span>
+            <span class="faq-chevron" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel" id="faq-1" data-open="true">
+            <div class="faq-panel-inner">
+              <p>No. Public update checks and package downloads are completely PAT-free. Tokens are restricted strictly to authenticated maintainer write operations inside the locked Developer/Admin portal.</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="glass-panel faq-item reveal">
+          <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-2">
+            <span>What is the difference between Verified Download Totals and Estimated Adoption?</span>
+            <span class="faq-chevron" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel" id="faq-2" data-open="false">
+            <div class="faq-panel-inner">
+              <p>Verified Download Totals are exact cumulative counts summed from public GitHub Releases assets. Estimated Rollout / Adoption is explicitly labeled as an estimate based on cumulative release share — ROMsNquery never collects live active-user telemetry.</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="glass-panel faq-item reveal">
+          <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-3">
+            <span>How does the 30% battery check and SHA-256 gate keep my phone safe?</span>
+            <span class="faq-chevron" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel" id="faq-3" data-open="false">
+            <div class="faq-panel-inner">
+              <p>Before installing, the app checks that battery charge is at least 30% and verifies every package over HTTPS with a valid size and matching SHA-256 digest. If a checksum fails, export is gated behind an explicit warning.</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="glass-panel faq-item reveal">
+          <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-4">
+            <span>Which languages and display directions are supported?</span>
+            <span class="faq-chevron" aria-hidden="true">+</span>
+          </button>
+          <div class="faq-panel" id="faq-4" data-open="false">
+            <div class="faq-panel-inner">
+              <p>The User Portal ships bundled typography for English (Plus Jakarta Sans &amp; Inter), Urdu RTL (Noto Nastaliq Urdu with generous line spacing), and Simplified Chinese (Noto Sans SC), plus JetBrains Mono for checksums.</p>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer section-wrap">
-    <div class="footer-inner glass-pill">
-      <span>ROMsNquery &middot; Verified Android release portal</span>
-      <span class="footer-muted">Static GitHub Pages &middot; Zero secrets &middot; Privacy-first</span>
+  <footer class="site-footer container">
+    <div class="glass-bar footer-bar">
+      <span><strong>ROMsNquery v5</strong> &middot; Verified Android release portal</span>
+      <span class="footer-muted">Static GitHub Pages &middot; Zero secrets &middot; Zero tracking</span>
     </div>
   </footer>
 
