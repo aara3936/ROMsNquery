@@ -1,6 +1,6 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-24T16:34:06Z",
+  "updated_at": "2026-12-28T07:35:14Z",
   "track_controls": [
     {
       "device": "clx1",
@@ -13,13 +13,13 @@
       },
       "closed_beta": {
         "enabled": true,
-        "published": true,
-        "locked": false,
+        "published": false,
+        "locked": true,
         "open_mode": true,
         "accepting_applications": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-24T16:33:58Z"
+      "updated_at": "2026-12-28T07:35:12Z"
     },
     {
       "device": "clx1",
@@ -97,9 +97,17 @@
   },
   "deleted_ids": [
     "a6x",
+    "in",
     "poco_c71"
   ],
   "tombstones": [
+    {
+      "id": "in",
+      "type": "region",
+      "label": "IN",
+      "deleted_at": "2026-12-28T07:26:55Z",
+      "synced_to_repo": true
+    },
     {
       "id": "poco_c71",
       "type": "device",
