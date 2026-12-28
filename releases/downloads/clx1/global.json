@@ -2,7 +2,7 @@
   "schema": "otaforge.user_downloads.v1",
   "device": "clx1",
   "region": "global",
-  "updated_at": "2026-12-28T16:05:04Z",
+  "updated_at": "2026-12-28T16:07:01Z",
   "package_count": 2,
   "packages": [
     {
@@ -48,7 +48,7 @@
       "size_bytes": 1372669,
       "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0",
       "mandatory_update": false,
-      "rollout_window": "8–100%",
+      "rollout_window": "0–100%",
       "network_policy": "wifi_and_cellular",
       "battery_min_percent": 30,
       "changelog": "Add background network syncing, with improve power savings."
