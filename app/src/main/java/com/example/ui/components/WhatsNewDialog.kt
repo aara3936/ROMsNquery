@@ -78,12 +78,26 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = "v${OtaForgeUiState.CURRENT_APP_UPDATE_VERSION}",
-        title = "Total Rebuild — Built-In Beta Service & Verified Signature",
+        title = "Build 109 — Safety Checks, Lightweight Scheduling & Modular Core",
         badge = "LATEST",
+        accent = Color(0xFF10B981),
+        highlights =
+          listOf(
+            "Updated internal versionCode to 109 and external release label to 5(SP6) across the app, dialogs, and feeds.",
+            "Added Wi-Fi-only download toggle, direct-to-System-Update startup option, and battery-aware 6h / 12h / 24h background check scheduler.",
+            "Added User Portal Free Storage check, Current → Target build diff hero strip, privacy-safe Status Summary copy, and full EN / Urdu (RTL) / Chinese dialogs.",
+            "Added Developer Workspace KPI & GitHub Sync status bar, Pending Beta rail badge, Pre-Publish Readiness Gate, and human-readable Pending Push diff summary.",
+            "Modularized GitHub Releases/Telemetry, redacted diagnostics, and Beta Type A validation (now enforcing allowedRegionsCsv).",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "v5.SP05",
+        title = "Total Rebuild — Built-In Beta Service & Verified Signature",
+        badge = "PRIOR",
         accent = Color(0xFF38BDF8),
         highlights =
           listOf(
-            "Service Pack bumped to v5.SP05 (versionCode 505) with embedded verified SHA-256 build signature.",
+            "Service Pack v5.SP05 (versionCode 505) with embedded verified SHA-256 build signature.",
             "Instant Developer-to-/user live toggles: opening Early Access or Closed Beta takes effect immediately without waiting for manual GitHub push.",
             "Two-mode Closed Beta: Type A (Application-Gated with visual custom-field Form Builder & zero raw JSON) and Type B (Direct Release Gate).",
             "Rebuilt full-width Developer workspace rail covering Sync/Publish, Devices & Regions, Beta Service, Releases, Query & Checker, and embedded masked Logs.",

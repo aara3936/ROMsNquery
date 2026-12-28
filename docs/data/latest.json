@@ -1,31 +1,30 @@
 {
   "schema_version": 5,
-  "service_pack": 5,
+  "service_pack": 6,
   "schema_id": "otaforge.history.v5",
   "app_name": "ROMsNquery",
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "v5.SP05",
-    "name": "ROMsNquery v5.SP05",
+    "tag_name": "v5(SP6)",
+    "name": "ROMsNquery v5(SP6)",
     "channel": "Stable",
     "published_at": "2026-12-28T00:00:00Z",
     "html_url": "",
     "download_url": "",
     "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
-      "Unified v5.SP05 (versionCode 505) with embedded official SHA-256 signature and built-in in-app Changelogs.",
-      "Built-in Early Access and two-mode Closed Beta (Type A Application-Gated visual Form Builder with zero raw JSON; Type B Direct Release Gate) apply live to /user immediately.",
-      "Full-width Developer workspace rail covering Sync/Publish, Devices & Regions, Beta Service, Releases, Query & Checker with match reasons, and masked Logs.",
-      "Reflowed /user into 4 clean blocks with unified 30% Battery + SHA-256 safety panel, copyable signature, and right-aligned toggle columns.",
-      "Rebuilt Required Reading editorial reader with scroll-driven progress tracking and full EN / Urdu (RTL) / Chinese typography."
+      "Updated internal versionCode to 109 and external release label to 5(SP6) with embedded official SHA-256 signature.",
+      "Added Wi-Fi-only downloads toggle, direct-to-System-Update startup option, and battery-aware 6h/12h/24h background scheduler.",
+      "Added User Portal Free Storage check, Current -> Target build diff hero strip, privacy-safe Status Summary copy, and full EN/UR/ZH dialogs.",
+      "Added Developer Workspace KPI & GitHub Sync status bar, Pending Beta badge, Pre-Publish Readiness Gate, and Pending Push diff summary."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "ROMsNquery-v5.SP05-Android.apk",
+        "name": "ROMsNquery-v5-SP6-Android.apk",
         "size_bytes": null,
         "download_count": null,
         "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
@@ -34,6 +33,16 @@
     ]
   },
   "history": [
+    {
+      "tag_name": "v5(SP6)",
+      "name": "v5(SP6) Build 109 — Lightweight Scheduling & Readiness Gate",
+      "channel": "Stable",
+      "published_at": "2026-12-28T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
+      "summary": "Wi-Fi-only download guard, direct-to-User startup option, 6h/12h/24h battery-aware scheduler, storage pre-check, Pre-Publish Readiness Gate, Pending Push diff summary, and modularized core."
+    },
     {
       "tag_name": "v5.SP05",
       "name": "v5 Service Pack 05 — Built-In Beta Service & Changelogs",

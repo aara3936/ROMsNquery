@@ -1023,8 +1023,8 @@ class AdminUpgradeAndQueriesTest {
     val parsedLegacy = OtaJsonCodec.parseAccessControlBundle(legacyJson).getOrThrow()
     assertTrue(parsedLegacy.trackControls.first().acceptingApplications)
 
-    // What's New v5.SP05 metadata & side button presence
-    assertEquals("5.SP05", com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
+    // What's New v5(SP6) metadata & side button presence
+    assertEquals("5(SP6)", com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
     val mainActivity = File("src/main/java/com/example/MainActivity.kt").readText()
     assertTrue(mainActivity.contains("WhatsNewDialog"))
     assertTrue(mainActivity.contains("WhatsNewSideButton"))

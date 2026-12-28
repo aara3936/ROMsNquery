@@ -617,6 +617,9 @@ fun OtaForgeRootScreen(
               onClearLocalPackages = viewModel::clearDownloadedPackages,
               onSelectLocale = viewModel::setUserLocaleCode,
               onToggleAmbientLight = viewModel::setAmbientLightEnabled,
+              onToggleWifiOnlyDownloads = viewModel::setWifiOnlyDownloads,
+              onToggleOpenDirectToUser = viewModel::setOpenDirectToUser,
+              onSelectCheckIntervalHours = viewModel::setBackgroundCheckIntervalHours,
               onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
               modifier = Modifier.padding(innerPadding),
             )

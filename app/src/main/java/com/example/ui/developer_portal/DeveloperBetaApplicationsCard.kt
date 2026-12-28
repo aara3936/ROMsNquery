@@ -93,7 +93,6 @@ internal fun DeveloperBetaApplicationsCard(
   onReviewApplication: (String, BetaApplicationStatus, String) -> Unit,
   onDeleteApplication: (String) -> Unit = {},
   onUpdateBetaFormSchema: ((BetaFormSchema) -> BetaFormSchema) -> Unit = {},
-  onImportApplicationRequest: (String) -> Boolean,
   onSyncApplications: (Boolean) -> Unit,
   onUpdateTrackControl: (String, String, (TrackControlState) -> TrackControlState) -> Unit = { _, _, _ -> },
   onAddAllowlistEntry: (String, String, String) -> Unit = { _, _, _ -> },

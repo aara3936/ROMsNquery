@@ -180,6 +180,33 @@ internal fun SystemUpdateHeroCard(
         }
       }
 
+      val availableRes = updater.resolution as? UpdateResolution.UpdateAvailable
+      if (availableRes != null) {
+        val currentBuildLabel = updater.currentIncremental.ifBlank { "—" }
+        val targetBuildLabel = availableRes.primaryRelease.toIncremental.ifBlank { availableRes.primaryRelease.romVersion }
+        FlowRow(
+          modifier = Modifier.fillMaxWidth().testTag("hero_upgrade_diff_strip"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          StatusBadge(
+            text = String.format(Locale.ROOT, s.heroFromToLabel, currentBuildLabel, targetBuildLabel),
+            color = animatedAccent,
+          )
+          if (availableRes.primaryRelease.sizeBytes > 0L) {
+            StatusBadge(
+              text =
+                String.format(
+                  Locale.ROOT,
+                  s.heroPackageSizeLabel,
+                  com.example.util.Formatters.formatBytes(availableRes.primaryRelease.sizeBytes),
+                ),
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

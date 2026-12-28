@@ -181,21 +181,37 @@ class OtaCheckJobService : JobService() {
 
 object OtaJobScheduler {
   private const val OTA_CHECK_JOB_ID = 4107
-  private const val SIX_HOURS_MILLIS = 6L * 60L * 60L * 1000L
+  private const val ONE_HOUR_MILLIS = 60L * 60L * 1000L
+  val ALLOWED_INTERVALS_HOURS: List<Int> = listOf(6, 12, 24)
 
-  fun schedulePeriodicCheck(context: Context, enabled: Boolean) {
+  fun normalizeIntervalHours(hours: Int): Int =
+    when {
+      hours >= 24 -> 24
+      hours >= 12 -> 12
+      else -> 6
+    }
+
+  fun isScheduled(context: Context): Boolean {
+    val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return false
+    return scheduler.getPendingJob(OTA_CHECK_JOB_ID) != null
+  }
+
+  fun schedulePeriodicCheck(context: Context, enabled: Boolean, intervalHours: Int = 6) {
     val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
     if (!enabled) {
       scheduler.cancel(OTA_CHECK_JOB_ID)
       return
     }
+    val safeHours = normalizeIntervalHours(intervalHours)
     val component = ComponentName(context, OtaCheckJobService::class.java)
-    val jobInfo =
+    val builder =
       JobInfo.Builder(OTA_CHECK_JOB_ID, component)
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
-        .setPeriodic(SIX_HOURS_MILLIS)
+        .setPeriodic(safeHours * ONE_HOUR_MILLIS)
         .setPersisted(true)
-        .build()
-    runCatching { scheduler.schedule(jobInfo) }
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+      builder.setRequiresBatteryNotLow(true)
+    }
+    runCatching { scheduler.schedule(builder.build()) }
   }
 }

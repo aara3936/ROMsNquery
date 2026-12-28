@@ -8,12 +8,12 @@ import java.util.concurrent.ConcurrentHashMap
  * cache migration versioning, and external release labels.
  */
 object OtaV5Version {
-  // Configurable Service Pack schema: bump SERVICE_PACK (e.g. 5 -> 6) to advance v5.SP06 / versionCode 506.
+  // Configurable Service Pack schema: internal build 109, external display version 5(SP6).
   const val MAJOR_VERSION: Int = 5
-  const val SERVICE_PACK: Int = 5
-  const val SERVICE_PACK_LABEL: String = "SP05"
-  const val APP_VERSION_NAME: String = "$MAJOR_VERSION.$SERVICE_PACK_LABEL"
-  const val APP_VERSION_CODE: Int = MAJOR_VERSION * 100 + SERVICE_PACK
+  const val SERVICE_PACK: Int = 6
+  const val SERVICE_PACK_LABEL: String = "SP6"
+  const val APP_VERSION_NAME: String = "$MAJOR_VERSION($SERVICE_PACK_LABEL)"
+  const val APP_VERSION_CODE: Int = 109
   const val DISPLAY_VERSION: String = APP_VERSION_NAME
   const val RELEASE_LABEL: String = "v$DISPLAY_VERSION"
   const val OFFICIAL_RELEASE_SHA256: String =

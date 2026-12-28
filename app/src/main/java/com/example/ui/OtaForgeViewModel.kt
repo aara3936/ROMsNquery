@@ -219,6 +219,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       val savedReadOnlyToken = configStore.loadReadOnlyToken()
       val savedDarkTheme = configStore.loadIsDarkTheme()
       val savedAmbientLight = configStore.loadAmbientLightEnabled()
+      val savedWifiOnlyDownloads = configStore.loadWifiOnlyDownloads()
+      val savedOpenDirectToUser = configStore.loadOpenDirectToUser()
+      val savedCheckIntervalHours = configStore.loadBackgroundCheckIntervalHours()
       val savedUserLocale = configStore.loadUserLocaleCode()
       val savedBackgroundAlerts = configStore.loadBackgroundAlertsEnabled()
       val savedManualOverride = configStore.loadManualTelemetryOverride()
@@ -275,8 +278,14 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
       _uiState.update { state ->
         state.copy(
+          portalRoute =
+            if (savedOpenDirectToUser && state.portalRoute == PortalRoute.ENTRY) PortalRoute.USER
+            else state.portalRoute,
           isDarkTheme = savedDarkTheme,
           ambientLightEnabled = savedAmbientLight,
+          wifiOnlyDownloads = savedWifiOnlyDownloads,
+          openDirectToUser = savedOpenDirectToUser,
+          backgroundCheckIntervalHours = savedCheckIntervalHours,
           userLocaleCode = savedUserLocale,
           whatsNewDismissedVersion = savedWhatsNewDismissed,
           showWhatsNewDialog = savedWhatsNewDismissed != OtaForgeUiState.CURRENT_APP_UPDATE_VERSION,
@@ -425,6 +434,26 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   fun setAmbientLightEnabled(enabled: Boolean) {
     _uiState.update { it.copy(ambientLightEnabled = enabled) }
     viewModelScope.launch { configStore.saveAmbientLightEnabled(enabled) }
+  }
+
+  fun setWifiOnlyDownloads(enabled: Boolean) {
+    _uiState.update { it.copy(wifiOnlyDownloads = enabled) }
+    viewModelScope.launch { configStore.saveWifiOnlyDownloads(enabled) }
+  }
+
+  fun setOpenDirectToUser(enabled: Boolean) {
+    _uiState.update { it.copy(openDirectToUser = enabled) }
+    viewModelScope.launch { configStore.saveOpenDirectToUser(enabled) }
+  }
+
+  fun setBackgroundCheckIntervalHours(hours: Int) {
+    val safeHours = OtaJobScheduler.normalizeIntervalHours(hours)
+    _uiState.update { it.copy(backgroundCheckIntervalHours = safeHours) }
+    viewModelScope.launch { configStore.saveBackgroundCheckIntervalHours(safeHours) }
+    if (_uiState.value.updater.backgroundAlertsEnabled) {
+      OtaJobScheduler.schedulePeriodicCheck(getApplication(), enabled = true, intervalHours = safeHours)
+    }
+    emitMessage("Background check schedule set to every ${safeHours}h (Wi-Fi + battery OK)")
   }
 
   fun setUserLocaleCode(code: String) {
@@ -790,13 +819,14 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun setBackgroundAlertsEnabled(enabled: Boolean) {
+    val intervalHours = _uiState.value.backgroundCheckIntervalHours
     _uiState.update {
       it.copy(updater = it.updater.copy(backgroundAlertsEnabled = enabled))
     }
     viewModelScope.launch { configStore.saveBackgroundAlertsEnabled(enabled) }
-    OtaJobScheduler.schedulePeriodicCheck(getApplication(), enabled)
+    OtaJobScheduler.schedulePeriodicCheck(getApplication(), enabled, intervalHours)
     emitMessage(
-      if (enabled) "Periodic Wi-Fi OTA update alerts enabled (every 6h)"
+      if (enabled) "Periodic Wi-Fi OTA update alerts enabled (every ${intervalHours}h)"
       else "Background OTA update alerts disabled"
     )
   }
@@ -1542,8 +1572,18 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
       emitMessage(guardCheck.reason)
       return
     }
-    if (release.networkPolicy == NetworkPolicy.WIFI_ONLY && !updater.isWifiConnected) {
-      emitMessage("Download blocked: release requires Wi-Fi Only connection.")
+    val wifiRequired =
+      release.networkPolicy == NetworkPolicy.WIFI_ONLY || _uiState.value.wifiOnlyDownloads
+    if (wifiRequired && !updater.isWifiConnected) {
+      emitMessage(
+        if (_uiState.value.wifiOnlyDownloads && release.networkPolicy != NetworkPolicy.WIFI_ONLY) {
+          com.example.ui.i18n.OtaLocalization.forLocale(
+            com.example.ui.i18n.AppLocale.fromCode(_uiState.value.userLocaleCode)
+          ).downloadWifiOnlyBlockedMsg
+        } else {
+          "Download blocked: release requires Wi-Fi Only connection."
+        }
+      )
       return
     }
     if (updater.batteryPercent < release.batteryMinPercent) {
@@ -5205,28 +5245,8 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     diagnosticLogger.clear()
   }
 
-  fun buildDiagnosticReport(): String {
-    val s = _uiState.value
-    return diagnosticLogger.formatReport(
-      extraSecrets =
-        buildSet {
-          if (s.admin.tokenInput.isNotBlank()) add(s.admin.tokenInput)
-          if (s.admin.readOnlyTokenInput.isNotBlank()) add(s.admin.readOnlyTokenInput)
-          if (s.admin.aiAssistant.apiKeyInput.isNotBlank()) add(s.admin.aiAssistant.apiKeyInput)
-          if (s.updater.applicantEmail.isNotBlank()) add(s.updater.applicantEmail)
-          if (s.updater.applicantName.isNotBlank()) add(s.updater.applicantName)
-          if (s.updater.applicantHandle.isNotBlank()) add(s.updater.applicantHandle)
-          s.admin.applications.forEach { app ->
-            if (app.applicantEmail.isNotBlank()) add(app.applicantEmail)
-            if (app.applicantName.isNotBlank()) add(app.applicantName)
-            if (app.userHandle.isNotBlank()) add(app.userHandle)
-          }
-          if (s.gitHubConfig.owner.isNotBlank() && s.gitHubConfig.repo.isNotBlank()) {
-            add("${s.gitHubConfig.owner.trim()}/${s.gitHubConfig.repo.trim()}")
-          }
-        },
-    )
-  }
+  fun buildDiagnosticReport(): String =
+    OtaDiagnosticsHelper.buildRedactedReport(_uiState.value, diagnosticLogger)
 
   fun runAdminPhoneTestDiagnostics(
     rawDevice: String,
@@ -5237,68 +5257,17 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     resolution: UpdateResolution,
   ) {
     val state = _uiState.value
-    val cfg = state.gitHubConfig
-    val resolvedDev = resolveDeviceCodename(rawDevice)
-    val normReg = rawRegion.trim().lowercase(Locale.US)
-    diagnosticLogger.beginRun(
-      source = DiagnosticSource.ADMIN_TEST_PHONE,
-      repoSummary = "${cfg.owner}/${cfg.repo}@${cfg.branch} (${cfg.dataRoot}/)",
-      querySummary = "device=$rawDevice→$resolvedDev, region=$rawRegion→$normReg, build=${currentBuild.ifBlank { "<blank>" }}, bucket=$bucket%",
+    OtaDiagnosticsHelper.recordAdminPhoneTest(
+      state = state,
+      logger = diagnosticLogger,
+      rawDevice = rawDevice,
+      resolvedDevice = resolveDeviceCodename(rawDevice),
+      rawRegion = rawRegion,
+      currentBuild = currentBuild,
+      bucket = bucket,
+      allReleases = allReleases,
+      resolution = resolution,
     )
-    val regRegion =
-      state.admin.regions.firstOrNull { it.code.trim().equals(normReg, ignoreCase = true) }
-    val matchingReleases =
-      allReleases.filter { rel ->
-        rel.device.trim().equals(resolvedDev, ignoreCase = true) &&
-          rel.region.trim().equals(normReg, ignoreCase = true)
-      }
-    diagnosticLogger.record(
-      step = "ADMIN_PHONE_TEST",
-      snippet =
-        "stagedReleases=${allReleases.size}, matchingScope=${matchingReleases.size}, " +
-          "regionListed=${regRegion != null}, regionActive=${regRegion?.isActive}, outcome=${resolution::class.simpleName}",
-      failureReason =
-        when (resolution) {
-          is UpdateResolution.BuildHalted -> resolution.reasonSummary
-          is UpdateResolution.NoUpdateAvailable -> resolution.reason
-          is UpdateResolution.StagedNotInSlab -> resolution.reasonSummary
-          is UpdateResolution.ScheduledComingSoon -> resolution.reasonSummary
-          else -> ""
-        },
-      severity =
-        when (resolution) {
-          is UpdateResolution.UpdateAvailable -> DiagnosticSeverity.OK
-          is UpdateResolution.BuildHalted -> DiagnosticSeverity.ERROR
-          else -> DiagnosticSeverity.WARN
-        },
-    )
-    val hasToken =
-      state.admin.readOnlyTokenInput.isNotBlank() || state.admin.tokenInput.isNotBlank()
-    val classification =
-      OtaRootCauseClassifier.classify(
-        RootCauseDiagnosticInput(
-          source = DiagnosticSource.ADMIN_TEST_PHONE,
-          config = cfg,
-          rawDeviceInput = rawDevice,
-          resolvedDevice = resolvedDev,
-          rawRegionInput = rawRegion,
-          normalizedRegion = normReg,
-          currentIncremental = currentBuild,
-          clientBucket = bucket,
-          selectedChannel = null,
-          hasReadToken = hasToken,
-          registryDevices = state.admin.devices,
-          registryRegions = state.admin.regions,
-          manifestFetchAttempted = matchingReleases.isNotEmpty(),
-          manifestReleases = matchingReleases,
-          feedFetchAttempted = false,
-          userDownloadFeed = null,
-          servedStaleCache = false,
-          resolution = resolution,
-          recentLogs = diagnosticLogger.snapshotEntries(),
-        )
-      )
-    diagnosticLogger.setClassification(classification)
   }
 
   private fun recordDiagnosticClassification(
@@ -5587,62 +5556,31 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
     note: String,
   ): BetaApplication? {
     val updater = _uiState.value.updater
-    val schema = _uiState.value.admin.betaFormSchema
-    val cleanName = name.trim()
-    val cleanEmail = email.trim().lowercase(Locale.US)
-    val cleanHandle = handle.trim().removePrefix("@")
-    val cleanDevice = resolveDeviceCodename(device.ifBlank { updater.device }).trim().lowercase(Locale.US)
-    val cleanRegion = region.ifBlank { updater.region }.trim().lowercase(Locale.US)
-    val cleanBuild = currentBuild.ifBlank { updater.currentIncremental }.trim()
-    val cleanNote = note.trim()
-    val hasValidEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@") && cleanEmail.contains(".")
-    val hasValidContact = hasValidEmail || cleanHandle.isNotBlank()
-
-    if (schema.requireDevice && cleanDevice.isBlank()) {
-      emitMessage("Please enter your device model.")
-      return null
-    }
-    if (schema.requireRegion && cleanRegion.isBlank()) {
-      emitMessage("Please enter your region.")
-      return null
-    }
-    if (schema.showCurrentBuild && schema.requireCurrentBuild && cleanBuild.isBlank()) {
-      emitMessage("Please enter your current build.")
-      return null
-    }
-    if (schema.showName && schema.requireName && cleanName.isBlank()) {
-      emitMessage("Please enter your name.")
-      return null
-    }
-    if (schema.showContact && schema.requireContact && !hasValidContact) {
-      emitMessage("Please enter a valid email or tester ID/handle.")
-      return null
-    }
-    if (schema.showNote && schema.requireNote && cleanNote.isBlank()) {
-      emitMessage("Please add a short note.")
-      return null
-    }
-    if (cleanEmail.isNotBlank() && !hasValidEmail) {
-      emitMessage("Please enter a valid email address or leave email blank.")
-      return null
-    }
-    val normalizedTrack = if (track == ReleaseChannel.CB) ReleaseChannel.CB else ReleaseChannel.BETA
-
-    val app =
-      BetaApplication(
-        applicationId = "app-${cleanDevice.ifBlank { "phone" }}-${normalizedTrack.wireValue}-${System.currentTimeMillis()}",
-        applicantName = cleanName,
-        applicantEmail = cleanEmail,
-        userHandle = cleanHandle,
-        device = cleanDevice,
-        region = cleanRegion,
-        track = normalizedTrack,
-        currentBuild = currentBuild.ifBlank { updater.currentIncremental }.trim(),
-        note = note.trim(),
-        status = BetaApplicationStatus.PENDING,
-        submittedAt = currentUtcIso(),
-        consentAccepted = true,
+    val validation =
+      OtaBetaApplicationValidator.validateAndBuild(
+        schema = _uiState.value.admin.betaFormSchema,
+        track = track,
+        name = name,
+        email = email,
+        handle = handle,
+        resolvedDevice = resolveDeviceCodename(device.ifBlank { updater.device }),
+        region = region.ifBlank { updater.region },
+        currentBuild = currentBuild.ifBlank { updater.currentIncremental },
+        note = note,
+        submittedAtIso = currentUtcIso(),
       )
+    if (validation is BetaValidationResult.Invalid) {
+      emitMessage(validation.message)
+      return null
+    }
+    val valid = validation as BetaValidationResult.Valid
+    val app = valid.application
+    val cleanName = valid.cleanName
+    val cleanEmail = valid.cleanEmail
+    val cleanHandle = valid.cleanHandle
+    val cleanDevice = valid.cleanDevice
+    val cleanRegion = app.region
+    val normalizedTrack = valid.normalizedTrack
 
     val merged =
       BetaProgramManager.mergeApplications(

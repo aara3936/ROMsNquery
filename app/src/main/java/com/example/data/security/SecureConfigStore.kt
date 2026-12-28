@@ -101,6 +101,9 @@ class SecureConfigStore(private val context: Context) {
     val USER_LOCALE_CODE = stringPreferencesKey("user_locale_code")
     val PURGE_EPOCH = longPreferencesKey("purge_epoch")
     val PURGE_RECEIPTS_JSON = stringPreferencesKey("purge_receipts_json")
+    val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
+    val OPEN_DIRECT_TO_USER = booleanPreferencesKey("open_direct_to_user")
+    val BACKGROUND_CHECK_INTERVAL_HOURS = intPreferencesKey("background_check_interval_hours")
   }
 
   data class ExtendedUpdaterContext(
@@ -557,6 +560,30 @@ class SecureConfigStore(private val context: Context) {
 
   suspend fun loadUserLocaleCode(): String =
     context.otaDataStore.data.first()[Keys.USER_LOCALE_CODE] ?: "en"
+
+  suspend fun saveWifiOnlyDownloads(enabled: Boolean) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.WIFI_ONLY_DOWNLOADS] = enabled }
+  }
+
+  suspend fun loadWifiOnlyDownloads(): Boolean =
+    context.otaDataStore.data.first()[Keys.WIFI_ONLY_DOWNLOADS] ?: false
+
+  suspend fun saveOpenDirectToUser(enabled: Boolean) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.OPEN_DIRECT_TO_USER] = enabled }
+  }
+
+  suspend fun loadOpenDirectToUser(): Boolean =
+    context.otaDataStore.data.first()[Keys.OPEN_DIRECT_TO_USER] ?: false
+
+  suspend fun saveBackgroundCheckIntervalHours(hours: Int) {
+    val safeHours = com.example.data.background.OtaJobScheduler.normalizeIntervalHours(hours)
+    context.otaDataStore.edit { prefs -> prefs[Keys.BACKGROUND_CHECK_INTERVAL_HOURS] = safeHours }
+  }
+
+  suspend fun loadBackgroundCheckIntervalHours(): Int =
+    com.example.data.background.OtaJobScheduler.normalizeIntervalHours(
+      context.otaDataStore.data.first()[Keys.BACKGROUND_CHECK_INTERVAL_HOURS] ?: 6
+    )
 
   suspend fun loadStorageSchemaVersion(): Int =
     context.otaDataStore.data.first()[Keys.STORAGE_SCHEMA_VERSION] ?: 0

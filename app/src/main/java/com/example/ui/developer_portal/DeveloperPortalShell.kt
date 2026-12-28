@@ -181,6 +181,15 @@ fun DeveloperPortalShell(
       var showLogsPane by remember { mutableStateOf(false) }
 
       val unsavedCount = admin.stagedManifests.values.count { it.hasUnsavedChanges }
+      val pendingBetaCount =
+        admin.applications.count { it.status == com.example.data.model.BetaApplicationStatus.PENDING }
+      val openTracksCount =
+        admin.trackControls.count {
+          (it.earlyAccessEnabled && !it.earlyAccessLocked) ||
+            (it.closedBetaEnabled && !it.closedBetaLocked)
+        }
+      val lastCommitLabel =
+        admin.commitHistory.firstOrNull()?.shortSha?.takeIf { it.isNotBlank() }
       val isConnected =
         admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
       val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
@@ -414,6 +423,7 @@ fun DeveloperPortalShell(
                       when (pane) {
                         WorkspacePane.LOGS -> diagnosticLogs.size.takeIf { it > 0 }
                         WorkspacePane.RELEASE_QUEUE -> unsavedCount.takeIf { it > 0 }
+                        WorkspacePane.BETA_GATE -> pendingBetaCount.takeIf { it > 0 }
                         else -> null
                       }
                     DevWorkspaceTopPill(
@@ -438,6 +448,17 @@ fun DeveloperPortalShell(
                   }
                 }
               }
+              HorizontalDivider(color = palette.hairline)
+              DevWorkspaceStatusStrip(
+                palette = palette,
+                devicesCount = admin.devices.size,
+                openTracksCount = openTracksCount,
+                pendingBetaCount = pendingBetaCount,
+                unsavedManifestsCount = unsavedCount,
+                hasSavedToken = admin.hasSavedToken,
+                isConnected = isConnected,
+                lastCommitLabel = lastCommitLabel,
+              )
               HorizontalDivider(color = palette.hairline)
             }
           },
@@ -509,6 +530,7 @@ fun DeveloperPortalShell(
                       when (pane) {
                         WorkspacePane.LOGS -> diagnosticLogs.size.takeIf { it > 0 }
                         WorkspacePane.RELEASE_QUEUE -> unsavedCount.takeIf { it > 0 }
+                        WorkspacePane.BETA_GATE -> pendingBetaCount.takeIf { it > 0 }
                         else -> null
                       }
                     DevWorkspaceRailItem(
@@ -814,7 +836,6 @@ fun DeveloperPortalShell(
                         onReviewApplication = viewModel::reviewBetaApplication,
                         onDeleteApplication = viewModel::deleteBetaApplication,
                         onUpdateBetaFormSchema = viewModel::updateBetaFormSchema,
-                        onImportApplicationRequest = viewModel::importBetaApplicationRequest,
                         onSyncApplications = viewModel::syncApplicationsWithGitHub,
                         onUpdateTrackControl = viewModel::updateTrackControl,
                         onAddAllowlistEntry = viewModel::addClosedBetaAllowlistEntry,
@@ -940,7 +961,7 @@ private fun EmbeddedWorkspaceLogsPane(
                 val sendIntent =
                   Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "ROMsNquery Diagnostic Report")
+                    putExtra(Intent.EXTRA_SUBJECT, "OTA Forge Diagnostic Report")
                     putExtra(Intent.EXTRA_TEXT, report)
                   }
                 context.startActivity(Intent.createChooser(sendIntent, "Export Diagnostic Report"))

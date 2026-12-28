@@ -233,6 +233,16 @@ fun DeveloperRolloutAndPublishScreen(
           onSelectSection = onNavigateSection,
         )
 
+        PrePublishReadinessChecklist(
+          releases = flatReleases,
+          stagedManifests = stagedList,
+          hasRegisteredDevicesAndRegions = admin.devices.isNotEmpty() && admin.regions.isNotEmpty(),
+          hasDeltaWithoutFullFallback = hasDeltaWithoutFullFallback,
+          anyManifestInvalid = anyManifestInvalid,
+        )
+
+        StagedChangesSummaryCard(stagedManifests = stagedList)
+
         val ctrlDevice = fetchDevice.ifBlank { admin.devices.firstOrNull()?.codename ?: "x10" }.trim().lowercase()
         val ctrlRegion = fetchRegion.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" }.trim().lowercase()
         val ctrl =
