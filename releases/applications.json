@@ -1,6 +1,6 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-28T07:35:49Z",
+  "updated_at": "2026-12-28T10:36:11Z",
   "track_controls": [
     {
       "device": "clx1",
@@ -25,19 +25,19 @@
       "device": "clx1",
       "region": "in",
       "early_access": {
-        "enabled": false,
+        "enabled": true,
         "published": true,
-        "locked": true
+        "locked": false
       },
       "closed_beta": {
         "enabled": true,
-        "published": true,
-        "locked": false,
-        "open_mode": true,
+        "published": false,
+        "locked": true,
+        "open_mode": false,
         "accepting_applications": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-24T16:33:41Z"
+      "updated_at": "2026-12-28T10:35:10Z"
     },
     {
       "device": "hnnic-m1",
