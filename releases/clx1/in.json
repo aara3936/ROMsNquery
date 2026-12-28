@@ -1,82 +1,42 @@
 [
   {
-    "release_id": "clx1-in-full-full-to-2",
+    "release_id": "clx1-in-incremental-full-to-1",
     "build_id": "AP3A.261205.001",
     "device": "clx1",
     "region": "in",
-    "channel": "staged",
-    "type": "full",
-    "package_type": "full",
+    "channel": "cb",
+    "type": "incremental",
+    "package_type": "incremental",
     "from_incremental": "*",
-    "to_incremental": "2",
-    "android_version": "18B",
-    "security_patch": "2027-01-01",
-    "rom_version": "RUSTOS6",
+    "to_incremental": "1",
+    "android_version": "18",
+    "security_patch": "C13",
+    "rom_version": "ForgeOS 3.2",
     "build_type": "user",
     "rollout_slab": {
-      "start_percent": 25,
-      "end_percent": 50
-    },
-    "schedule_mode": "immediate",
-    "status": "active",
-    "battery_min_percent": 30,
-    "network_policy": "wifi_and_cellular",
-    "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-    "size": 7661653475,
-    "sha256": "01e710924975e91d128970c983590d635d646305be885fbeeeac25b0d6fe5383",
-    "download": {
-      "url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-      "size": 7661653475,
-      "sha256": "01e710924975e91d128970c983590d635d646305be885fbeeeac25b0d6fe5383",
-      "changelog": "N/A"
-    },
-    "user_download": {
-      "available": true,
-      "title": "RUSTOS6 • 2 (FULL ROM)",
-      "file_name": "838890ed0d7a43f6baad2cbca0bb59cc.zip",
-      "direct_url": "https://gauss-componentotamanual.allawnofs.com/remove-b2d4d62de89a475b7687b54256c348a8/component-ota/25/10/21/838890ed0d7a43f6baad2cbca0bb59cc.zip",
-      "size_bytes": 7661653475,
-      "sha256": "01e710924975e91d128970c983590d635d646305be885fbeeeac25b0d6fe5383"
-    }
-  },
-  {
-    "release_id": "clx1-in-full-full-to-3",
-    "build_id": "CL.23.12.26.VP1",
-    "device": "clx1",
-    "region": "in",
-    "channel": "stable",
-    "type": "full",
-    "package_type": "full",
-    "from_incremental": "*",
-    "to_incremental": "3",
-    "android_version": "15",
-    "security_patch": "2026-12-05",
-    "rom_version": "OS6(VP1,SPS01, C1672RT9)",
-    "build_type": "user",
-    "rollout_slab": {
-      "start_percent": 0,
+      "start_percent": 8,
       "end_percent": 100
     },
     "schedule_mode": "immediate",
     "status": "active",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
-    "url": "https://gauss-componentotamanual.allawnofs.com/remove-d95de2fd5914fb81d2e6fa8d6d2ab48c/component-ota/25/04/24/5520b98b7a7a4d7493141896053b0a6e.zip",
-    "size": 1163458,
-    "sha256": "52af8ae338495fcb992acba63b28eed29be889d1ff847615e9dfdd573e9c0589",
+    "url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
+    "size": 1372669,
+    "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0",
     "download": {
-      "url": "https://gauss-componentotamanual.allawnofs.com/remove-d95de2fd5914fb81d2e6fa8d6d2ab48c/component-ota/25/04/24/5520b98b7a7a4d7493141896053b0a6e.zip",
-      "size": 1163458,
-      "sha256": "52af8ae338495fcb992acba63b28eed29be889d1ff847615e9dfdd573e9c0589",
-      "changelog": "Improve stability."
+      "url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
+      "size": 1372669,
+      "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0",
+      "changelog": "Add background network syncing, with improve power savings."
     },
     "user_download": {
       "available": true,
-      "title": "OS6(VP1,SPS01, C1672RT9) • 3 (FULL ROM)",
-      "file_name": "5520b98b7a7a4d7493141896053b0a6e.zip",
-      "direct_url": "https://gauss-componentotamanual.allawnofs.com/remove-d95de2fd5914fb81d2e6fa8d6d2ab48c/component-ota/25/04/24/5520b98b7a7a4d7493141896053b0a6e.zip",
-      "size_bytes": 1163458,
-      "sha256": "52af8ae338495fcb992acba63b28eed29be889d1ff847615e9dfdd573e9c0589"
+      "title": "ForgeOS 3.2 • 1 (INCREMENTAL OTA)",
+      "file_name": "7529c132bcc148eba3535916657b5045.zip",
+      "direct_url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
+      "size_bytes": 1372669,
+      "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0"
     }
   }
 ]
