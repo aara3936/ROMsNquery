@@ -383,6 +383,33 @@ fun UserPortalScreen(
     visibleReleases.any { Formatters.isValidSha256(it.sha256) } ||
       visibleDownloadPackages.any { Formatters.isValidSha256(it.sha256) }
 
+  // Track mismatch detection: when the active track has 0 visible builds, highlight an alternate open track that does.
+  val alternateActiveTrack: ReleaseChannel? =
+    remember(
+      activeTrack,
+      visibleReleases,
+      visibleDownloadPackages,
+      updater.fetchedReleases,
+      trackAvailability,
+    ) {
+      if (visibleReleases.isNotEmpty() || visibleDownloadPackages.isNotEmpty()) {
+        null
+      } else {
+        val candidates =
+          listOf(ReleaseChannel.STABLE, ReleaseChannel.STAGED, ReleaseChannel.BETA)
+            .filter { it != activeTrack }
+        candidates.firstOrNull { ch ->
+          val hasBuildOnTrack = updater.fetchedReleases.any { it.channel == ch }
+          when (ch) {
+            ReleaseChannel.BETA -> hasBuildOnTrack || trackAvailability.betaOpen
+            ReleaseChannel.STAGED -> hasBuildOnTrack || trackAvailability.earlyAccessOpen
+            ReleaseChannel.STABLE -> hasBuildOnTrack
+            else -> false
+          }
+        }
+      }
+    }
+
   LazyColumn(
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -765,7 +792,50 @@ fun UserPortalScreen(
               }
             }
           }
-        } else if (updater.fetchedReleases.isEmpty() &&
+        } else if (alternateActiveTrack != null) {
+          val altLabel =
+            when (alternateActiveTrack) {
+              ReleaseChannel.BETA -> s.closedBetaTrack
+              ReleaseChannel.STAGED -> s.earlyAccessTrack
+              else -> s.stableTrack
+            }
+          ForgeGlassBanner(
+            accentColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().testTag("user_alternate_track_banner"),
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                  text = s.alternateTrackActiveTitle.replace("%s", altLabel),
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = s.alternateTrackActiveSub.replace("%s", altLabel),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              ForgeButton(
+                onClick = {
+                  onUpdateContext(
+                    updater.device,
+                    updater.region,
+                    alternateActiveTrack,
+                    updater.cacheBust,
+                  )
+                },
+                modifier = Modifier.fillMaxWidth().testTag("user_switch_to_alternate_track_button"),
+              ) {
+                Text(
+                  text = s.switchTrackBtn.replace("%s", altLabel),
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+        } else if (visibleReleases.isEmpty() &&
             !updater.isChecking &&
             updater.errorMessage == null &&
             updater.resolution != null) {

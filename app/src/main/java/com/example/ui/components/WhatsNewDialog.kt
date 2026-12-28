@@ -5,12 +5,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -37,13 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.OtaForgeUiState
-import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.StatusEmerald
@@ -63,9 +67,24 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = "v${OtaForgeUiState.CURRENT_APP_UPDATE_VERSION}",
-        title = "Unified v5 Architecture & Hardened Lock",
+        title = "Service Pack 2 — Polish, Coherence & Clarity",
         badge = "LATEST",
         accent = Color(0xFF56CCF2),
+        highlights =
+          listOf(
+            "Configurable Service Pack version schema (v5.SP2 / versionCode 502) synced across app, tests, and release portal.",
+            "Track mismatch banner in User Portal offers a one-tap switch when Closed Beta or Early Access has active builds.",
+            "Read-Only mode clarity: when no token is saved, top-bar Push switches to Export Patch (JSON clipboard) without contradicting Read-Only.",
+            "Opaque modal & menu surfaces eliminate card bleed-through; pinned header/footer prevents bottom clipping on compact screens.",
+            "Mutually exclusive Closed Beta access modes (Gated Allowlist vs. Open CB Direct) with confirmation dialog before opening access.",
+            "Authoritative Upgrade Path checks flag missing Full ROM (*) fallbacks with a one-tap Add Full ROM Fallback action and unified commit validation.",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "v5.0",
+        title = "Unified v5 Architecture & Hardened Lock",
+        badge = "PRIOR",
+        accent = StatusViolet,
         highlights =
           listOf(
             "Unified v5 versioning and frozen runtime configuration across app, schemas, cache migration, and release feeds.",
@@ -185,22 +204,33 @@ fun WhatsNewDialog(
       label = "whats_new_alpha",
     )
 
+  val isDarkBackdrop = MaterialTheme.colorScheme.surface.luminance() < 0.45f
+  val modalSurfaceColor =
+    if (isDarkBackdrop) Color(0xFF0B1324).copy(alpha = 0.97f)
+    else Color(0xFFF8FAFF).copy(alpha = 0.98f)
+  val modalBorderColor =
+    if (isDarkBackdrop) Color.White.copy(alpha = 0.16f)
+    else Color(0xFF0F172A).copy(alpha = 0.12f)
+
   Dialog(
     onDismissRequest = { onDismiss(dontShowAgain) },
-    properties = DialogProperties(usePlatformDefaultWidth = false),
+    properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
   ) {
-    LiquidGlassSurface(
+    Surface(
       shape = ForgeShapeTokens.Large,
-      cornerRadius = ForgeCornerRadius.Large,
-      glowColor = MaterialTheme.colorScheme.primary,
-      accentHighlighted = true,
-      isModalBackdrop = true,
-      contentPadding = 20.dp,
+      color = modalSurfaceColor,
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      border = BorderStroke(1.dp, modalBorderColor),
+      shadowElevation = 18.dp,
+      tonalElevation = 8.dp,
       modifier =
         Modifier
-          .fillMaxWidth(0.92f)
+          .safeDrawingPadding()
+          .imePadding()
+          .padding(vertical = 12.dp)
+          .fillMaxWidth(0.94f)
           .widthIn(max = 500.dp)
-          .heightIn(max = 680.dp)
+          .fillMaxHeight(0.86f)
           .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -208,7 +238,10 @@ fun WhatsNewDialog(
           }
           .testTag("whats_new_dialog"),
     ) {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      Column(
+        modifier = Modifier.padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +250,7 @@ fun WhatsNewDialog(
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
           ) {
             Icon(
               imageVector = Icons.Filled.NewReleases,
@@ -247,7 +280,7 @@ fun WhatsNewDialog(
         }
 
         Column(
-          modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+          modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           AppChangelog.entries.forEach { entry ->
@@ -305,7 +338,7 @@ fun WhatsNewDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+          Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
               text = "Don't show again",
               style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
@@ -317,11 +350,16 @@ fun WhatsNewDialog(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          ForgeSwitch(
-            checked = dontShowAgain,
-            onCheckedChange = { dontShowAgain = it },
-            modifier = Modifier.testTag("whats_new_dont_show_again_switch"),
-          )
+          Box(
+            modifier = Modifier.widthIn(min = 56.dp),
+            contentAlignment = Alignment.CenterEnd,
+          ) {
+            ForgeSwitch(
+              checked = dontShowAgain,
+              onCheckedChange = { dontShowAgain = it },
+              modifier = Modifier.testTag("whats_new_dont_show_again_switch"),
+            )
+          }
         }
 
         ForgeButton(

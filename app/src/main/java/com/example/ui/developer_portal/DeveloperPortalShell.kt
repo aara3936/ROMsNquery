@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.HealthAndSafety
@@ -83,6 +84,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import com.example.data.model.PackageType
 import com.example.ui.DeveloperSection
 import com.example.ui.OtaForgeUiState
 import com.example.ui.OtaForgeViewModel
@@ -238,15 +243,43 @@ fun DeveloperPortalShell(
                 }
 
                 if (unsavedCount > 0) {
+                  val canPushDirect = admin.hasSavedToken
                   ForgeButton(
-                    onClick = { viewModel.commitAllStagedManifests() },
+                    onClick = {
+                      if (canPushDirect) {
+                        viewModel.commitAllStagedManifests()
+                      } else {
+                        val combinedPatch =
+                          admin.stagedManifests.values
+                            .filter { it.hasUnsavedChanges }
+                            .joinToString(separator = "\n\n") { m ->
+                              "// ${m.path}\n${m.editableJson}"
+                            }
+                        val cb =
+                          context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cb?.setPrimaryClip(ClipData.newPlainText("OTA Staged Patch", combinedPatch))
+                        scope.launch {
+                          snackbarHostState.showSnackbar(
+                            "Read-Only mode (no token): copied patch JSON for $unsavedCount staged file(s)."
+                          )
+                        }
+                      }
+                    },
                     enabled = !admin.isSyncingGitHub,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("topbar_quick_commit"),
                   ) {
-                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(
+                      imageVector = if (canPushDirect) Icons.Filled.CloudUpload else Icons.Filled.ContentCopy,
+                      contentDescription = null,
+                      modifier = Modifier.size(16.dp),
+                    )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Push ($unsavedCount)", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(
+                      text = if (canPushDirect) "Push ($unsavedCount)" else "Export ($unsavedCount)",
+                      style = MaterialTheme.typography.labelMedium,
+                      maxLines = 1,
+                    )
                   }
                 }
 
@@ -680,6 +713,22 @@ fun DeveloperPortalShell(
                       onContinueToRollout = { viewModel.setDeveloperSection(DeveloperSection.ROLLOUT) },
                       onStageAndOpenRollout = { viewModel.stageBuilderReleasesAndInspect(DeveloperSection.ROLLOUT) },
                       onReleaseAndCommitNow = { viewModel.releaseAndCommitFromBuilder() },
+                      onAddFullRomFallback = { dev, reg ->
+                        viewModel.updateBuilder { curr ->
+                          curr.copy(
+                            device = dev.trim().lowercase(),
+                            selectedRegions = setOf(reg.trim().lowercase()),
+                            packageType = PackageType.FULL,
+                            fromIncremental = "*",
+                          )
+                        }
+                        viewModel.setDeveloperSection(DeveloperSection.AUTHORING)
+                        scope.launch {
+                          snackbarHostState.showSnackbar(
+                            "Prefilled Full ROM (*) fallback for ${dev.uppercase()} / ${reg.uppercase()}"
+                          )
+                        }
+                      },
                       onNavigateSection = viewModel::setDeveloperSection,
                     )
                   }

@@ -2,6 +2,7 @@ package com.example.ui.developer_portal
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,10 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
+import com.example.data.model.PackageType
 import com.example.domain.DeviceRegionPathMatrix
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
@@ -45,9 +48,11 @@ import com.example.ui.components.ForgeTextField
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
+import androidx.compose.foundation.layout.widthIn
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
@@ -75,7 +80,11 @@ fun CloneReleasePickerCard(
         ) {
           Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(6.dp))
-          Text("Clone ${rel.device}/${rel.region} -> ${rel.toIncremental}")
+          Text(
+            text = "Clone ${rel.region.uppercase()} ${rel.toIncremental}",
+            maxLines = 1,
+            softWrap = false,
+          )
         }
       }
     }
@@ -222,7 +231,7 @@ fun OemTargetingRulesCollapsible(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
         Text(
           text = "Mandatory Critical Update",
           style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
@@ -233,19 +242,27 @@ fun OemTargetingRulesCollapsible(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-      ForgeSwitch(
-        checked = builder.mandatoryUpdate,
-        onCheckedChange = { checked -> onUpdateBuilder { it.copy(mandatoryUpdate = checked) } },
-        glowColor = StatusCoral,
-        modifier = Modifier.testTag("builder_mandatory_switch"),
-      )
+      Box(
+        modifier = Modifier.widthIn(min = 56.dp),
+        contentAlignment = Alignment.CenterEnd,
+      ) {
+        ForgeSwitch(
+          checked = builder.mandatoryUpdate,
+          onCheckedChange = { checked -> onUpdateBuilder { it.copy(mandatoryUpdate = checked) } },
+          glowColor = StatusCoral,
+          modifier = Modifier.testTag("builder_mandatory_switch"),
+        )
+      }
     }
   }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
+fun UpgradePathMatrixCard(
+  matrices: List<DeviceRegionPathMatrix>,
+  onAddFullRomFallback: ((device: String, region: String) -> Unit)? = null,
+) {
   SectionCard(
     title = "Upgrade Path & Delta Matrix",
     subtitle = "Visual hop chains (e.g. 100 -> 102 -> 105) & broken chain diagnostics",
@@ -266,7 +283,20 @@ fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
     } else {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         matrices.forEach { matrix ->
-          val accent = if (matrix.hasBrokenChains) StatusCoral else StatusEmerald
+          val hasDeltaHops = matrix.hops.any { it.packageType == PackageType.INCREMENTAL }
+          val missingFullFallback = hasDeltaHops && matrix.fullFallbackTargets.isEmpty()
+          val accent =
+            when {
+              matrix.hasBrokenChains -> StatusCoral
+              missingFullFallback -> StatusAmber
+              else -> StatusEmerald
+            }
+          val statusLabel =
+            when {
+              matrix.hasBrokenChains -> "BROKEN CHAIN"
+              missingFullFallback -> "FALLBACK MISSING"
+              else -> "GRAPH HEALTHY"
+            }
           LiquidGlassSurface(
             shape = ForgeShapeTokens.Medium,
             cornerRadius = ForgeCornerRadius.Medium,
@@ -287,9 +317,30 @@ fun UpgradePathMatrixCard(matrices: List<DeviceRegionPathMatrix>) {
                   modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 StatusBadge(
-                  text = if (matrix.hasBrokenChains) "BROKEN CHAIN" else "GRAPH HEALTHY",
+                  text = statusLabel,
                   color = accent,
                 )
+              }
+              if (missingFullFallback) {
+                Text(
+                  text = "No Full ROM (*) fallback is staged for this device/region. Devices outside delta bases will have no safe recovery path.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = StatusAmber,
+                )
+                if (onAddFullRomFallback != null) {
+                  ForgeOutlinedButton(
+                    onClick = { onAddFullRomFallback(matrix.device, matrix.region) },
+                    glowColor = StatusAmber,
+                    modifier = Modifier.fillMaxWidth().testTag("add_full_rom_fallback_${matrix.device}_${matrix.region}"),
+                  ) {
+                    Text(
+                      text = "Add Full ROM (*) Fallback",
+                      color = StatusAmber,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
               }
 
               Row(

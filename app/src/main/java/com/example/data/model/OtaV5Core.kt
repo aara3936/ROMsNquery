@@ -8,10 +8,14 @@ import java.util.concurrent.ConcurrentHashMap
  * cache migration versioning, and external release labels.
  */
 object OtaV5Version {
-  const val APP_VERSION_NAME: String = "5.0.0"
-  const val APP_VERSION_CODE: Int = 5
-  const val DISPLAY_VERSION: String = "5.0"
-  const val RELEASE_LABEL: String = "v5"
+  // Configurable Service Pack schema: bump SERVICE_PACK (e.g. 2 -> 3) to advance v5.SP3 / versionCode 503.
+  const val MAJOR_VERSION: Int = 5
+  const val SERVICE_PACK: Int = 2
+  const val SERVICE_PACK_LABEL: String = "SP$SERVICE_PACK"
+  const val APP_VERSION_NAME: String = "$MAJOR_VERSION.$SERVICE_PACK_LABEL"
+  const val APP_VERSION_CODE: Int = MAJOR_VERSION * 100 + SERVICE_PACK
+  const val DISPLAY_VERSION: String = APP_VERSION_NAME
+  const val RELEASE_LABEL: String = "v$DISPLAY_VERSION"
   const val SCHEMA_VERSION: Int = 5
   const val CACHE_SCHEMA_VERSION: Int = 5
   const val LEGACY_MAX_CACHE_VERSION: Int = 4
@@ -24,6 +28,15 @@ object OtaV5Version {
   const val MAX_DIAGNOSTIC_LOG_ENTRIES: Int = 150
   const val MAX_ETAG_CACHE_ENTRIES: Int = 64
   const val MAX_DOWNLOAD_HISTORY_PER_CHANNEL: Int = 20
+
+  fun formatServicePackVersion(major: Int = MAJOR_VERSION, servicePack: Int = SERVICE_PACK): String {
+    val safeMajor = major.coerceAtLeast(1)
+    val safeSp = servicePack.coerceAtLeast(0)
+    return if (safeSp == 0) "$safeMajor.0" else "$safeMajor.SP$safeSp"
+  }
+
+  fun computeVersionCode(major: Int = MAJOR_VERSION, servicePack: Int = SERVICE_PACK): Int =
+    major.coerceAtLeast(1) * 100 + servicePack.coerceIn(0, 99)
 }
 
 /**

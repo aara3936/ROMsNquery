@@ -351,7 +351,7 @@
     const isLive = payload.data_source === "github_releases_live";
     const isCachedStorage = payload.data_source === "browser_cache";
 
-    const tag = latest.tag_name || "v5.0";
+    const tag = latest.tag_name || "v5.SP2";
     const channel = latest.channel || "Stable";
     const publishedText = formatDate(latest.published_at);
     const totalDownloads = typeof latest.total_downloads === "number" ? latest.total_downloads : null;
@@ -542,7 +542,7 @@
           const card = makeEl("article", "glass-panel interactive-glass history-item");
           const top = makeEl("div", "history-row");
           const head = makeEl("div", "history-head");
-          head.appendChild(makeEl("h3", "mono", item.tag_name || "v5.0"));
+          head.appendChild(makeEl("h3", "mono", item.tag_name || "v5.SP2"));
           head.appendChild(makeEl("span", channelBadgeClass(item.channel), item.channel || "Stable"));
           if (item.name && item.name !== item.tag_name) {
             head.appendChild(makeEl("span", "history-meta", item.name));
@@ -681,7 +681,7 @@
       is_estimated: true,
       history_total_downloads: historyTotalDownloads,
       latest: {
-        tag_name: latestRaw.tag_name || "v5.0",
+        tag_name: latestRaw.tag_name || "v5.SP2",
         name: latestRaw.name || latestRaw.tag_name || "Latest Release",
         channel: inferChannel(latestRaw),
         published_at: latestRaw.published_at || "",

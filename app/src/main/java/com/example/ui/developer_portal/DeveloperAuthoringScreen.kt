@@ -109,6 +109,7 @@ fun DeveloperAuthoringScreen(
   onContinueToRollout: () -> Unit,
   onStageAndOpenRollout: () -> Unit,
   onReleaseAndCommitNow: () -> Unit = {},
+  onAddFullRomFallback: (String, String) -> Unit = { _, _ -> },
   onNavigateSection: (DeveloperSection) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
@@ -118,8 +119,24 @@ fun DeveloperAuthoringScreen(
   val reducedMotion = LocalPrefersReducedMotion.current
   val stagedReleases = admin.stagedManifests.values.flatMap { it.releases }
   val hasBrokenGraphs = pathMatrices.any { it.hasBrokenChains }
+  val hasMissingFallback =
+    pathMatrices.any { m ->
+      m.hops.any { it.packageType == PackageType.INCREMENTAL } && m.fullFallbackTargets.isEmpty()
+    }
   val isConnected =
     admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
+  val unsavedManifests = admin.stagedManifests.values.filter { it.hasUnsavedChanges }
+  val hasValidHttpsUrl = Formatters.isValidHttpUrl(b.url.trim()) && b.url.trim().startsWith("https://", ignoreCase = true)
+  val hasPositiveSize = (b.sizeBytesInput.trim().toLongOrNull() ?: 0L) > 0L
+  val hasValidSha = Formatters.isValidSha256(b.sha256.trim())
+  val canReleaseNow =
+    !admin.isSyncingGitHub &&
+      admin.hasSavedToken &&
+      config.isValidRepoConfig() &&
+      b.selectedRegions.isNotEmpty() &&
+      hasValidHttpsUrl &&
+      hasPositiveSize &&
+      hasValidSha
 
   val pickLocalRomLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -851,6 +868,61 @@ fun DeveloperAuthoringScreen(
           }
 
           Spacer(modifier = Modifier.height(14.dp))
+          // Grouped UNSAVED manifests + Pre-Publish Validation Checklist
+          LiquidGlassSurface(
+            shape = ForgeShapeTokens.Small,
+            cornerRadius = ForgeCornerRadius.Small,
+            glowColor = if (canReleaseNow) StatusEmerald else StatusAmber,
+            accentHighlighted = true,
+            contentPadding = 12.dp,
+            modifier = Modifier.fillMaxWidth().testTag("author_validation_checklist"),
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(
+                text =
+                  if (canReleaseNow) "Ready to Release & Commit"
+                  else "Release & Commit Checklist",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (canReleaseNow) StatusEmerald else StatusAmber,
+              )
+              if (unsavedManifests.isNotEmpty()) {
+                Text(
+                  text = "Unsaved (${unsavedManifests.size}): ${unsavedManifests.joinToString(", ") { it.path.substringAfterLast('/') }}",
+                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              val checkItems =
+                listOf(
+                  "GitHub write token saved (Setup)" to admin.hasSavedToken,
+                  "Valid HTTPS download URL" to hasValidHttpsUrl,
+                  "Non-zero package size" to hasPositiveSize,
+                  "Valid 64-char SHA-256 checksum" to hasValidSha,
+                  "At least 1 target region selected" to b.selectedRegions.isNotEmpty(),
+                  "Full ROM (*) fallback present" to !hasMissingFallback,
+                )
+              checkItems.forEach { (label, ok) ->
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(
+                    imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = if (ok) StatusEmerald else StatusAmber,
+                    modifier = Modifier.size(14.dp),
+                  )
+                  Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (ok) MaterialTheme.colorScheme.onSurface else StatusAmber,
+                  )
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -863,13 +935,13 @@ fun DeveloperAuthoringScreen(
             ) {
               Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Save Local Draft", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text("Save Draft", maxLines = 1, softWrap = false)
             }
             ForgeButton(
               onClick = onStageAndOpenRollout,
               enabled = !admin.isSyncingGitHub,
               contentPadding = PaddingValues(horizontal = 10.dp),
-              modifier = Modifier.weight(1.15f).testTag("stage_release_button"),
+              modifier = Modifier.weight(1f).testTag("stage_release_button"),
             ) {
               if (admin.isSyncingGitHub) {
                 CircularProgressIndicator(
@@ -882,14 +954,14 @@ fun DeveloperAuthoringScreen(
               } else {
                 Icon(Icons.Filled.Publish, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Stage & Rollout (${b.selectedRegions.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Stage (${b.selectedRegions.size})", maxLines = 1, softWrap = false)
               }
             }
           }
           Spacer(modifier = Modifier.height(8.dp))
           ForgeButton(
             onClick = onReleaseAndCommitNow,
-            enabled = !admin.isSyncingGitHub && isConnected,
+            enabled = canReleaseNow,
             glowColor = StatusEmerald,
             contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.fillMaxWidth().testTag("release_and_commit_now_button"),
@@ -901,14 +973,15 @@ fun DeveloperAuthoringScreen(
                 color = MaterialTheme.colorScheme.onPrimary,
               )
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Committing Dual Manifests...", maxLines = 1)
+              Text("Committing Dual Manifests...", maxLines = 2)
             } else {
               Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                "Release & Commit Now (${b.selectedRegions.size})",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text =
+                  if (!admin.hasSavedToken) "Read-Only (Token Required)"
+                  else "Release & Commit (${b.selectedRegions.size})",
+                maxLines = 2,
               )
             }
           }
@@ -924,7 +997,7 @@ fun DeveloperAuthoringScreen(
             onClick = onContinueToRollout,
             modifier = Modifier.fillMaxWidth().testTag("continue_to_rollout_button"),
           ) {
-            Text("Go to Rollout & Publish Tab", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Open Rollout & Publish", maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.width(6.dp))
             Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
           }
@@ -935,7 +1008,10 @@ fun DeveloperAuthoringScreen(
     // Upgrade Path Matrix & Delta Chain Validator
     item(key = "author_matrix") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-        UpgradePathMatrixCard(matrices = pathMatrices)
+        UpgradePathMatrixCard(
+          matrices = pathMatrices,
+          onAddFullRomFallback = onAddFullRomFallback,
+        )
       }
     }
 

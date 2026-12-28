@@ -1,6 +1,6 @@
 # ROMsNquery v5
 
-![Release](https://img.shields.io/badge/Release-v5.0-0284c7?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v5.SP2-0284c7?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-0284c7?style=flat-square)
 ![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20%26%20Material%203-4f46e5?style=flat-square)
 ![Integrity](https://img.shields.io/badge/Integrity-SHA--256%20Verified-10b981?style=flat-square)
@@ -18,7 +18,7 @@
 
 ## What's New in v5
 
-- **Unified v5 Versioning & Frozen Config** — Single source of truth for app version (`5.0.0`), internal schema version (`5`), cache migration, external release labels (`v5.0`), and a validated runtime config with quarantine fallback.
+- **Unified v5.SP2 Versioning & Frozen Config** — Configurable Service Pack schema (`v5.SP2`, `versionCode 502`, schema `v5`) where bumping `SERVICE_PACK` (e.g., `2` → `3` for `v5.SP3`) updates internal and external labels from one source of truth.
 - **PAT-Free Public Downloads** — Everyday update checks and downloads work with zero token configured; optional admin tokens apply strictly to write operations with a clear non-blocking Read-Only notice when unset.
 - **True Remote Purge & Zero Residue** — Permanently removing a device, region, or manifest clears local drafts/cache/session residue, bumps `purgeEpoch`, syncs removal remotely when authorized, and keeps redacted Admin Purge Receipts.
 - **Single-Flight Sync & Fail-Closed Security** — Consolidates overlapping background syncs with cancellation on tab switch/teardown, guards JSON against prototype-pollution keys and oversized payloads, enforces HTTPS + SHA-256 pre-publish gates, and exports a redacted v5 Diagnostic Bundle.

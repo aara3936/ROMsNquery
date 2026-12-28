@@ -2,6 +2,7 @@ package com.example.ui.developer_portal
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -470,22 +471,29 @@ internal fun DeveloperBetaApplicationsCard(
                 "Unlocked automatically when published"
               },
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
           )
-          ForgeSwitch(
-            checked = activeControl.earlyAccessEnabled && !activeControl.earlyAccessLocked,
-            onCheckedChange = { unlocked ->
-              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
-                curr.copy(
-                  earlyAccessEnabled = unlocked,
-                  earlyAccessLocked = !unlocked,
-                  earlyAccessPublished = unlocked || curr.earlyAccessPublished,
-                  earlyAccessReleaseId =
-                    curr.earlyAccessReleaseId.ifBlank { earlyReleases.firstOrNull()?.releaseId.orEmpty() },
-                )
-              }
-            },
-            modifier = Modifier.testTag("toggle_early_access_unlock"),
-          )
+          Box(
+            modifier = Modifier.widthIn(min = 56.dp),
+            contentAlignment = Alignment.CenterEnd,
+          ) {
+            ForgeSwitch(
+              checked = activeControl.earlyAccessEnabled && !activeControl.earlyAccessLocked,
+              onCheckedChange = { unlocked ->
+                onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                  curr.copy(
+                    earlyAccessEnabled = unlocked,
+                    earlyAccessLocked = !unlocked,
+                    earlyAccessPublished = unlocked || curr.earlyAccessPublished,
+                    earlyAccessReleaseId =
+                      curr.earlyAccessReleaseId.ifBlank { earlyReleases.firstOrNull()?.releaseId.orEmpty() },
+                  )
+                }
+              },
+              modifier = Modifier.testTag("toggle_early_access_unlock"),
+            )
+          }
         }
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -581,34 +589,34 @@ internal fun DeveloperBetaApplicationsCard(
           }
           StatusBadge(text = targetAvailability.closedBetaStatus.label.uppercase(), color = closedStatusColor)
         }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            text =
-              if (activeControl.closedBetaLocked || !activeControl.closedBetaEnabled) {
-                "Locked for everyone"
-              } else {
-                "Open for approved/selected users only"
-              },
-            style = MaterialTheme.typography.bodySmall,
-          )
-          ForgeSwitch(
-            checked = activeControl.closedBetaEnabled && !activeControl.closedBetaLocked,
-            onCheckedChange = { open ->
+        var showOpenCbConfirmDialog by remember { mutableStateOf(false) }
+        if (showOpenCbConfirmDialog) {
+          ForgeGlassAlertDialog(
+            onDismissRequest = { showOpenCbConfirmDialog = false },
+            title = "Switch to Open CB (Direct Access)?",
+            message =
+              "Open CB gives direct Beta access to every user on ${selectedDevice.uppercase()} (${selectedRegion.uppercase()}) without applying." +
+                (if (activeControl.closedBetaAllowlist.isNotEmpty()) {
+                  " Your ${activeControl.closedBetaAllowlist.size} allowlisted tester(s) remain saved if you switch back to Application-Gated mode."
+                } else {
+                  " You can switch back to Application-Gated mode anytime."
+                }),
+            confirmLabel = "Enable Open CB",
+            onConfirm = {
+              showOpenCbConfirmDialog = false
               onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
                 curr.copy(
-                  closedBetaEnabled = open,
-                  closedBetaLocked = !open,
-                  closedBetaPublished = open || curr.closedBetaPublished,
-                  closedBetaReleaseId =
-                    curr.closedBetaReleaseId.ifBlank { closedBetaReleases.firstOrNull()?.releaseId.orEmpty() },
+                  closedBetaOpenMode = true,
+                  closedBetaEnabled = true,
+                  closedBetaLocked = false,
+                  acceptingApplications = false,
                 )
               }
             },
-            modifier = Modifier.testTag("toggle_closed_beta_unlock"),
+            dismissLabel = "Keep Gated",
+            accentColor = StatusAmber,
+            confirmTestTag = "confirm_open_cb_mode_button",
+            dismissTestTag = "cancel_open_cb_mode_button",
           )
         }
         Row(
@@ -616,35 +624,114 @@ internal fun DeveloperBetaApplicationsCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(
-              text = if (activeControl.closedBetaOpenMode) "Open CB (Direct Access)" else "Closed CB (Application-Gated)",
-              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            )
-            Text(
-              text =
-                if (activeControl.closedBetaOpenMode) {
-                  "Anyone on this phone & region can access Beta without applying."
-                } else {
-                  "Users must apply and be approved or added to the allowlist."
-                },
-              style = SystemFontCaption,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          Text(
+            text =
+              when {
+                activeControl.closedBetaLocked || !activeControl.closedBetaEnabled -> "Locked for everyone"
+                activeControl.closedBetaOpenMode -> "Open to all users on this device & region"
+                else -> "Open for approved/selected users only"
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f).padding(end = 12.dp),
+          )
+          Box(
+            modifier = Modifier.widthIn(min = 56.dp),
+            contentAlignment = Alignment.CenterEnd,
+          ) {
+            ForgeSwitch(
+              checked = activeControl.closedBetaEnabled && !activeControl.closedBetaLocked,
+              onCheckedChange = { open ->
+                onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                  curr.copy(
+                    closedBetaEnabled = open,
+                    closedBetaLocked = !open,
+                    closedBetaPublished = open || curr.closedBetaPublished,
+                    closedBetaReleaseId =
+                      curr.closedBetaReleaseId.ifBlank { closedBetaReleases.firstOrNull()?.releaseId.orEmpty() },
+                  )
+                }
+              },
+              modifier = Modifier.testTag("toggle_closed_beta_unlock"),
             )
           }
-          ForgeSwitch(
-            checked = activeControl.closedBetaOpenMode,
-            onCheckedChange = { openMode ->
-              onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
-                curr.copy(
-                  closedBetaOpenMode = openMode,
-                  closedBetaEnabled = if (openMode) true else curr.closedBetaEnabled,
-                  closedBetaLocked = if (openMode) false else curr.closedBetaLocked,
-                )
-              }
-            },
-            modifier = Modifier.testTag("toggle_open_cb_mode"),
+        }
+        // Mutually exclusive Beta Access Mode selector
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Beta Access Mode (Choose One)",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface,
           )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            ForgeFilterChip(
+              selected = !activeControl.closedBetaOpenMode,
+              onClick = {
+                if (activeControl.closedBetaOpenMode) {
+                  onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                    curr.copy(closedBetaOpenMode = false)
+                  }
+                }
+              },
+              label = { Text("Application-Gated") },
+              modifier = Modifier.testTag("mode_closed_cb_gated"),
+            )
+            ForgeFilterChip(
+              selected = activeControl.closedBetaOpenMode,
+              onClick = {
+                if (!activeControl.closedBetaOpenMode) {
+                  showOpenCbConfirmDialog = true
+                }
+              },
+              label = { Text("Open CB (Direct)") },
+              glowColor = StatusAmber,
+              modifier = Modifier.testTag("mode_open_cb_direct"),
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+              Text(
+                text = if (activeControl.closedBetaOpenMode) "Open CB (Direct Access) Active" else "Closed CB (Application-Gated) Active",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text =
+                  if (activeControl.closedBetaOpenMode) {
+                    "Anyone on this phone & region can access Beta directly. Allowlist editing is paused while Open CB is active."
+                  } else {
+                    "Only approved applicants and allowlisted users can access Beta."
+                  },
+                style = SystemFontCaption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Box(
+              modifier = Modifier.widthIn(min = 56.dp),
+              contentAlignment = Alignment.CenterEnd,
+            ) {
+              ForgeSwitch(
+                checked = activeControl.closedBetaOpenMode,
+                onCheckedChange = { openMode ->
+                  if (openMode && !activeControl.closedBetaOpenMode) {
+                    showOpenCbConfirmDialog = true
+                  } else if (!openMode && activeControl.closedBetaOpenMode) {
+                    onUpdateTrackControl(selectedDevice, selectedRegion) { curr ->
+                      curr.copy(closedBetaOpenMode = false)
+                    }
+                  }
+                },
+                modifier = Modifier.testTag("toggle_open_cb_mode"),
+              )
+            }
+          }
         }
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -696,8 +783,16 @@ internal fun DeveloperBetaApplicationsCard(
         // Manual Selected Users / Allowlist Manager
         HorizontalDivider(color = closedStatusColor.copy(alpha = 0.2f))
         Text(
-          text = "Selected Approved Users (${activeControl.closedBetaAllowlist.size})",
+          text =
+            if (activeControl.closedBetaOpenMode) {
+              "Saved Allowlist (${activeControl.closedBetaAllowlist.size} • paused during Open CB)"
+            } else {
+              "Selected Approved Users (${activeControl.closedBetaAllowlist.size})"
+            },
           style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          color =
+            if (activeControl.closedBetaOpenMode) MaterialTheme.colorScheme.onSurfaceVariant
+            else MaterialTheme.colorScheme.onSurface,
         )
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -707,6 +802,7 @@ internal fun DeveloperBetaApplicationsCard(
           ForgeTextField(
             value = allowlistInput,
             onValueChange = { allowlistInput = it },
+            enabled = !activeControl.closedBetaOpenMode,
             label = { Text("Add user ID, @handle, or email") },
             singleLine = true,
             modifier = Modifier.weight(1f).testTag("closed_beta_allowlist_input"),
@@ -719,7 +815,7 @@ internal fun DeveloperBetaApplicationsCard(
                 allowlistInput = ""
               }
             },
-            enabled = allowlistInput.isNotBlank(),
+            enabled = !activeControl.closedBetaOpenMode && allowlistInput.isNotBlank(),
             contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.testTag("closed_beta_allowlist_add_button"),
           ) {

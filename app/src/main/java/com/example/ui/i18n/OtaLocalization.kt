@@ -116,6 +116,9 @@ data class OtaStrings(
   val resUpToDateTitle: String,
   val resUpToDateSub: String,
   val resUnavailableTitle: String,
+  val alternateTrackActiveTitle: String,
+  val alternateTrackActiveSub: String,
+  val switchTrackBtn: String,
 )
 
 object OtaLocalization {
@@ -215,6 +218,9 @@ object OtaLocalization {
       resUpToDateTitle = "System Up to Date",
       resUpToDateSub = "Your phone is already on the latest available software.",
       resUnavailableTitle = "Update Unavailable",
+      alternateTrackActiveTitle = "Updates Active on %s",
+      alternateTrackActiveSub = "No builds on the current track yet. Switch to view active %s releases.",
+      switchTrackBtn = "Switch to %s",
     )
 
   val urdu =
@@ -313,6 +319,9 @@ object OtaLocalization {
       resUpToDateTitle = "سسٹم اپ ٹو ڈیٹ ہے",
       resUpToDateSub = "آپ کا فون پہلے ہی جدید ترین سافٹ ویئر پر ہے۔",
       resUnavailableTitle = "اپ ڈیٹ دستیاب نہیں",
+      alternateTrackActiveTitle = "%s پر اپ ڈیٹس فعال ہیں",
+      alternateTrackActiveSub = "موجودہ ٹریک پر ابھی کوئی بلڈ نہیں ہے۔ فعال %s ریلیزز دیکھنے کے لیے سوئچ کریں۔",
+      switchTrackBtn = "%s پر جائیں",
     )
 
   val chinese =
@@ -411,6 +420,9 @@ object OtaLocalization {
       resUpToDateTitle = "系统已是最新",
       resUpToDateSub = "您的手机已运行最新可用版本。",
       resUnavailableTitle = "更新暂不可用",
+      alternateTrackActiveTitle = "%s 频道有可用更新",
+      alternateTrackActiveSub = "当前频道暂无版本，切换至 %s 查看已发布的更新。",
+      switchTrackBtn = "切换至 %s",
     )
 
   fun forLocale(locale: AppLocale): OtaStrings =

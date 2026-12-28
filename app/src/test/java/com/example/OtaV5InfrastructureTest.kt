@@ -47,11 +47,16 @@ class OtaV5InfrastructureTest {
 
   @Test
   fun unifiedV5VersionConstantsMatchAcrossAppAndSchema() {
-    assertEquals(5, OtaV5Version.APP_VERSION_CODE)
-    assertEquals("5.0.0", OtaV5Version.APP_VERSION_NAME)
-    assertEquals("5.0", OtaV5Version.DISPLAY_VERSION)
-    assertEquals("v5", OtaV5Version.RELEASE_LABEL)
+    assertEquals(5, OtaV5Version.MAJOR_VERSION)
+    assertEquals(2, OtaV5Version.SERVICE_PACK)
+    assertEquals("SP2", OtaV5Version.SERVICE_PACK_LABEL)
+    assertEquals(502, OtaV5Version.APP_VERSION_CODE)
+    assertEquals("5.SP2", OtaV5Version.APP_VERSION_NAME)
+    assertEquals("5.SP2", OtaV5Version.DISPLAY_VERSION)
+    assertEquals("v5.SP2", OtaV5Version.RELEASE_LABEL)
     assertEquals(5, OtaV5Version.SCHEMA_VERSION)
+    assertEquals("5.SP3", OtaV5Version.formatServicePackVersion(5, 3))
+    assertEquals(503, OtaV5Version.computeVersionCode(5, 3))
     assertEquals(OtaV5Version.DISPLAY_VERSION, OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
   }
 

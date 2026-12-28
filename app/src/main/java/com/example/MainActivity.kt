@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -355,7 +356,9 @@ fun OtaForgeRootScreen(
                       modifier = Modifier.weight(1f),
                     ) {
                       OtaForgeBrandMark(size = 34.dp)
-                      Column {
+                      Column(
+                        modifier = Modifier.weight(1f).padding(vertical = 2.dp),
+                      ) {
                         val s = com.example.ui.i18n.LocalOtaStrings.current
                         Text(
                           text = s.appTitle,
@@ -370,7 +373,7 @@ fun OtaForgeRootScreen(
                             else -> s.stableTrack
                           }
                         Text(
-                          text = "$activeTrackLabel • ${s.systemUpdatesSubtitle}",
+                          text = activeTrackLabel,
                           style = MaterialTheme.typography.labelSmall,
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           maxLines = 1,
@@ -380,16 +383,6 @@ fun OtaForgeRootScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                       val s = com.example.ui.i18n.LocalOtaStrings.current
-                      ForgeIconButton(
-                        onClick = viewModel::openWhatsNew,
-                        glowColor = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("user_whats_new_button"),
-                      ) {
-                        Icon(
-                          imageVector = Icons.Filled.AutoAwesome,
-                          contentDescription = s.whatsNew,
-                        )
-                      }
                       ForgeIconButton(
                         onClick = viewModel::toggleDarkTheme,
                         glowColor = MaterialTheme.colorScheme.primary,
@@ -421,9 +414,19 @@ fun OtaForgeRootScreen(
                             contentDescription = s.moreOptions,
                           )
                         }
+                        val menuContainerColor =
+                          if (isDarkTheme) Color(0xFF0E1729) else Color(0xFFF8FAFF)
+                        val menuBorderColor =
+                          if (isDarkTheme) Color.White.copy(alpha = 0.16f)
+                          else Color(0xFF0F172A).copy(alpha = 0.12f)
                         DropdownMenu(
                           expanded = showUserOverflowMenu,
                           onDismissRequest = { showUserOverflowMenu = false },
+                          containerColor = menuContainerColor,
+                          tonalElevation = 8.dp,
+                          shadowElevation = 14.dp,
+                          shape = ForgeShapeTokens.Medium,
+                          border = BorderStroke(1.dp, menuBorderColor),
                           modifier = Modifier.testTag("user_overflow_menu"),
                         ) {
                           val menuStrings = com.example.ui.i18n.LocalOtaStrings.current
@@ -553,6 +556,26 @@ fun OtaForgeRootScreen(
                               }
                             },
                             modifier = Modifier.testTag("user_menu_beta"),
+                          )
+                          HorizontalDivider()
+                          DropdownMenuItem(
+                            text = {
+                              Text(
+                                text = "${menuStrings.whatsNew} (v${com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION})",
+                                style = MaterialTheme.typography.bodyMedium,
+                              )
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              showUserOverflowMenu = false
+                              viewModel.openWhatsNew()
+                            },
+                            modifier = Modifier.testTag("user_whats_new_button"),
                           )
                         }
                       }

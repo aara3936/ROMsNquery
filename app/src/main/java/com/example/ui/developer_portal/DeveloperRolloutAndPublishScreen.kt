@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -166,6 +167,29 @@ fun DeveloperRolloutAndPublishScreen(
   val allStagedReleases =
     stagedList.flatMap { manifest -> manifest.releases.map { manifest.path to it } }
   val flatReleases = allStagedReleases.map { it.second }
+  val activeManifestSchema =
+    activeManifest?.let {
+      it.schemaValidation ?: OtaJsonSchemaValidator.validateManifest(it.editableJson)
+    }
+  val hasDeltaWithoutFullFallback =
+    activeManifest?.releases?.let { rels ->
+      rels.any { it.packageType == com.example.data.model.PackageType.INCREMENTAL } &&
+        rels.none { it.packageType == com.example.data.model.PackageType.FULL || it.fromIncremental.trim() == "*" }
+    } == true
+  val publishBlockerReason: String? =
+    when {
+      !admin.hasSavedToken -> "Read-Only mode: save a GitHub write token in Setup to commit or expand live releases."
+      activeManifest?.jsonParseError != null -> "Fix JSON syntax error in ${activeManifest.path} before publishing."
+      activeManifestSchema != null && !activeManifestSchema.isValid ->
+        activeManifestSchema.errors.firstOrNull() ?: "Schema validation failed. Fix errors above before publishing."
+      hasDeltaWithoutFullFallback -> "Missing Full ROM (*) fallback for this delta manifest. Add a Full ROM before publishing."
+      else -> null
+    }
+  val anyManifestInvalid =
+    stagedList.any { m ->
+      m.jsonParseError != null ||
+        !(m.schemaValidation ?: OtaJsonSchemaValidator.validateManifest(m.editableJson)).isValid
+    }
 
   val activeDevicesCount = admin.devices.size
   val activeRegionsCount = admin.regions.count { it.isActive }
@@ -490,7 +514,7 @@ fun DeveloperRolloutAndPublishScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+              Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Enable Opt-In Rollout Telemetry", style = MaterialTheme.typography.bodyMedium)
                 Text(
                   text = "Sends anonymous build/status verification counts only when enabled.",
@@ -498,11 +522,16 @@ fun DeveloperRolloutAndPublishScreen(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
-              ForgeSwitch(
-                checked = telemetryOptIn,
-                onCheckedChange = { telemetryOptIn = it },
-                modifier = Modifier.testTag("telemetry_optin_switch"),
-              )
+              Box(
+                modifier = Modifier.widthIn(min = 56.dp),
+                contentAlignment = Alignment.CenterEnd,
+              ) {
+                ForgeSwitch(
+                  checked = telemetryOptIn,
+                  onCheckedChange = { telemetryOptIn = it },
+                  modifier = Modifier.testTag("telemetry_optin_switch"),
+                )
+              }
             }
             Spacer(modifier = Modifier.height(8.dp))
             ForgeTextField(
@@ -733,12 +762,27 @@ fun DeveloperRolloutAndPublishScreen(
             Spacer(modifier = Modifier.height(8.dp))
             ForgeButton(
               onClick = onCommitAll,
-              enabled = !admin.isSyncingGitHub,
+              enabled = !admin.isSyncingGitHub && admin.hasSavedToken && !anyManifestInvalid,
               modifier = Modifier.fillMaxWidth().testTag("commit_all_button"),
             ) {
               Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Commit All Staged (${stagedList.size})", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text(
+                text =
+                  if (!admin.hasSavedToken) "Read-Only (Token Required)"
+                  else "Commit All Staged (${stagedList.size})",
+                maxLines = 2,
+              )
+            }
+            if (!admin.hasSavedToken || anyManifestInvalid) {
+              Spacer(modifier = Modifier.height(4.dp))
+              Text(
+                text =
+                  if (!admin.hasSavedToken) "Save a GitHub write token in Setup to enable batch commits."
+                  else "One or more staged manifests have validation errors.",
+                style = MaterialTheme.typography.labelSmall,
+                color = StatusAmber,
+              )
             }
           }
 
@@ -856,10 +900,17 @@ fun DeveloperRolloutAndPublishScreen(
                   )
                   Text(
                     text =
-                      if (schemaValidation.isValid) "Safety Check Passed (Ready to Publish)"
-                      else "Action Needed Before Publish (${schemaValidation.errors.size})",
+                      when {
+                        schemaValidation.isValid && !hasDeltaWithoutFullFallback && admin.hasSavedToken ->
+                          "Ready to Publish"
+                        !schemaValidation.isValid ->
+                          "Action Needed (${schemaValidation.errors.size})"
+                        hasDeltaWithoutFullFallback -> "Fallback Missing"
+                        else -> "Read-Only (Token Required)"
+                      },
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = schemaColor,
+                    color = if (publishBlockerReason == null) StatusEmerald else StatusAmber,
+                    maxLines = 2,
                   )
                 }
                 schemaValidation.errors.forEach { err ->
@@ -1011,10 +1062,7 @@ fun DeveloperRolloutAndPublishScreen(
                 }
               }
               val commitInteraction = remember { MutableInteractionSource() }
-              val canCommit =
-                !admin.isSyncingGitHub &&
-                  activeManifest.jsonParseError == null &&
-                  schemaValidation.isValid
+              val canCommit = !admin.isSyncingGitHub && publishBlockerReason == null
               ForgeButton(
                 onClick = { onCommitManifest(activeManifest.path) },
                 enabled = canCommit,
@@ -1024,8 +1072,21 @@ fun DeveloperRolloutAndPublishScreen(
               ) {
                 Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Commit to GitHub", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                  text = if (!admin.hasSavedToken) "Read-Only" else "Commit to GitHub",
+                  maxLines = 1,
+                  softWrap = false,
+                )
               }
+            }
+            if (publishBlockerReason != null) {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = "Blocked: $publishBlockerReason",
+                style = MaterialTheme.typography.bodySmall,
+                color = StatusAmber,
+                modifier = Modifier.testTag("commit_blocker_reason"),
+              )
             }
           }
         }
@@ -1057,13 +1118,14 @@ fun DeveloperRolloutAndPublishScreen(
           } else {
             ForgeButton(
               onClick = onPromoteAllWaves,
+              enabled = publishBlockerReason == null && !admin.isSyncingGitHub,
               glowColor = StatusEmerald,
               colors = ButtonDefaults.buttonColors(containerColor = StatusEmerald),
               modifier = Modifier.fillMaxWidth().testTag("promote_all_waves_button"),
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Expand All Active Releases Next Wave", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text("Expand All Waves", maxLines = 2)
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1075,7 +1137,7 @@ fun DeveloperRolloutAndPublishScreen(
             ) {
               Icon(Icons.Filled.Dangerous, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
-              Text("Emergency Stop ALL Staged Releases", maxLines = 1, overflow = TextOverflow.Ellipsis)
+              Text("Stop All Staged", maxLines = 2)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1090,17 +1152,16 @@ fun DeveloperRolloutAndPublishScreen(
             Spacer(modifier = Modifier.height(6.dp))
             ForgeOutlinedButton(
               onClick = { showHaltAllConfirmDialog = true },
-              enabled = !admin.isSyncingGitHub && b.device.isNotBlank(),
+              enabled = !admin.isSyncingGitHub && admin.hasSavedToken && b.device.isNotBlank(),
               glowColor = StatusCoral,
               modifier = Modifier.fillMaxWidth().testTag("halt_build_all_regions_button"),
             ) {
               Icon(Icons.Filled.Dangerous, contentDescription = null, tint = StatusCoral, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = "Halt Build Across All Active Regions (${admin.regions.count { it.isActive }})",
+                text = "Halt Across All Regions (${admin.regions.count { it.isActive }})",
                 color = StatusCoral,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
               )
             }
 
@@ -1234,6 +1295,7 @@ fun DeveloperRolloutAndPublishScreen(
           ) {
             ForgeButton(
               onClick = { onPromoteSlab(path, rel.releaseId) },
+              enabled = publishBlockerReason == null && !admin.isSyncingGitHub,
               glowColor = StatusEmerald,
               colors = ButtonDefaults.buttonColors(containerColor = StatusEmerald),
               contentPadding = PaddingValues(horizontal = 12.dp),
@@ -1241,7 +1303,7 @@ fun DeveloperRolloutAndPublishScreen(
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Expand -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}", maxLines = 1)
+              Text("Expand -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}", maxLines = 1, softWrap = false)
             }
             val switchColor = if (isHalted) StatusEmerald else StatusCoral
             ForgeButton(
