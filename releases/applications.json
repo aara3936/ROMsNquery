@@ -1,10 +1,28 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-28T15:49:10Z",
+  "updated_at": "2026-12-29T11:09:25Z",
   "track_controls": [
     {
       "device": "clx1",
       "region": "global",
+      "early_access": {
+        "enabled": false,
+        "published": true,
+        "locked": true
+      },
+      "closed_beta": {
+        "enabled": true,
+        "published": false,
+        "locked": true,
+        "open_mode": true,
+        "accepting_applications": true,
+        "allowlist": []
+      },
+      "updated_at": "2026-12-29T11:09:20Z"
+    },
+    {
+      "device": "clx1",
+      "region": "in",
       "early_access": {
         "enabled": false,
         "published": false,
@@ -12,31 +30,13 @@
       },
       "closed_beta": {
         "enabled": true,
-        "published": false,
-        "locked": true,
-        "open_mode": false,
-        "accepting_applications": true,
-        "allowlist": []
-      },
-      "updated_at": "2026-12-28T15:49:08Z"
-    },
-    {
-      "device": "clx1",
-      "region": "in",
-      "early_access": {
-        "enabled": true,
         "published": true,
-        "locked": false
-      },
-      "closed_beta": {
-        "enabled": true,
-        "published": false,
-        "locked": true,
+        "locked": false,
         "open_mode": false,
         "accepting_applications": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-28T10:35:10Z"
+      "updated_at": "2026-12-29T11:07:22Z"
     },
     {
       "device": "hnnic-m1",
