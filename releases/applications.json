@@ -1,6 +1,6 @@
 {
   "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-29T12:35:28Z",
+  "updated_at": "2026-12-29T12:36:20Z",
   "track_controls": [
     {
       "device": "clx1",
@@ -11,13 +11,13 @@
         "locked": false
       },
       "closed_beta": {
-        "enabled": true,
+        "enabled": false,
         "published": true,
-        "locked": false,
-        "open_mode": false,
+        "locked": true,
+        "open_mode": true,
         "allowlist": []
       },
-      "updated_at": "2026-12-29T12:35:25Z"
+      "updated_at": "2026-12-29T12:35:58Z"
     },
     {
       "device": "clx1",
@@ -85,10 +85,10 @@
     "contact_label": "Email or Tester Handle (Optional if either provided)",
     "show_note": true,
     "require_note": true,
-    "note_label": "Optional Note",
+    "note_label": "Must assume",
     "consent_text": "I understand Closed Beta software is pre-release and downloads follow track access rules.",
     "require_consent": true,
-    "updated_at": "2026-12-29T12:34:06Z"
+    "updated_at": "2026-12-29T12:36:10Z"
   },
   "deleted_ids": [
     "a6x",
