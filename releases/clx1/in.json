@@ -58,7 +58,7 @@
       "end_percent": 100
     },
     "schedule_mode": "immediate",
-    "status": "active",
+    "status": "paused",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
     "url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
@@ -71,8 +71,48 @@
       "changelog": "First Build for NextOS"
     },
     "user_download": {
-      "available": true,
+      "available": false,
       "title": "ROS6(Beta) • 5 (INCREMENTAL OTA)",
+      "file_name": "7529c132bcc148eba3535916657b5045.zip",
+      "direct_url": "",
+      "size_bytes": 1372669,
+      "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0",
+      "unavailable_reason": "Release status is Paused"
+    }
+  },
+  {
+    "release_id": "clx1-in-full-full-to-12",
+    "build_id": "AP3A.261205.001",
+    "device": "clx1",
+    "region": "in",
+    "channel": "cb",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "12",
+    "android_version": "15",
+    "security_patch": "2026-12-05",
+    "rom_version": "ForgeOS 3.2",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
+    "size": 1372669,
+    "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0",
+    "download": {
+      "url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
+      "size": 1372669,
+      "sha256": "059ef0769b9b7fa3f8dad59de746043d644e95507a304c8b73b961ac5f1df4d0"
+    },
+    "user_download": {
+      "available": true,
+      "title": "ForgeOS 3.2 • 12 (FULL ROM)",
       "file_name": "7529c132bcc148eba3535916657b5045.zip",
       "direct_url": "https://gauss-componentotamanual.allawnofs.com/remove-a1d739ef155aaae054c8b996ac4a6d97/component-ota/22/10/15/7529c132bcc148eba3535916657b5045.zip",
       "size_bytes": 1372669,
