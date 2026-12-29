@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.otaforge.krmvxq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 109
-    versionName = "5(SP6)"
+    versionCode = 110
+    versionName = "V5(SP10)"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

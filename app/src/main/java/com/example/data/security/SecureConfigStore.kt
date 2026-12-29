@@ -86,6 +86,7 @@ class SecureConfigStore(private val context: Context) {
     val ENCRYPTED_GEMINI_API_KEY = stringPreferencesKey("gemini_encrypted_api_key")
     val GEMINI_API_BASE_URL = stringPreferencesKey("gemini_api_base_url")
     val AI_SELECTED_MODEL = stringPreferencesKey("ai_selected_model")
+    val AI_MODEL_SELECTION_MODE = stringPreferencesKey("ai_model_selection_mode")
     val AI_MEMORIES_JSON = stringPreferencesKey("ai_memories_json")
     val AI_CHAT_HISTORY_JSON = stringPreferencesKey("ai_chat_history_json")
     val BETA_APPLICATIONS_JSON = stringPreferencesKey("beta_applications_json")
@@ -427,6 +428,15 @@ class SecureConfigStore(private val context: Context) {
       context.otaDataStore.edit { prefs -> prefs[Keys.AI_SELECTED_MODEL] = normalized }
     }
     return normalized
+  }
+
+  suspend fun saveAiModelSelectionMode(mode: com.example.data.ai.AiModelSelectionMode) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.AI_MODEL_SELECTION_MODE] = mode.wireValue }
+  }
+
+  suspend fun loadAiModelSelectionMode(): com.example.data.ai.AiModelSelectionMode {
+    val raw = context.otaDataStore.data.first()[Keys.AI_MODEL_SELECTION_MODE]
+    return com.example.data.ai.AiModelSelectionMode.fromWire(raw)
   }
 
   suspend fun saveAiMemories(memories: List<AiMemoryItem>) {

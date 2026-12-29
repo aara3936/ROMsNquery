@@ -5097,6 +5097,9 @@ class OtaForgeViewModel(application: Application) : AndroidViewModel(application
 
   fun selectAiModel(model: String) = aiHandler.selectModel(model)
 
+  fun setAiModelSelectionMode(mode: com.example.data.ai.AiModelSelectionMode) =
+    aiHandler.setModelSelectionMode(mode)
+
   fun saveAndTestAiApiKey() = aiHandler.saveAndTestApiKey()
 
   fun clearAiApiKey() = aiHandler.clearApiKey()

@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -49,12 +50,25 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -101,6 +115,7 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
+import com.example.ui.i18n.LocalOtaStrings
 import com.example.ui.theme.forgeScreenTransition
 import com.example.ui.theme.forgeSpring
 import com.example.ui.theme.forgeTabTransition
@@ -108,33 +123,22 @@ import com.example.ui.user_portal.openExternalUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class WorkspacePane(
-  val label: String,
+private enum class DevPrimaryTab(
   val icon: ImageVector,
-  val mappedSection: DeveloperSection?,
+  val selectedIcon: ImageVector,
   val testTag: String,
 ) {
-  SYNC("Sync/Publish", Icons.Filled.Sync, DeveloperSection.SETUP, "ws_nav_sync"),
-  PROFILES("Devices", Icons.Filled.Devices, DeveloperSection.DEVICES, "ws_nav_profiles"),
-  BETA_GATE("Beta Service", Icons.Filled.HealthAndSafety, DeveloperSection.HEALTH, "ws_nav_beta_gate"),
-  RELEASE_QUEUE("Releases", Icons.Filled.RocketLaunch, DeveloperSection.ROLLOUT, "ws_nav_release_queue"),
-  LOGS("Logs", Icons.Filled.Terminal, null, "ws_nav_logs"),
-}
-
-private enum class WorkspaceSubTool(
-  val label: String,
-  val icon: ImageVector,
-  val section: DeveloperSection,
-  val testTag: String,
-) {
-  BUILD("Build", Icons.Filled.Build, DeveloperSection.AUTHORING, "ws_nav_build"),
-  SEARCH("Query & Check", Icons.Filled.Search, DeveloperSection.QUERIES, "ws_nav_search"),
+  RELEASES(Icons.Outlined.RocketLaunch, Icons.Filled.RocketLaunch, "ws_nav_release_queue"),
+  DEVICES(Icons.Outlined.Devices, Icons.Filled.Devices, "ws_nav_profiles"),
+  BETA(Icons.Outlined.HealthAndSafety, Icons.Filled.HealthAndSafety, "ws_nav_beta_gate"),
+  CHECK(Icons.Outlined.Search, Icons.Filled.Search, "ws_nav_search"),
+  HUB(Icons.Outlined.Settings, Icons.Filled.Settings, "ws_nav_hub"),
 }
 
 /**
- * Dedicated full-width Developer Mode shell replacing all legacy floating bars and card chrome.
- * Features a fixed left rail on wide displays, a fixed top workspace rail on compact phones,
- * 5 grouped sections (Sync, Profiles, Beta Gate, Release Queue, Logs), and embedded diagnostics.
+ * Dedicated full-width Developer Mode shell with 5 clear localized tabs (Releases, Devices, Beta, Check, Hub):
+ * - Phones (< 720dp): Thumb-friendly bottom NavigationBar, clean top bar with overflow menu, and grouped sub-tabs.
+ * - Tablets/Wide (>= 720dp): Collapsible left NavigationRail with full ripples and grouped sub-tabs.
  */
 @Composable
 fun DeveloperPortalShell(
@@ -176,9 +180,11 @@ fun DeveloperPortalShell(
         }
       }
 
+      val strings = LocalOtaStrings.current
       val config = uiState.gitHubConfig
       var railExpanded by remember { mutableStateOf(true) }
       var showLogsPane by remember { mutableStateOf(false) }
+      var showOverflowMenu by remember { mutableStateOf(false) }
 
       val unsavedCount = admin.stagedManifests.values.count { it.hasUnsavedChanges }
       val pendingBetaCount =
@@ -195,29 +201,136 @@ fun DeveloperPortalShell(
       val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
       val diagnosticClassification by viewModel.diagnosticClassification.collectAsStateWithLifecycle()
 
-      val activePane: WorkspacePane? =
+      val activeTab: DevPrimaryTab =
         when {
-          showLogsPane -> WorkspacePane.LOGS
-          admin.section == DeveloperSection.SETUP -> WorkspacePane.SYNC
-          admin.section == DeveloperSection.DEVICES -> WorkspacePane.PROFILES
-          admin.section == DeveloperSection.HEALTH -> WorkspacePane.BETA_GATE
-          admin.section == DeveloperSection.ROLLOUT -> WorkspacePane.RELEASE_QUEUE
+          showLogsPane -> DevPrimaryTab.HUB
+          admin.section == DeveloperSection.AUTHORING || admin.section == DeveloperSection.ROLLOUT -> DevPrimaryTab.RELEASES
+          admin.section == DeveloperSection.DEVICES -> DevPrimaryTab.DEVICES
+          admin.section == DeveloperSection.HEALTH -> DevPrimaryTab.BETA
+          admin.section == DeveloperSection.QUERIES -> DevPrimaryTab.CHECK
+          else -> DevPrimaryTab.HUB
+        }
+
+      fun tabLabel(tab: DevPrimaryTab): String =
+        when (tab) {
+          DevPrimaryTab.RELEASES -> strings.devTabReleases
+          DevPrimaryTab.DEVICES -> strings.devTabDevices
+          DevPrimaryTab.BETA -> strings.devTabBeta
+          DevPrimaryTab.CHECK -> strings.devTabCheck
+          DevPrimaryTab.HUB -> strings.devTabHub
+        }
+
+      fun tabBadge(tab: DevPrimaryTab): Int? =
+        when (tab) {
+          DevPrimaryTab.RELEASES -> unsavedCount.takeIf { it > 0 }
+          DevPrimaryTab.BETA -> pendingBetaCount.takeIf { it > 0 }
+          DevPrimaryTab.HUB -> diagnosticLogs.size.takeIf { it > 0 }
           else -> null
         }
 
-      val selectPane: (WorkspacePane) -> Unit = { pane ->
-        if (pane == WorkspacePane.LOGS) {
-          showLogsPane = true
-        } else {
-          showLogsPane = false
-          pane.mappedSection?.let(viewModel::setDeveloperSection)
+      val selectTab: (DevPrimaryTab) -> Unit = { tab ->
+        showLogsPane = false
+        when (tab) {
+          DevPrimaryTab.RELEASES ->
+            if (admin.section != DeveloperSection.AUTHORING && admin.section != DeveloperSection.ROLLOUT) {
+              viewModel.setDeveloperSection(DeveloperSection.ROLLOUT)
+            }
+          DevPrimaryTab.DEVICES -> viewModel.setDeveloperSection(DeveloperSection.DEVICES)
+          DevPrimaryTab.BETA -> viewModel.setDeveloperSection(DeveloperSection.HEALTH)
+          DevPrimaryTab.CHECK -> viewModel.setDeveloperSection(DeveloperSection.QUERIES)
+          DevPrimaryTab.HUB ->
+            if (admin.section != DeveloperSection.SETUP && admin.section != DeveloperSection.ASSISTANT) {
+              viewModel.setDeveloperSection(DeveloperSection.SETUP)
+            }
         }
       }
 
-      val selectSubTool: (WorkspaceSubTool) -> Unit = { tool ->
+      val openLogs: () -> Unit = { showLogsPane = true }
+      val openSync: () -> Unit = {
         showLogsPane = false
-        viewModel.setDeveloperSection(tool.section)
+        viewModel.setDeveloperSection(DeveloperSection.SETUP)
       }
+
+      val navItems =
+        DevPrimaryTab.entries.map { tab ->
+          DevNavItemSpec(
+            key = tab.name,
+            label = tabLabel(tab),
+            icon = tab.icon,
+            selectedIcon = tab.selectedIcon,
+            selected = activeTab == tab,
+            badgeCount = tabBadge(tab),
+            testTag = tab.testTag,
+            onClick = { selectTab(tab) },
+          )
+        }
+
+      val subTabItems: List<DevNavItemSpec> =
+        when (activeTab) {
+          DevPrimaryTab.RELEASES ->
+            listOf(
+              DevNavItemSpec(
+                key = "build",
+                label = strings.devSubBuild,
+                icon = Icons.Outlined.Build,
+                selectedIcon = Icons.Filled.Build,
+                selected = !showLogsPane && admin.section == DeveloperSection.AUTHORING,
+                testTag = "ws_nav_build",
+                onClick = {
+                  showLogsPane = false
+                  viewModel.setDeveloperSection(DeveloperSection.AUTHORING)
+                },
+              ),
+              DevNavItemSpec(
+                key = "rollout",
+                label = strings.devSubRollout,
+                icon = Icons.Outlined.RocketLaunch,
+                selectedIcon = Icons.Filled.RocketLaunch,
+                selected = !showLogsPane && admin.section == DeveloperSection.ROLLOUT,
+                badgeCount = unsavedCount.takeIf { it > 0 },
+                testTag = "ws_sub_rollout",
+                onClick = {
+                  showLogsPane = false
+                  viewModel.setDeveloperSection(DeveloperSection.ROLLOUT)
+                },
+              ),
+            )
+          DevPrimaryTab.HUB ->
+            listOf(
+              DevNavItemSpec(
+                key = "sync",
+                label = strings.devSubSync,
+                icon = Icons.Outlined.Sync,
+                selectedIcon = Icons.Filled.Sync,
+                selected = !showLogsPane && admin.section == DeveloperSection.SETUP,
+                testTag = "ws_nav_sync",
+                onClick = openSync,
+              ),
+              DevNavItemSpec(
+                key = "logs",
+                label = strings.devSubLogs,
+                icon = Icons.Outlined.Terminal,
+                selectedIcon = Icons.Filled.Terminal,
+                selected = showLogsPane,
+                badgeCount = diagnosticLogs.size.takeIf { it > 0 },
+                testTag = "ws_nav_logs",
+                onClick = openLogs,
+              ),
+              DevNavItemSpec(
+                key = "ai",
+                label = strings.devSubAi,
+                icon = Icons.Outlined.AutoAwesome,
+                selectedIcon = Icons.Filled.AutoAwesome,
+                selected = !showLogsPane && admin.section == DeveloperSection.ASSISTANT,
+                testTag = "ws_nav_ai",
+                onClick = {
+                  showLogsPane = false
+                  viewModel.setDeveloperSection(DeveloperSection.ASSISTANT)
+                },
+              ),
+            )
+          else -> emptyList()
+        }
 
       BoxWithConstraints(
         modifier = Modifier.fillMaxSize().background(palette.canvas),
@@ -229,6 +342,14 @@ fun DeveloperPortalShell(
           containerColor = palette.canvas,
           contentWindowInsets = WindowInsets.safeDrawing,
           snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+          bottomBar = {
+            if (!isWide) {
+              DevWorkspaceBottomNavBar(
+                items = navItems,
+                palette = palette,
+              )
+            }
+          },
           topBar = {
             Column(
               modifier =
@@ -292,7 +413,7 @@ fun DeveloperPortalShell(
                       buildString {
                         append(OtaV5Version.RELEASE_LABEL)
                         append(" • ")
-                        append(activePane?.label ?: admin.section.label)
+                        append(tabLabel(activeTab))
                         if (!admin.hasSavedToken) append(" • Read-Only")
                       },
                     style = MaterialTheme.typography.labelSmall,
@@ -344,121 +465,165 @@ fun DeveloperPortalShell(
                   }
                 }
 
-                ForgeIconButton(
-                  onClick = { selectPane(WorkspacePane.LOGS) },
-                  modifier = Modifier.testTag("dev_open_diagnostics_topbar_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Terminal,
-                    contentDescription = "Open Logs & Root Cause",
-                    tint = if (showLogsPane) palette.accent else palette.onSurface,
-                  )
-                }
-                ForgeIconButton(
-                  onClick = { selectPane(WorkspacePane.SYNC) },
-                  modifier = Modifier.testTag("dev_open_setup_topbar_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Sync,
-                    contentDescription = "Open Sync & Setup",
-                    tint = if (activePane == WorkspacePane.SYNC) palette.accent else palette.onSurface,
-                  )
-                }
-                ForgeIconButton(
-                  onClick = onOpenGuide,
-                  modifier = Modifier.testTag("dev_open_guide_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                    contentDescription = "Open Required Reading",
-                    tint = palette.onSurface,
-                  )
-                }
-                ForgeIconButton(
-                  onClick = onToggleTheme,
-                  modifier = Modifier.testTag("dev_toggle_theme"),
-                ) {
-                  Icon(
-                    imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                    contentDescription = "Toggle theme",
-                    tint = palette.onSurface,
-                  )
-                }
-                ForgeIconButton(
-                  onClick = { viewModel.lockDeveloperPortal("Developer Mode locked manually") },
-                  modifier = Modifier.testTag("dev_lock_portal_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = "Lock Developer Mode",
-                    tint = palette.onSurface,
-                  )
-                }
-                ForgeIconButton(
-                  onClick = { viewModel.navigateToPortal(PortalRoute.ENTRY) },
-                  modifier = Modifier.testTag("dev_switch_portal_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                    contentDescription = "Switch Portal",
-                    tint = palette.onSurface,
-                  )
+                if (isWide) {
+                  ForgeIconButton(
+                    onClick = openLogs,
+                    modifier = Modifier.testTag("dev_open_diagnostics_topbar_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Terminal,
+                      contentDescription = strings.devSubLogs,
+                      tint = if (showLogsPane) palette.accent else palette.onSurface,
+                    )
+                  }
+                  ForgeIconButton(
+                    onClick = openSync,
+                    modifier = Modifier.testTag("dev_open_setup_topbar_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Sync,
+                      contentDescription = strings.devSubSync,
+                      tint = if (!showLogsPane && admin.section == DeveloperSection.SETUP) palette.accent else palette.onSurface,
+                    )
+                  }
+                  ForgeIconButton(
+                    onClick = onOpenGuide,
+                    modifier = Modifier.testTag("dev_open_guide_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                      contentDescription = strings.devRequiredReading,
+                      tint = palette.onSurface,
+                    )
+                  }
+                  ForgeIconButton(
+                    onClick = onToggleTheme,
+                    modifier = Modifier.testTag("dev_toggle_theme"),
+                  ) {
+                    Icon(
+                      imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                      contentDescription = strings.toggleTheme,
+                      tint = palette.onSurface,
+                    )
+                  }
+                  ForgeIconButton(
+                    onClick = { viewModel.lockDeveloperPortal("Developer Mode locked manually") },
+                    modifier = Modifier.testTag("dev_lock_portal_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Lock,
+                      contentDescription = strings.devLockMode,
+                      tint = palette.onSurface,
+                    )
+                  }
+                  ForgeIconButton(
+                    onClick = { viewModel.navigateToPortal(PortalRoute.ENTRY) },
+                    modifier = Modifier.testTag("dev_switch_portal_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                      contentDescription = strings.switchPortal,
+                      tint = palette.onSurface,
+                    )
+                  }
+                } else {
+                  Box {
+                    ForgeIconButton(
+                      onClick = { showOverflowMenu = true },
+                      modifier = Modifier.testTag("dev_overflow_menu_button"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.MoreVert,
+                        contentDescription = strings.moreOptions,
+                        tint = palette.onSurface,
+                      )
+                    }
+                    DropdownMenu(
+                      expanded = showOverflowMenu,
+                      onDismissRequest = { showOverflowMenu = false },
+                    ) {
+                      DropdownMenuItem(
+                        text = { Text(strings.devRequiredReading) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
+                        onClick = {
+                          showOverflowMenu = false
+                          onOpenGuide()
+                        },
+                      )
+                      DropdownMenuItem(
+                        text = { Text(strings.toggleTheme) },
+                        leadingIcon = {
+                          Icon(
+                            if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                            contentDescription = null,
+                          )
+                        },
+                        onClick = {
+                          showOverflowMenu = false
+                          onToggleTheme()
+                        },
+                      )
+                      DropdownMenuItem(
+                        text = { Text(strings.devSubLogs) },
+                        leadingIcon = { Icon(Icons.Filled.Terminal, contentDescription = null) },
+                        onClick = {
+                          showOverflowMenu = false
+                          openLogs()
+                        },
+                      )
+                      DropdownMenuItem(
+                        text = { Text(strings.devSubSync) },
+                        leadingIcon = { Icon(Icons.Filled.Sync, contentDescription = null) },
+                        onClick = {
+                          showOverflowMenu = false
+                          openSync()
+                        },
+                      )
+                      HorizontalDivider()
+                      DropdownMenuItem(
+                        text = { Text(strings.devLockMode) },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        onClick = {
+                          showOverflowMenu = false
+                          viewModel.lockDeveloperPortal("Developer Mode locked manually")
+                        },
+                      )
+                      DropdownMenuItem(
+                        text = { Text(strings.switchPortal) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
+                        onClick = {
+                          showOverflowMenu = false
+                          viewModel.navigateToPortal(PortalRoute.ENTRY)
+                        },
+                      )
+                    }
+                  }
                 }
               }
 
-              // Fixed Top Workspace Rail on compact phones (replaces legacy floating bottom bar)
-              if (!isWide) {
+              // Compact segmented sub-tabs only for grouped tabs (Releases & Hub)
+              if (subTabItems.isNotEmpty()) {
                 HorizontalDivider(color = palette.hairline)
-                Row(
-                  modifier =
-                    Modifier
-                      .fillMaxWidth()
-                      .horizontalScroll(rememberScrollState())
-                      .padding(horizontal = 12.dp, vertical = 8.dp),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  WorkspacePane.entries.forEach { pane ->
-                    val badge =
-                      when (pane) {
-                        WorkspacePane.LOGS -> diagnosticLogs.size.takeIf { it > 0 }
-                        WorkspacePane.RELEASE_QUEUE -> unsavedCount.takeIf { it > 0 }
-                        WorkspacePane.BETA_GATE -> pendingBetaCount.takeIf { it > 0 }
-                        else -> null
-                      }
-                    DevWorkspaceTopPill(
-                      label = pane.label,
-                      icon = pane.icon,
-                      selected = activePane == pane,
-                      palette = palette,
-                      badgeCount = badge,
-                      onClick = { selectPane(pane) },
-                      testTag = pane.testTag,
-                    )
-                  }
-                  WorkspaceSubTool.entries.forEach { tool ->
-                    DevWorkspaceTopPill(
-                      label = tool.label,
-                      icon = tool.icon,
-                      selected = !showLogsPane && admin.section == tool.section,
-                      palette = palette,
-                      onClick = { selectSubTool(tool) },
-                      testTag = tool.testTag,
-                    )
-                  }
-                }
+                DevWorkspaceSubTabBar(
+                  items = subTabItems,
+                  palette = palette,
+                )
               }
-              HorizontalDivider(color = palette.hairline)
-              DevWorkspaceStatusStrip(
-                palette = palette,
-                devicesCount = admin.devices.size,
-                openTracksCount = openTracksCount,
-                pendingBetaCount = pendingBetaCount,
-                unsavedManifestsCount = unsavedCount,
-                hasSavedToken = admin.hasSavedToken,
-                isConnected = isConnected,
-                lastCommitLabel = lastCommitLabel,
-              )
+
+              // Show KPI status strip on wide screens or inside Releases & Hub to preserve vertical room on phones
+              if (isWide || activeTab == DevPrimaryTab.RELEASES || activeTab == DevPrimaryTab.HUB) {
+                HorizontalDivider(color = palette.hairline)
+                DevWorkspaceStatusStrip(
+                  palette = palette,
+                  devicesCount = admin.devices.size,
+                  openTracksCount = openTracksCount,
+                  pendingBetaCount = pendingBetaCount,
+                  unsavedManifestsCount = unsavedCount,
+                  hasSavedToken = admin.hasSavedToken,
+                  isConnected = isConnected,
+                  lastCommitLabel = lastCommitLabel,
+                )
+              }
               HorizontalDivider(color = palette.hairline)
             }
           },
@@ -525,47 +690,16 @@ fun DeveloperPortalShell(
                     )
                   }
 
-                  WorkspacePane.entries.forEach { pane ->
-                    val badge =
-                      when (pane) {
-                        WorkspacePane.LOGS -> diagnosticLogs.size.takeIf { it > 0 }
-                        WorkspacePane.RELEASE_QUEUE -> unsavedCount.takeIf { it > 0 }
-                        WorkspacePane.BETA_GATE -> pendingBetaCount.takeIf { it > 0 }
-                        else -> null
-                      }
+                  navItems.forEach { item ->
                     DevWorkspaceRailItem(
-                      label = pane.label,
-                      icon = pane.icon,
-                      selected = activePane == pane,
+                      label = item.label,
+                      icon = if (item.selected) item.selectedIcon else item.icon,
+                      selected = item.selected,
                       expanded = railExpanded,
                       palette = palette,
-                      badgeCount = badge,
-                      onClick = { selectPane(pane) },
-                      testTag = pane.testTag,
-                    )
-                  }
-
-                  HorizontalDivider(
-                    color = palette.hairline,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                  )
-                  if (railExpanded) {
-                    Text(
-                      text = "TOOLS",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = palette.onSurfaceMuted,
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                  }
-                  WorkspaceSubTool.entries.forEach { tool ->
-                    DevWorkspaceRailItem(
-                      label = tool.label,
-                      icon = tool.icon,
-                      selected = !showLogsPane && admin.section == tool.section,
-                      expanded = railExpanded,
-                      palette = palette,
-                      onClick = { selectSubTool(tool) },
-                      testTag = tool.testTag,
+                      badgeCount = item.badgeCount,
+                      onClick = item.onClick,
+                      testTag = item.testTag,
                     )
                   }
 
@@ -575,7 +709,7 @@ fun DeveloperPortalShell(
                     modifier = Modifier.padding(vertical = 8.dp),
                   )
                   DevWorkspaceRailItem(
-                    label = "Required Reading",
+                    label = strings.devRequiredReading,
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     selected = false,
                     expanded = railExpanded,
@@ -584,7 +718,7 @@ fun DeveloperPortalShell(
                     testTag = "sidebar_required_reading",
                   )
                   DevWorkspaceRailItem(
-                    label = "Lock Mode",
+                    label = strings.devLockMode,
                     icon = Icons.Filled.Lock,
                     selected = false,
                     expanded = railExpanded,
@@ -609,7 +743,7 @@ fun DeveloperPortalShell(
                 Modifier
                   .weight(1f)
                   .fillMaxHeight()
-                  .navigationBarsPadding(),
+                  .then(if (isWide) Modifier.navigationBarsPadding() else Modifier),
             ) {
               val contentKey = if (showLogsPane) "LOGS" else admin.section.name
               AnimatedContent(
@@ -853,6 +987,7 @@ fun DeveloperPortalShell(
                         onApiBaseUrlChange = viewModel::updateAiBaseUrlInput,
                         onToggleShowApiKey = viewModel::toggleShowAiApiKey,
                         onSelectModel = viewModel::selectAiModel,
+                        onSelectModelMode = viewModel::setAiModelSelectionMode,
                         onSaveAndTestKey = viewModel::saveAndTestAiApiKey,
                         onClearKey = viewModel::clearAiApiKey,
                         onSendMessage = viewModel::sendAiMessage,

@@ -451,17 +451,17 @@ class ExampleRobolectricTest {
     assertEquals("", reDecoded[1].modelUsed)
     assertEquals("Audit lava in India", reDecoded[0].text)
     assertEquals("All clear for lava/in.", reDecoded[1].text)
-    assertEquals("hydrogen-4-gemini", reDecoded[2].modelUsed)
+    assertEquals("gemini-3.5-flash-lite", reDecoded[2].modelUsed)
     assertEquals("Check x9 pk feed", reDecoded[2].text)
 
     val rawArr = org.json.JSONArray(reEncoded)
     assertFalse(rawArr.getJSONObject(0).has("modelUsed"))
     assertFalse(rawArr.getJSONObject(1).has("modelUsed"))
-    assertEquals("hydrogen-4-gemini", rawArr.getJSONObject(2).getString("modelUsed"))
+    assertEquals("gemini-3.5-flash-lite", rawArr.getJSONObject(2).getString("modelUsed"))
   }
 
   @Test
-  fun `gemini agent falls back from hydrogen-4-gemini 404 to gemini-3_5-flash-lite preserving history`() =
+  fun `gemini agent falls back in Auto mode from flash-lite 404 to hydrogen preserving history`() =
     runTest {
       val requestedPaths = mutableListOf<String>()
       var fallbackContentsJson: org.json.JSONArray? = null
@@ -474,18 +474,18 @@ class ExampleRobolectricTest {
               val path = req.url.encodedPath
               requestedPaths += path
 
-              if (path.contains("/models/hydrogen-4-gemini:generateContent")) {
+              if (path.contains("/models/gemini-3.5-flash-lite:generateContent")) {
                 Response.Builder()
                   .request(req)
                   .protocol(Protocol.HTTP_1_1)
                   .code(404)
                   .message("Not Found")
                   .body(
-                    """{"error":{"message":"Model hydrogen-4-gemini not found"}}"""
+                    """{"error":{"message":"Model gemini-3.5-flash-lite not found"}}"""
                       .toResponseBody("application/json".toMediaType())
                   )
                   .build()
-              } else if (path.contains("/models/gemini-3.5-flash-lite:generateContent")) {
+              } else if (path.contains("/models/gemini-4-hydrogen:generateContent")) {
                 val buf = Buffer()
                 req.body?.writeTo(buf)
                 fallbackContentsJson = JSONObject(buf.readUtf8()).getJSONArray("contents")
@@ -536,23 +536,66 @@ class ExampleRobolectricTest {
           systemInstruction = "System test",
           recentHistory = priorHistory,
           userPrompt = "New hydrogen prompt",
+          selectionMode = com.example.data.ai.AiModelSelectionMode.AUTO,
           toolExecutor = { _, _ -> error("No tools expected") },
         )
 
       assertTrue(result.isSuccess)
       val turn = result.getOrThrow()
       assertTrue(turn.usedFallback)
-      assertEquals("gemini-3.5-flash-lite", turn.modelUsed)
+      assertEquals("gemini-4-hydrogen", turn.modelUsed)
       assertEquals("Fallback reply succeeded.", turn.replyText)
       assertEquals(2, requestedPaths.size)
-      assertTrue(requestedPaths[0].contains("hydrogen-4-gemini"))
-      assertTrue(requestedPaths[1].contains("gemini-3.5-flash-lite"))
+      assertTrue(requestedPaths[0].contains("gemini-3.5-flash-lite"))
+      assertTrue(requestedPaths[1].contains("gemini-4-hydrogen"))
 
       val contents = fallbackContentsJson!!
       assertEquals(3, contents.length())
       assertEquals("Previous 3.5 question", contents.getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
       assertEquals("Previous 3.5 answer", contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("text"))
       assertEquals("New hydrogen prompt", contents.getJSONObject(2).getJSONArray("parts").getJSONObject(0).getString("text"))
+    }
+
+  @Test
+  fun `gemini agent does NOT switch models in Manual mode on HTTP 404`() =
+    runTest {
+      val requestedPaths = mutableListOf<String>()
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor(
+            Interceptor { chain ->
+              val req = chain.request()
+              requestedPaths += req.url.encodedPath
+              Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(404)
+                .message("Not Found")
+                .body(
+                  """{"error":{"message":"Model not found"}}"""
+                    .toResponseBody("application/json".toMediaType())
+                )
+                .build()
+            }
+          )
+          .build()
+
+      val agent = GeminiAgentClient(baseClient = mockClient, baseUrl = "https://mock.gemini.test")
+      val result =
+        agent.runAgentTurn(
+          apiKey = "test-key",
+          model = AiAssistantUiState.MODEL_FLASH_LITE,
+          systemInstruction = "System test",
+          recentHistory = emptyList(),
+          userPrompt = "Ping",
+          selectionMode = com.example.data.ai.AiModelSelectionMode.MANUAL,
+          toolExecutor = { _, _ -> error("No tools expected") },
+        )
+
+      assertTrue(result.isFailure)
+      assertEquals(1, requestedPaths.size)
+      assertTrue(requestedPaths[0].contains("gemini-3.5-flash-lite"))
     }
 
   @Test
@@ -593,11 +636,11 @@ class ExampleRobolectricTest {
 
       assertTrue(result.isFailure)
       assertEquals(1, requestedPaths.size)
-      assertTrue(requestedPaths[0].contains("hydrogen-4-gemini"))
+      assertTrue(requestedPaths[0].contains("gemini-3.5-flash-lite"))
     }
 
   @Test
-  fun `gemini agent fails cleanly with prompt when local key or endpoint URL is missing`() =
+  fun `gemini agent fails cleanly with prompt when local key is missing`() =
     runTest {
       var networkCalled = false
       val guardClient =
@@ -618,14 +661,10 @@ class ExampleRobolectricTest {
 
       val agent = GeminiAgentClient(baseClient = guardClient)
 
-      val missingKeyRes = agent.testApiKey(apiKey = "", apiBaseUrl = "https://mock.gemini.test")
+      val missingKeyRes = agent.testApiKey(apiKey = "")
       assertEquals(AiKeyStatus.MISSING, missingKeyRes.status)
       assertTrue(missingKeyRes.message.contains("Enter your Gemini API key"))
       assertFalse(missingKeyRes.message.contains("aistudio.google.com"))
-
-      val missingUrlRes = agent.testApiKey(apiKey = "unit-test-token")
-      assertEquals(AiKeyStatus.MISSING, missingUrlRes.status)
-      assertTrue(missingUrlRes.message.contains("endpoint URL"))
 
       val turnMissingKey =
         agent.runAgentTurn(
@@ -634,23 +673,10 @@ class ExampleRobolectricTest {
           systemInstruction = "System",
           recentHistory = emptyList(),
           userPrompt = "Hello",
-          apiBaseUrl = "https://mock.gemini.test",
           toolExecutor = { _, _ -> error("No tools expected") },
         )
       assertTrue(turnMissingKey.isFailure)
       assertTrue(turnMissingKey.exceptionOrNull()?.message.orEmpty().contains("Enter your key"))
-
-      val turnMissingUrl =
-        agent.runAgentTurn(
-          apiKey = "unit-test-token",
-          model = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
-          systemInstruction = "System",
-          recentHistory = emptyList(),
-          userPrompt = "Hello",
-          toolExecutor = { _, _ -> error("No tools expected") },
-        )
-      assertTrue(turnMissingUrl.isFailure)
-      assertTrue(turnMissingUrl.exceptionOrNull()?.message.orEmpty().contains("endpoint URL"))
       assertFalse(networkCalled)
     }
 
@@ -672,7 +698,7 @@ class ExampleRobolectricTest {
                 .protocol(Protocol.HTTP_1_1)
                 .code(200)
                 .message("OK")
-                .body("""{"models":[{"name":"models/hydrogen-4-gemini"}]}""".toResponseBody("application/json".toMediaType()))
+                .body("""{"models":[{"name":"models/gemini-3.5-flash-lite"}]}""".toResponseBody("application/json".toMediaType()))
                 .build()
             }
           )
@@ -736,9 +762,10 @@ class ExampleRobolectricTest {
 
       handler.restoreInitialAiState()
       assertFalse(state.admin.aiAssistant.hasSavedApiKey)
-      assertFalse(state.admin.aiAssistant.hasSavedBaseUrl)
+      assertTrue(state.admin.aiAssistant.hasSavedBaseUrl)
+      assertEquals(AiAssistantUiState.DEFAULT_API_BASE_URL, state.admin.aiAssistant.apiBaseUrlInput)
       assertEquals(AiKeyStatus.MISSING, state.admin.aiAssistant.keyStatus)
-      assertTrue(state.admin.aiAssistant.keyStatusMessage.contains("Enter your Gemini API key"))
+      assertTrue(state.admin.aiAssistant.keyStatusMessage.contains("No Gemini API key saved"))
 
       // Typing a key without saving locally must NOT bypass device-local storage requirement
       handler.updateApiKeyInput("unsaved-ui-key")

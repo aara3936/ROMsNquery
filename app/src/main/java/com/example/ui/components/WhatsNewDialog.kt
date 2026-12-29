@@ -77,10 +77,24 @@ object AppChangelog {
   val entries: List<WhatsNewEntry> =
     listOf(
       WhatsNewEntry(
-        version = "v${OtaForgeUiState.CURRENT_APP_UPDATE_VERSION}",
-        title = "Build 109 — Safety Checks, Lightweight Scheduling & Modular Core",
+        version = OtaV5Version.RELEASE_LABEL,
+        title = "Build 110 — 5-Tab Developer Redesign & Smart AI Routing",
         badge = "LATEST",
         accent = Color(0xFF10B981),
+        highlights =
+          listOf(
+            "Updated internal versionCode to 110 and external release label to V5(SP10) across the app, changelogs, and feeds.",
+            "Redesigned Developer Mode into 5 clear tabs (Releases, Devices, Beta, Check, Hub) with a thumb-friendly bottom bar on phones, collapsible side rail with tap ripples on tablets, and EN / Urdu (RTL) / Chinese labels.",
+            "Grouped Build & Rollout under Releases and Sync, Logs & AI Helper under Hub, with a clean phone top-bar overflow menu so actions never crowd.",
+            "Fixed AI Mode to use the official Gemini API endpoint by default (no backend URL needed) and removed unexpected model switching.",
+            "Added Gemini 3.5 Flashlight (default), Gemini 4 Hydrogen, and Gemini 4 Helium with Auto / Manual routing and live working-model status badges.",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "v5(SP6)",
+        title = "Build 109 — Safety Checks, Lightweight Scheduling & Modular Core",
+        badge = "PRIOR",
+        accent = Color(0xFF22D3EE),
         highlights =
           listOf(
             "Updated internal versionCode to 109 and external release label to 5(SP6) across the app, dialogs, and feeds.",

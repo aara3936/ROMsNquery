@@ -8,6 +8,7 @@ import com.example.data.ai.AiConfirmationImpact
 import com.example.data.ai.AiKeyStatus
 import com.example.data.ai.AiMemoryCategory
 import com.example.data.ai.AiMemoryItem
+import com.example.data.ai.AiModelSelectionMode
 import com.example.data.ai.AiPendingConfirmation
 import com.example.data.ai.GeminiAgentClient
 import com.example.data.json.OtaJsonCodec
@@ -73,33 +74,31 @@ class OtaForgeAiAgentHandler(
 
   suspend fun restoreInitialAiState() {
     val savedKey = configStore.loadGeminiApiKey().trim()
-    val savedBaseUrl = configStore.loadGeminiBaseUrl().trim()
     val hasKey = savedKey.isNotBlank()
-    val hasBaseUrl = savedBaseUrl.isNotBlank()
     val savedModel = AiAssistantUiState.normalizeModelId(configStore.loadAiModel())
+    val savedMode = configStore.loadAiModelSelectionMode()
     val savedMemories = configStore.loadAiMemories()
     val savedMessages = configStore.loadAiChatHistory()
 
+    // Always use the official Gemini Developer API endpoint by default
     val keyStatus = if (hasKey) AiKeyStatus.SAVED_UNVERIFIED else AiKeyStatus.MISSING
     val keyMsg =
-      when {
-        hasKey && hasBaseUrl ->
-          "Gemini API key loaded from Android Keystore. Tap Save & Test to verify live connection."
-        hasKey ->
-          "Gemini API key loaded locally. Enter your HTTPS API endpoint URL in settings to connect."
-        else ->
-          "No Gemini API key saved on this device. Enter your Gemini API key and endpoint URL in settings."
+      if (hasKey) {
+        "Gemini API key loaded from Android Keystore. Tap Save & Test to verify working models."
+      } else {
+        "No Gemini API key saved on this device. Paste your AI Studio API key to connect automatically."
       }
 
     bridge.updateAiState {
       it.copy(
         apiKeyInput = savedKey,
-        apiBaseUrlInput = savedBaseUrl,
+        apiBaseUrlInput = AiAssistantUiState.DEFAULT_API_BASE_URL,
         hasSavedApiKey = hasKey,
-        hasSavedBaseUrl = hasBaseUrl,
+        hasSavedBaseUrl = true,
         keyStatus = keyStatus,
         keyStatusMessage = keyMsg,
         selectedModel = savedModel,
+        modelSelectionMode = savedMode,
         memories = savedMemories,
         messages = savedMessages,
       )
@@ -145,16 +144,42 @@ class OtaForgeAiAgentHandler(
   fun selectModel(model: String) {
     bridge.touchDeveloperActivity()
     val clean = AiAssistantUiState.normalizeModelId(model)
-    bridge.updateAiState { it.copy(selectedModel = clean) }
+    bridge.updateAiState {
+      it.copy(
+        selectedModel = clean,
+        lastModelStatusNote =
+          if (it.modelSelectionMode == AiModelSelectionMode.MANUAL) {
+            "Manual lock: ${AiAssistantUiState.displayNameFor(clean)}"
+          } else {
+            "Auto preferred: ${AiAssistantUiState.displayNameFor(clean)}"
+          },
+      )
+    }
     scope.launch { configStore.saveAiModel(clean) }
+  }
+
+  fun setModelSelectionMode(mode: AiModelSelectionMode) {
+    bridge.touchDeveloperActivity()
+    bridge.updateAiState {
+      it.copy(
+        modelSelectionMode = mode,
+        lastModelStatusNote =
+          if (mode == AiModelSelectionMode.AUTO) {
+            "Auto mode active: selects a working model automatically if needed."
+          } else {
+            "Manual mode active: strictly sends to ${AiAssistantUiState.displayNameFor(it.selectedModel)}."
+          },
+      )
+    }
+    scope.launch { configStore.saveAiModelSelectionMode(mode) }
   }
 
   fun saveAndTestApiKey() {
     bridge.touchDeveloperActivity()
     val ai = bridge.currentState().admin.aiAssistant
     val rawKey = ai.apiKeyInput.trim()
-    val rawBaseUrl = ai.apiBaseUrlInput.trim().trimEnd('/')
     val model = AiAssistantUiState.normalizeModelId(ai.selectedModel)
+    val mode = ai.modelSelectionMode
 
     scope.launch {
       val storedKey = configStore.loadGeminiApiKey().trim()
@@ -166,6 +191,9 @@ class OtaForgeAiAgentHandler(
             hasSavedApiKey = false,
             keyStatus = AiKeyStatus.MISSING,
             keyStatusMessage = "No Gemini API key saved on this device. Enter your Gemini API key to continue.",
+            availableModels = emptyList(),
+            verifiedWorkingModel = "",
+            lastModelStatusNote = "",
             isTestingKey = false,
           )
         }
@@ -189,36 +217,31 @@ class OtaForgeAiAgentHandler(
         }
       }
 
-      val storedBaseUrl = configStore.loadGeminiBaseUrl().trim().trimEnd('/')
-      val effectiveBaseUrl = rawBaseUrl.ifEmpty { storedBaseUrl }
-      if (rawBaseUrl.isNotEmpty()) {
-        configStore.saveGeminiBaseUrl(rawBaseUrl)
-      }
-
-      if (effectiveBaseUrl.isEmpty() || !effectiveBaseUrl.startsWith("https://", ignoreCase = true)) {
-        bridge.updateAiState {
-          it.copy(
-            hasSavedApiKey = true,
-            hasSavedBaseUrl = false,
-            isTestingKey = false,
-            keyStatus = AiKeyStatus.SAVED_UNVERIFIED,
-            keyStatusMessage = "API key saved locally. Enter a valid HTTPS Gemini API endpoint URL to test.",
-          )
-        }
-        bridge.emitMessage("Enter an HTTPS API endpoint URL to test connection")
-        return@launch
-      }
+      // Clear any stale custom backend URL and use the official default endpoint
+      configStore.saveGeminiBaseUrl(AiAssistantUiState.DEFAULT_API_BASE_URL)
 
       bridge.updateAiState {
         it.copy(
+          apiBaseUrlInput = AiAssistantUiState.DEFAULT_API_BASE_URL,
           hasSavedApiKey = true,
           hasSavedBaseUrl = true,
           isTestingKey = true,
-          keyStatusMessage = "Encrypting key locally & testing Gemini API...",
+          keyStatusMessage = "Encrypting key locally & verifying available Gemini models...",
         )
       }
-      val testResult = geminiClient.testApiKey(effectiveKey, model, effectiveBaseUrl)
-      val nextModel = AiAssistantUiState.normalizeModelId(testResult.resolvedModel ?: model)
+      val testResult =
+        geminiClient.testApiKey(
+          apiKey = effectiveKey,
+          preferredModel = model,
+          apiBaseUrl = AiAssistantUiState.DEFAULT_API_BASE_URL,
+          selectionMode = mode,
+        )
+      val nextModel =
+        if (mode == AiModelSelectionMode.AUTO) {
+          AiAssistantUiState.normalizeModelId(testResult.resolvedModel ?: model)
+        } else {
+          model
+        }
       configStore.saveAiModel(nextModel)
       bridge.updateAiState {
         it.copy(
@@ -226,6 +249,16 @@ class OtaForgeAiAgentHandler(
           keyStatus = testResult.status,
           keyStatusMessage = testResult.message,
           selectedModel = nextModel,
+          availableModels = testResult.availableModels,
+          verifiedWorkingModel =
+            if (testResult.status == AiKeyStatus.CONNECTED &&
+              (mode == AiModelSelectionMode.AUTO || model in testResult.availableModels)
+            ) {
+              testResult.resolvedModel ?: nextModel
+            } else {
+              ""
+            },
+          lastModelStatusNote = testResult.statusNote,
         )
       }
       bridge.emitMessage(
@@ -246,13 +279,16 @@ class OtaForgeAiAgentHandler(
       bridge.updateAiState {
         it.copy(
           apiKeyInput = "",
-          apiBaseUrlInput = "",
+          apiBaseUrlInput = AiAssistantUiState.DEFAULT_API_BASE_URL,
           hasSavedApiKey = false,
-          hasSavedBaseUrl = false,
+          hasSavedBaseUrl = true,
           showApiKey = false,
+          availableModels = emptyList(),
+          verifiedWorkingModel = "",
+          lastModelStatusNote = "",
           keyStatus = AiKeyStatus.MISSING,
           keyStatusMessage =
-            "Gemini API key and endpoint cleared from device storage. Local status checks & manual controls remain active.",
+            "Gemini API key cleared from device storage. Local status checks & manual controls remain active.",
         )
       }
       bridge.emitMessage("Gemini API key cleared from device")
@@ -335,28 +371,19 @@ class OtaForgeAiAgentHandler(
       val report = refreshAuditReport()
       val state = bridge.currentState()
       val savedKey = configStore.loadGeminiApiKey().trim()
-      val savedBaseUrl = configStore.loadGeminiBaseUrl().trim().trimEnd('/')
 
-      if (savedKey.isBlank() || savedBaseUrl.isBlank()) {
+      if (savedKey.isBlank()) {
         val missingPrompt =
-          when {
-            savedKey.isBlank() ->
-              "No Gemini API key saved on this device. Enter and save your API key in Developer Setup or API Key Setup."
-            else ->
-              "No Gemini API endpoint URL saved on this device. Enter your HTTPS endpoint URL and tap Save & Test."
-          }
+          "No Gemini API key saved on this device. Paste and save your AI Studio API key in Hub → AI or Sync & Setup."
         bridge.updateAiState {
           it.copy(
-            hasSavedApiKey = savedKey.isNotBlank(),
-            hasSavedBaseUrl = savedBaseUrl.isNotBlank(),
-            keyStatus = if (savedKey.isBlank()) AiKeyStatus.MISSING else it.keyStatus,
+            hasSavedApiKey = false,
+            hasSavedBaseUrl = true,
+            keyStatus = AiKeyStatus.MISSING,
             keyStatusMessage = missingPrompt,
           )
         }
-        bridge.emitMessage(
-          if (savedKey.isBlank()) "Enter & save your Gemini API key in settings first"
-          else "Enter & save your Gemini API endpoint URL first"
-        )
+        bridge.emitMessage("Enter & save your Gemini API key in settings first")
         val fallbackReply =
           OtaAuditEngine.buildLocalFallbackReply(
             userPrompt = prompt,
@@ -378,6 +405,8 @@ class OtaForgeAiAgentHandler(
       }
 
       val activeModel = AiAssistantUiState.normalizeModelId(state.admin.aiAssistant.selectedModel)
+      val activeMode = state.admin.aiAssistant.modelSelectionMode
+      val discoveredModels = state.admin.aiAssistant.availableModels
       val result =
         geminiClient.runAgentTurn(
           apiKey = savedKey,
@@ -385,7 +414,9 @@ class OtaForgeAiAgentHandler(
           systemInstruction = buildSystemPrompt(state),
           recentHistory = historyBefore,
           userPrompt = prompt,
-          apiBaseUrl = savedBaseUrl,
+          apiBaseUrl = AiAssistantUiState.DEFAULT_API_BASE_URL,
+          selectionMode = activeMode,
+          discoveredModels = discoveredModels,
           toolExecutor = { toolName, args ->
             bridge.updateAiState { it.copy(activeToolStatus = "Running: $toolName") }
             executeTool(toolName, args)
@@ -397,22 +428,29 @@ class OtaForgeAiAgentHandler(
           val usedModel = turn.modelUsed.ifBlank { activeModel }
           val statusMsg =
             if (turn.usedFallback) {
-              "Connected via fallback '$usedModel' ('$activeModel' unavailable)."
+              "Auto-routed to '${AiAssistantUiState.displayNameFor(usedModel)}' ('${AiAssistantUiState.displayNameFor(activeModel)}' unavailable)."
             } else {
-              "Connected to Gemini Developer API (model: $usedModel)."
+              "Connected (${activeMode.label}) — ${AiAssistantUiState.displayNameFor(usedModel)}."
             }
           bridge.updateAiState {
             it.copy(
               selectedModel = activeModel,
+              verifiedWorkingModel = usedModel,
               keyStatus = AiKeyStatus.CONNECTED,
               keyStatusMessage = statusMsg,
+              lastModelStatusNote =
+                if (turn.usedFallback) {
+                  "Working fallback: $usedModel"
+                } else {
+                  "Verified working: $usedModel"
+                },
             )
           }
           refreshAuditReport()
 
           val badges =
             if (turn.usedFallback) {
-              (turn.executedToolBadges + "Fallback: $usedModel").distinct()
+              (turn.executedToolBadges + "Auto: $usedModel").distinct()
             } else {
               turn.executedToolBadges
             }
@@ -437,16 +475,20 @@ class OtaForgeAiAgentHandler(
             bridge.updateAiState {
               it.copy(
                 keyStatus = AiKeyStatus.INVALID,
-                keyStatusMessage = "Gemini API rejected your key (${err.message}). Verify your key in API Key Setup.",
+                keyStatusMessage = "Gemini API rejected your key or model (${err.message}). Verify your key and model access.",
+                lastModelStatusNote = "HTTP $httpCode on $activeModel",
               )
             }
           } else if (httpCode == 404) {
-            configStore.saveAiModel(AiAssistantUiState.DEFAULT_GEMINI_MODEL)
             bridge.updateAiState {
               it.copy(
-                selectedModel = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
                 keyStatusMessage =
-                  "Model chain (${AiAssistantUiState.MODEL_FALLBACK_CHAIN.joinToString(" -> ")}) returned 404 (${err.message}). History preserved.",
+                  if (activeMode == AiModelSelectionMode.MANUAL) {
+                    "Manual model '${AiAssistantUiState.displayNameFor(activeModel)}' returned 404. Switch to Auto mode or select another model."
+                  } else {
+                    "No compatible Gemini model responded (404). Tap Save & Test to re-scan models available on your key."
+                  },
+                lastModelStatusNote = "HTTP 404 on $activeModel",
               )
             }
           }

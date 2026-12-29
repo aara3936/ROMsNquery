@@ -730,7 +730,7 @@ fun DeveloperSetupScreen(
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "4. AI Assistant & Gemini API Key",
-          subtitle = "Enter your HTTPS API endpoint URL and Gemini API key to store encrypted on-device",
+          subtitle = "Uses the official Gemini API endpoint by default — just paste your API key (encrypted on-device)",
           accentColor = aiStatusColor,
           trailing = {
             StatusBadge(text = ai.keyStatus.label, color = aiStatusColor)
@@ -741,24 +741,17 @@ fun DeveloperSetupScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          Spacer(modifier = Modifier.height(8.dp))
-          ForgeTextField(
-            value = ai.apiBaseUrlInput,
-            onValueChange = onAiBaseUrlChange,
-            label = { Text("Gemini API Endpoint URL (Local)") },
-            placeholder = { Text("https://...") },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
-            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
-            glowColor = aiStatusColor,
-            modifier = Modifier.fillMaxWidth().testTag("setup_ai_base_url_input"),
+          Spacer(modifier = Modifier.height(6.dp))
+          StatusBadge(
+            text = "Endpoint: Official Gemini API (${ai.modelSelectionMode.label} routing)",
+            color = StatusEmerald,
           )
           Spacer(modifier = Modifier.height(8.dp))
           ForgeTextField(
             value = ai.apiKeyInput,
             onValueChange = onAiApiKeyChange,
             label = { Text("Gemini API Key (Encrypted Locally)") },
-            placeholder = { Text("Enter your Gemini API key") },
+            placeholder = { Text("Paste your AI Studio Gemini API key") },
             singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
             visualTransformation =
@@ -798,10 +791,7 @@ fun DeveloperSetupScreen(
               onClick = onClearAiApiKey,
               enabled =
                 !ai.isTestingKey &&
-                  (ai.hasSavedApiKey ||
-                    ai.hasSavedBaseUrl ||
-                    ai.apiKeyInput.isNotBlank() ||
-                    ai.apiBaseUrlInput.isNotBlank()),
+                  (ai.hasSavedApiKey || ai.apiKeyInput.isNotBlank()),
               glowColor = StatusCoral,
               contentPadding = PaddingValues(horizontal = 10.dp),
               modifier = Modifier.weight(0.75f).testTag("setup_ai_clear_button"),

@@ -139,6 +139,19 @@ data class OtaStrings(
   val openDirectToUserSub: String,
   val checkIntervalLabel: String,
   val downloadWifiOnlyBlockedMsg: String,
+  // Developer Mode 5-tab navigation
+  val devTabReleases: String,
+  val devTabDevices: String,
+  val devTabBeta: String,
+  val devTabCheck: String,
+  val devTabHub: String,
+  val devSubBuild: String,
+  val devSubRollout: String,
+  val devSubSync: String,
+  val devSubLogs: String,
+  val devSubAi: String,
+  val devRequiredReading: String,
+  val devLockMode: String,
 )
 
 object OtaLocalization {
@@ -259,6 +272,18 @@ object OtaLocalization {
       openDirectToUserSub = "Skip the portal chooser on startup (switch anytime from top bar)",
       checkIntervalLabel = "Check Schedule (Wi-Fi + Battery OK)",
       downloadWifiOnlyBlockedMsg = "Download paused: Wi-Fi-only downloads is turned on.",
+      devTabReleases = "Releases",
+      devTabDevices = "Devices",
+      devTabBeta = "Beta",
+      devTabCheck = "Check",
+      devTabHub = "Hub",
+      devSubBuild = "Build",
+      devSubRollout = "Rollout & Publish",
+      devSubSync = "Sync & Setup",
+      devSubLogs = "Logs",
+      devSubAi = "AI Helper",
+      devRequiredReading = "Required Reading",
+      devLockMode = "Lock Mode",
     )
 
   val urdu =
@@ -378,6 +403,18 @@ object OtaLocalization {
       openDirectToUserSub = "اسٹارٹ پر پورٹل اسکرین چھوڑ دیں (اوپر سے کسی بھی وقت تبدیل کریں)",
       checkIntervalLabel = "چیک شیڈول (وائی فائی اور مناسب بیٹری)",
       downloadWifiOnlyBlockedMsg = "ڈاؤن لوڈ رکا ہوا ہے: صرف وائی فائی ڈاؤن لوڈ فعال ہے۔",
+      devTabReleases = "ریلیزز",
+      devTabDevices = "ڈیوائسز",
+      devTabBeta = "بیٹا",
+      devTabCheck = "چیک",
+      devTabHub = "حب",
+      devSubBuild = "بلڈ",
+      devSubRollout = "رول آؤٹ اور پبلش",
+      devSubSync = "سنک اور سیٹ اپ",
+      devSubLogs = "لاگز",
+      devSubAi = "AI مددگار",
+      devRequiredReading = "ضروری مطالعہ",
+      devLockMode = "لاک موڈ",
     )
 
   val chinese =
@@ -497,6 +534,18 @@ object OtaLocalization {
       openDirectToUserSub = "跳过门户选择页（随时可从顶栏切换）",
       checkIntervalLabel = "检查频率（Wi-Fi 且电量充足）",
       downloadWifiOnlyBlockedMsg = "下载已暂停：已开启“仅限 Wi-Fi 下载”。",
+      devTabReleases = "发布",
+      devTabDevices = "设备",
+      devTabBeta = "内测",
+      devTabCheck = "查询",
+      devTabHub = "中心",
+      devSubBuild = "构建",
+      devSubRollout = "推送与发布",
+      devSubSync = "同步与设置",
+      devSubLogs = "日志",
+      devSubAi = "AI 助手",
+      devRequiredReading = "必读指南",
+      devLockMode = "锁定模式",
     )
 
   fun forLocale(locale: AppLocale): OtaStrings =

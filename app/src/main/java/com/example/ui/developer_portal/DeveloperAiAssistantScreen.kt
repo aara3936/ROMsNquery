@@ -61,6 +61,7 @@ import com.example.data.ai.AiChatRole
 import com.example.data.ai.AiConfirmationImpact
 import com.example.data.ai.AiKeyStatus
 import com.example.data.ai.AiMemoryCategory
+import com.example.data.ai.AiModelSelectionMode
 import com.example.data.ai.AiPendingConfirmation
 import com.example.ui.OtaForgeUiState
 import com.example.ui.components.CollapsibleSection
@@ -95,6 +96,7 @@ fun DeveloperAiAssistantScreen(
   onApiBaseUrlChange: (String) -> Unit,
   onToggleShowApiKey: () -> Unit,
   onSelectModel: (String) -> Unit,
+  onSelectModelMode: (AiModelSelectionMode) -> Unit,
   onSaveAndTestKey: () -> Unit,
   onClearKey: () -> Unit,
   onSendMessage: (String) -> Unit,
@@ -199,15 +201,26 @@ fun DeveloperAiAssistantScreen(
                   modifier = Modifier.fillMaxWidth(),
                 ) {
                   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                      text = "Device-local Gemini configuration:",
-                      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Language,
+                        contentDescription = null,
+                        tint = StatusEmerald,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Text(
+                        text = "Official Gemini API Endpoint (Built-In Default)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                      )
+                    }
                     Text(
                       text =
-                        "1. Enter your HTTPS Gemini API endpoint URL and personal API key below.\n" +
-                          "2. Tap 'Save & Test' to store your credentials locally on this device (key encrypted via Android Keystore).\n" +
-                          "3. No default keys or API links are embedded; without a saved key, Gemini calls fail cleanly while offline local audits still work.",
+                        "1. Paste your AI Studio Gemini API key below — no backend URL needed.\n" +
+                          "2. Tap 'Save & Test' to encrypt the key via Android Keystore and detect which models work.\n" +
+                          "3. Choose Auto (picks a working model automatically) or Manual (locks to your exact choice).",
                       style = MaterialTheme.typography.bodySmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -216,21 +229,10 @@ fun DeveloperAiAssistantScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 ForgeTextField(
-                  value = ai.apiBaseUrlInput,
-                  onValueChange = onApiBaseUrlChange,
-                  label = { Text("Gemini API Endpoint URL (Local)") },
-                  placeholder = { Text("https://...") },
-                  singleLine = true,
-                  leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
-                  textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
-                  modifier = Modifier.fillMaxWidth().testTag("ai_api_base_url_input"),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                ForgeTextField(
                   value = ai.apiKeyInput,
                   onValueChange = onApiKeyChange,
                   label = { Text("Gemini API Key (Encrypted Locally)") },
-                  placeholder = { Text("Enter your Gemini API key") },
+                  placeholder = { Text("Paste your AI Studio Gemini API key") },
                   singleLine = true,
                   leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
                   visualTransformation =
@@ -251,28 +253,96 @@ fun DeveloperAiAssistantScreen(
                   modifier = Modifier.fillMaxWidth().testTag("ai_api_key_input"),
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Text(
+                    text = "Routing Mode",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                  )
+                  FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AiModelSelectionMode.entries.forEach { mode ->
+                      ForgeFilterChip(
+                        selected = ai.modelSelectionMode == mode,
+                        onClick = { onSelectModelMode(mode) },
+                        label = { Text(mode.label, maxLines = 1) },
+                        modifier = Modifier.testTag("ai_mode_${mode.wireValue}"),
+                      )
+                    }
+                  }
+                }
                 Text(
                   text =
-                    "Model (Default: ${AiAssistantUiState.DEFAULT_GEMINI_MODEL} • Fallback: ${AiAssistantUiState.FALLBACK_GEMINI_MODEL})",
-                  style = MaterialTheme.typography.labelMedium,
+                    if (ai.modelSelectionMode == AiModelSelectionMode.AUTO) {
+                      "Auto mode checks working models on your key and falls back safely if one is unavailable."
+                    } else {
+                      "Manual mode strictly sends every prompt to your selected model without switching."
+                    },
+                  style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                  text = "Select Model",
+                  style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 )
                 val normalizedModel = AiAssistantUiState.normalizeModelId(ai.selectedModel)
                 FlowRow(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                  AiAssistantUiState.SUPPORTED_MODELS.forEach { modelId ->
+                  AiAssistantUiState.MODEL_OPTIONS.forEach { opt ->
+                    val discovered = ai.availableModels.isNotEmpty()
+                    val isAvailableOnKey = opt.id in ai.availableModels
+                    val isVerified = ai.verifiedWorkingModel == opt.id
+                    val dotLabel =
+                      when {
+                        isVerified -> "✓ "
+                        discovered && isAvailableOnKey -> "• "
+                        discovered && !isAvailableOnKey -> "! "
+                        else -> ""
+                      }
                     ForgeFilterChip(
-                      selected = normalizedModel == modelId,
-                      onClick = { onSelectModel(modelId) },
-                      label = { Text(modelId, style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily)) },
+                      selected = normalizedModel == opt.id,
+                      onClick = { onSelectModel(opt.id) },
+                      glowColor =
+                        when {
+                          isVerified -> StatusEmerald
+                          discovered && !isAvailableOnKey -> StatusAmber
+                          else -> MaterialTheme.colorScheme.primary
+                        },
+                      label = {
+                        Text(
+                          "$dotLabel${opt.displayName}",
+                          style = MaterialTheme.typography.labelSmall,
+                          maxLines = 1,
+                        )
+                      },
+                      modifier = Modifier.testTag("ai_model_${opt.id}"),
                     )
                   }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (ai.lastModelStatusNote.isNotBlank() || ai.verifiedWorkingModel.isNotBlank()) {
+                  Spacer(modifier = Modifier.height(6.dp))
+                  val noteText =
+                    listOfNotNull(
+                      ai.verifiedWorkingModel.takeIf { it.isNotBlank() }?.let {
+                        "Working: ${AiAssistantUiState.displayNameFor(it)}"
+                      },
+                      ai.lastModelStatusNote.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ")
+                  StatusBadge(
+                    text = noteText,
+                    color = if (ai.verifiedWorkingModel.isNotBlank()) StatusEmerald else StatusAmber,
+                  )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 val saveInteraction = remember { MutableInteractionSource() }
                 Row(
                   modifier = Modifier.fillMaxWidth(),
@@ -299,10 +369,7 @@ fun DeveloperAiAssistantScreen(
                     onClick = onClearKey,
                     enabled =
                       !ai.isTestingKey &&
-                        (ai.hasSavedApiKey ||
-                          ai.hasSavedBaseUrl ||
-                          ai.apiKeyInput.isNotBlank() ||
-                          ai.apiBaseUrlInput.isNotBlank()),
+                        (ai.hasSavedApiKey || ai.apiKeyInput.isNotBlank()),
                     glowColor = StatusCoral,
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     modifier = Modifier.weight(0.8f).testTag("ai_clear_key_button"),

@@ -11,10 +11,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
+import com.example.data.model.OtaV5Version
+
 data class GeminiKeyTestResult(
   val status: AiKeyStatus,
   val message: String,
   val resolvedModel: String? = null,
+  val availableModels: List<String> = emptyList(),
+  val statusNote: String = "",
 )
 
 data class GeminiAgentTurnResult(
@@ -28,7 +32,7 @@ data class GeminiAgentTurnResult(
 
 class GeminiAgentClient(
   baseClient: OkHttpClient,
-  private val baseUrl: String = "",
+  private val baseUrl: String = AiAssistantUiState.DEFAULT_API_BASE_URL,
 ) {
   private val httpClient: OkHttpClient =
     baseClient
@@ -42,6 +46,7 @@ class GeminiAgentClient(
     apiKey: String,
     preferredModel: String = AiAssistantUiState.DEFAULT_GEMINI_MODEL,
     apiBaseUrl: String = baseUrl,
+    selectionMode: AiModelSelectionMode = AiModelSelectionMode.AUTO,
   ): GeminiKeyTestResult =
     withContext(Dispatchers.IO) {
       val cleanKey = apiKey.trim()
@@ -51,13 +56,9 @@ class GeminiAgentClient(
           message = "No Gemini API key saved on this device. Enter your Gemini API key in settings to continue.",
         )
       }
-      val cleanBaseUrl = normalizeValidHttpsBaseUrl(apiBaseUrl)
-      if (cleanBaseUrl == null) {
-        return@withContext GeminiKeyTestResult(
-          status = AiKeyStatus.MISSING,
-          message = "No valid HTTPS Gemini API endpoint URL configured. Enter your API endpoint URL in settings to continue.",
-        )
-      }
+      val cleanBaseUrl =
+        normalizeValidHttpsBaseUrl(apiBaseUrl)
+          ?: AiAssistantUiState.DEFAULT_API_BASE_URL
       val cleanPreferred = AiAssistantUiState.normalizeModelId(preferredModel)
       val url = "$cleanBaseUrl/v1beta/models?pageSize=100"
       val req =
@@ -65,7 +66,7 @@ class GeminiAgentClient(
           .url(url)
           .get()
           .header("x-goog-api-key", cleanKey)
-          .header("User-Agent", "OTA-Forge-Android/1.0")
+          .header("User-Agent", "OTA-Forge-Android/${OtaV5Version.APP_VERSION_NAME}")
           .build()
 
       try {
@@ -91,25 +92,55 @@ class GeminiAgentClient(
             for (i in 0 until modelsArr.length()) {
               val m = modelsArr.optJSONObject(i) ?: continue
               val name = m.optString("name").removePrefix("models/")
-              if (name.isNotBlank() && !AiAssistantUiState.isLegacyOrRemovedModel(name)) {
+              if (name.isBlank() || AiAssistantUiState.isLegacyOrRemovedModel(name)) continue
+              val methods = m.optJSONArray("supportedGenerationMethods")
+              val supportsGenerate =
+                if (methods == null || methods.length() == 0) {
+                  true
+                } else {
+                  (0 until methods.length()).any { idx ->
+                    methods.optString(idx) == "generateContent"
+                  }
+                }
+              if (supportsGenerate) {
                 add(name)
               }
             }
           }
-          val candidateChain = AiAssistantUiState.fallbackChainFor(cleanPreferred)
+          val allowAuto = selectionMode == AiModelSelectionMode.AUTO
+          val candidateChain =
+            AiAssistantUiState.fallbackChainFor(
+              preferredModel = cleanPreferred,
+              allowFallback = allowAuto,
+              discoveredModels = availableNames,
+            )
           val resolved =
             candidateChain.firstOrNull { it in availableNames }
               ?: cleanPreferred
+          val preferredAvailable = cleanPreferred in availableNames
           val msg =
-            if (resolved == cleanPreferred) {
-              "Connected to Gemini Developer API (model: $resolved)."
+            when {
+              !allowAuto && preferredAvailable ->
+                "Connected (Manual mode) — ${AiAssistantUiState.displayNameFor(cleanPreferred)} is ready."
+              !allowAuto && !preferredAvailable ->
+                "API key connected, but ${AiAssistantUiState.displayNameFor(cleanPreferred)} was not listed for this key. Switch to Auto or pick another model."
+              resolved == cleanPreferred ->
+                "Connected (Auto) — ${AiAssistantUiState.displayNameFor(resolved)} is ready."
+              else ->
+                "Connected (Auto) — switched to working model '${AiAssistantUiState.displayNameFor(resolved)}' ('${AiAssistantUiState.displayNameFor(cleanPreferred)}' unavailable on this key)."
+            }
+          val note =
+            if (availableNames.isEmpty()) {
+              "Connected; model list empty."
             } else {
-              "Connected via fallback model '$resolved' ('$cleanPreferred' unavailable on this key)."
+              "${availableNames.size} compatible model(s) detected on your key."
             }
           GeminiKeyTestResult(
             status = AiKeyStatus.CONNECTED,
             message = msg,
             resolvedModel = resolved,
+            availableModels = availableNames,
+            statusNote = note,
           )
         }
       } catch (e: IOException) {
@@ -127,6 +158,8 @@ class GeminiAgentClient(
     recentHistory: List<AiChatMessage>,
     userPrompt: String,
     apiBaseUrl: String = baseUrl,
+    selectionMode: AiModelSelectionMode = AiModelSelectionMode.AUTO,
+    discoveredModels: List<String> = emptyList(),
     toolExecutor: suspend (toolName: String, args: JSONObject) -> ToolExecutionOutput,
   ): Result<GeminiAgentTurnResult> =
     withContext(Dispatchers.IO) {
@@ -137,11 +170,15 @@ class GeminiAgentClient(
         }
         val cleanBaseUrl =
           normalizeValidHttpsBaseUrl(apiBaseUrl)
-            ?: throw IllegalArgumentException(
-              "No valid HTTPS Gemini API endpoint URL saved on this device. Enter your endpoint URL in settings."
-            )
+            ?: AiAssistantUiState.DEFAULT_API_BASE_URL
         val cleanModel = AiAssistantUiState.normalizeModelId(model)
-        val modelChain = AiAssistantUiState.fallbackChainFor(cleanModel)
+        val allowFallback = selectionMode == AiModelSelectionMode.AUTO
+        val modelChain =
+          AiAssistantUiState.fallbackChainFor(
+            preferredModel = cleanModel,
+            allowFallback = allowFallback,
+            discoveredModels = discoveredModels,
+          )
 
         val baseContents = JSONArray()
         recentHistory
@@ -195,7 +232,7 @@ class GeminiAgentClient(
                   .url(endpoint)
                   .header("Content-Type", "application/json; charset=utf-8")
                   .header("x-goog-api-key", cleanKey)
-                  .header("User-Agent", "OTA-Forge-Android/1.0")
+                  .header("User-Agent", "OTA-Forge-Android/${OtaV5Version.APP_VERSION_NAME}")
                   .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                   .build()
 
@@ -299,7 +336,8 @@ class GeminiAgentClient(
             lastError = err
             val httpCode = (err as? GeminiHttpException)?.httpCode
             val canFallback =
-              modelIndex < modelChain.lastIndex &&
+              allowFallback &&
+                modelIndex < modelChain.lastIndex &&
                 executedBadges.isEmpty() &&
                 createdConfirmations.isEmpty() &&
                 (httpCode == 404 || httpCode == 429 || (httpCode != null && httpCode in 500..504))

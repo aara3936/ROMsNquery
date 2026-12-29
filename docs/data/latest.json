@@ -1,30 +1,30 @@
 {
   "schema_version": 5,
-  "service_pack": 6,
+  "service_pack": 10,
   "schema_id": "otaforge.history.v5",
   "app_name": "ROMsNquery",
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "v5(SP6)",
-    "name": "ROMsNquery v5(SP6)",
+    "tag_name": "V5(SP10)",
+    "name": "ROMsNquery V5(SP10)",
     "channel": "Stable",
-    "published_at": "2026-12-28T00:00:00Z",
+    "published_at": "2026-12-29T00:00:00Z",
     "html_url": "",
     "download_url": "",
     "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
-      "Updated internal versionCode to 109 and external release label to 5(SP6) with embedded official SHA-256 signature.",
-      "Added Wi-Fi-only downloads toggle, direct-to-System-Update startup option, and battery-aware 6h/12h/24h background scheduler.",
-      "Added User Portal Free Storage check, Current -> Target build diff hero strip, privacy-safe Status Summary copy, and full EN/UR/ZH dialogs.",
-      "Added Developer Workspace KPI & GitHub Sync status bar, Pending Beta badge, Pre-Publish Readiness Gate, and Pending Push diff summary."
+      "Updated internal versionCode to 110 and external release label to V5(SP10) with embedded official SHA-256 signature.",
+      "Redesigned Developer Mode into 5 clear localized tabs (Releases, Devices, Beta, Check, Hub) with bottom nav bar on phones, collapsible rail on tablets, and overflow menu.",
+      "Fixed AI Mode to use the official Gemini API endpoint by default (API key only, no manual backend URL).",
+      "Added Gemini 3.5 Flashlight (default), Gemini 4 Hydrogen, and Gemini 4 Helium with Auto / Manual smart routing and live working-model status badges."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "ROMsNquery-v5-SP6-Android.apk",
+        "name": "ROMsNquery-V5-SP10-Android.apk",
         "size_bytes": null,
         "download_count": null,
         "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
@@ -33,6 +33,16 @@
     ]
   },
   "history": [
+    {
+      "tag_name": "V5(SP10)",
+      "name": "V5(SP10) Build 110 — 5-Tab Developer Redesign & Smart AI Routing",
+      "channel": "Stable",
+      "published_at": "2026-12-29T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
+      "summary": "Redesigned 5-tab Developer Mode (Releases, Devices, Beta, Check, Hub) with EN/UR/ZH labels, official Gemini API endpoint default, 3 models (3.5 Flashlight, 4 Hydrogen, 4 Helium), and Auto/Manual working-state routing."
+    },
     {
       "tag_name": "v5(SP6)",
       "name": "v5(SP6) Build 109 — Lightweight Scheduling & Readiness Gate",

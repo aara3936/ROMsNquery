@@ -152,37 +152,51 @@ class OtaAuditEngineTest {
   }
 
   @Test
-  fun geminiModelConfig_defaultsToHydrogen4With35FlashLiteFallback() {
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.DEFAULT_GEMINI_MODEL)
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.FALLBACK_GEMINI_MODEL)
+  fun geminiModelConfig_defaultsToFlashLiteWithThreeModelsAndSmartModes() {
     assertEquals(
-      listOf("hydrogen-4-gemini", "gemini-3.5-flash-lite"),
-      AiAssistantUiState.MODEL_FALLBACK_CHAIN,
+      "https://generativelanguage.googleapis.com",
+      AiAssistantUiState.DEFAULT_API_BASE_URL,
+    )
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.DEFAULT_GEMINI_MODEL)
+    assertEquals("gemini-4-hydrogen", AiAssistantUiState.FALLBACK_GEMINI_MODEL)
+    assertEquals(
+      listOf("gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-helium"),
+      AiAssistantUiState.SUPPORTED_MODELS,
     )
     assertEquals(
-      listOf("hydrogen-4-gemini", "gemini-3.5-flash-lite"),
-      AiAssistantUiState.SUPPORTED_MODELS,
+      listOf("Gemini 3.5 Flashlight", "Gemini 4 Hydrogen", "Gemini 4 Helium"),
+      AiAssistantUiState.MODEL_OPTIONS.map { it.displayName },
     )
     assertFalse(AiAssistantUiState.SUPPORTED_MODELS.any { it.contains("2.5") })
 
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId(null))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId(""))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("gemini-2.5-flash"))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("gemini-2.5-flash-lite"))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("models/gemini-2.5-flash-lite"))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("gemini-2.5-pro"))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("models/hydrogen-4-gemini"))
-    assertEquals("hydrogen-4-gemini", AiAssistantUiState.normalizeModelId("hydrogen-4-gemini"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId(null))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId(""))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-flash"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-2.5-flash-lite"))
+    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-3.5-flash"))
     assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("models/gemini-3.5-flash-lite"))
-    assertEquals("gemini-3.5-flash-lite", AiAssistantUiState.normalizeModelId("gemini-3.5-flash-lite"))
+    assertEquals("gemini-4-hydrogen", AiAssistantUiState.normalizeModelId("hydrogen-4-gemini"))
+    assertEquals("gemini-4-hydrogen", AiAssistantUiState.normalizeModelId("models/gemini-4-hydrogen"))
+    assertEquals("gemini-4-helium", AiAssistantUiState.normalizeModelId("gemini-4-helium"))
+    assertEquals("gemini-4-helium", AiAssistantUiState.normalizeModelId("gemini-helium"))
 
+    // Auto mode builds fallback chain with discovered live models
     assertEquals(
-      listOf("hydrogen-4-gemini", "gemini-3.5-flash-lite"),
-      AiAssistantUiState.fallbackChainFor("hydrogen-4-gemini"),
+      listOf("gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-4-helium"),
+      AiAssistantUiState.fallbackChainFor("gemini-3.5-flash-lite", allowFallback = true),
     )
     assertEquals(
-      listOf("gemini-3.5-flash-lite", "hydrogen-4-gemini"),
-      AiAssistantUiState.fallbackChainFor("gemini-3.5-flash-lite"),
+      listOf("gemini-4-helium", "gemini-3.5-flash-lite", "gemini-4-hydrogen"),
+      AiAssistantUiState.fallbackChainFor("gemini-4-helium", allowFallback = true),
+    )
+    // Manual mode strictly sends only the selected model
+    assertEquals(
+      listOf("gemini-3.5-flash-lite"),
+      AiAssistantUiState.fallbackChainFor("gemini-3.5-flash-lite", allowFallback = false),
+    )
+    assertEquals(
+      listOf("gemini-4-hydrogen"),
+      AiAssistantUiState.fallbackChainFor("gemini-4-hydrogen", allowFallback = false),
     )
   }
 }
