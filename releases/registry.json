@@ -12,8 +12,8 @@
   ],
   "regions": [
     {
-      "code": "in",
-      "carrier_tag": "IN-OPEN",
+      "code": "eu",
+      "carrier_tag": "EEA-GDPR",
       "active": true
     },
     {
@@ -74,7 +74,7 @@
   ],
   "deleted_ids": [
     "br",
-    "eu",
+    "in",
     "tw",
     "vn"
   ]
