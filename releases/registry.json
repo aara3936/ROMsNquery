@@ -82,14 +82,12 @@
       "active": true
     },
     {
-      "code": "pk",
-      "carrier_tag": "PK-PTA",
-      "active": true
-    },
-    {
       "code": "global",
       "carrier_tag": "Global Open",
       "active": true
     }
+  ],
+  "deleted_ids": [
+    "pk"
   ]
 }
