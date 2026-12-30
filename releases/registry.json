@@ -57,13 +57,13 @@
       "active": true
     },
     {
-      "code": "br",
-      "carrier_tag": "BR-ANATEL",
+      "code": "mx",
+      "carrier_tag": "MX-IFT",
       "active": true
     },
     {
-      "code": "mx",
-      "carrier_tag": "MX-IFT",
+      "code": "ph",
+      "carrier_tag": "PH-NTC",
       "active": true
     },
     {
@@ -72,8 +72,8 @@
       "active": true
     },
     {
-      "code": "vn",
-      "carrier_tag": "VN-MIC",
+      "code": "pk",
+      "carrier_tag": "PK-PTA",
       "active": true
     },
     {
@@ -83,7 +83,7 @@
     }
   ],
   "deleted_ids": [
-    "ph",
-    "pk"
+    "br",
+    "vn"
   ]
 }
