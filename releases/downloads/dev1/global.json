@@ -2,31 +2,7 @@
   "schema": "nextos.user_downloads.v1",
   "device": "dev1",
   "region": "global",
-  "updated_at": "2026-12-30T14:53:58Z",
-  "package_count": 1,
-  "packages": [
-    {
-      "release_id": "dev1-global-full-full-to-105",
-      "build_id": "AP3A.261205.001",
-      "available": true,
-      "title": "NextOS 1.0 • 105 (FULL ROM)",
-      "device": "dev1",
-      "region": "global",
-      "package_type": "full",
-      "from_incremental": "*",
-      "to_incremental": "105",
-      "rom_version": "NextOS 1.0",
-      "android_version": "15",
-      "security_patch": "2026-12-05",
-      "channel": "stable",
-      "file_name": "a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
-      "url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
-      "size_bytes": 63490931,
-      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191",
-      "mandatory_update": false,
-      "rollout_window": "0–100%",
-      "network_policy": "wifi_and_cellular",
-      "battery_min_percent": 30
-    }
-  ]
+  "updated_at": "2026-12-30T14:56:27Z",
+  "package_count": 0,
+  "packages": []
 }

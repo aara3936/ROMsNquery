@@ -18,9 +18,11 @@
       "end_percent": 100
     },
     "schedule_mode": "immediate",
-    "status": "active",
+    "status": "halted",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
+    "halted": true,
+    "halt_reason": "Emergency engineering halt: regression triage in progress",
     "url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
     "size": 63490931,
     "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191",
@@ -30,12 +32,13 @@
       "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191"
     },
     "user_download": {
-      "available": true,
+      "available": false,
       "title": "NextOS 1.0 • 105 (FULL ROM)",
       "file_name": "a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
-      "direct_url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
+      "direct_url": "",
       "size_bytes": 63490931,
-      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191"
+      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191",
+      "unavailable_reason": "Emergency engineering halt: regression triage in progress"
     }
   }
 ]
