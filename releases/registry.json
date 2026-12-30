@@ -17,13 +17,13 @@
       "active": true
     },
     {
-      "code": "eu",
-      "carrier_tag": "EEA-GDPR",
+      "code": "id",
+      "carrier_tag": "ID-TKDN",
       "active": true
     },
     {
-      "code": "id",
-      "carrier_tag": "ID-TKDN",
+      "code": "tr",
+      "carrier_tag": "TR-BTK",
       "active": true
     },
     {
@@ -34,11 +34,6 @@
     {
       "code": "mea",
       "carrier_tag": "MEA-DUAL",
-      "active": true
-    },
-    {
-      "code": "tw",
-      "carrier_tag": "TW-NCC",
       "active": true
     },
     {
@@ -79,7 +74,8 @@
   ],
   "deleted_ids": [
     "br",
-    "tr",
+    "eu",
+    "tw",
     "vn"
   ]
 }
