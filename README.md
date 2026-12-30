@@ -1,4 +1,4 @@
-# NextOS v5
+# NextOS (Rebrand the OTA forge) 
 
 ![Release](https://img.shields.io/badge/Release-1.1.0--canary.1%20(112)-18181b?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B-0284c7?style=flat-square)
@@ -6,7 +6,7 @@
 ![Integrity](https://img.shields.io/badge/Integrity-SHA--256%20Verified-10b981?style=flat-square)
 ![Localization](https://img.shields.io/badge/Languages-EN%20%7C%20Urdu%20RTL%20%7C%20%E4%B8%AD%E6%96%87-38bdf8?style=flat-square)
 
-**NextOS v5** is a Clean OS Android system updater and developer release studio built with Kotlin, Jetpack Compose, and Material 3 — powered by a centralized `nextos.config.json` manifest, clean device/region registry, and hardened integrity checks.
+**NextOS ** is a Clean OS Android system updater and developer release studio built with Kotlin, Jetpack Compose, and Material 3 — powered by a centralized `nextos.config.json` manifest, clean device/region registry, and hardened integrity checks.
 
 <p align="center">
   <img src="docs/assets/portal-overview.png" alt="NextOS v5 system update overview showing status cards and progress ring" width="100%" />
