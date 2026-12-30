@@ -67,18 +67,13 @@
       "active": true
     },
     {
-      "code": "ph",
-      "carrier_tag": "PH-NTC",
-      "active": true
-    },
-    {
       "code": "th",
       "carrier_tag": "TH-NBTC",
       "active": true
     },
     {
-      "code": "pk",
-      "carrier_tag": "PK-PTA",
+      "code": "vn",
+      "carrier_tag": "VN-MIC",
       "active": true
     },
     {
@@ -88,6 +83,7 @@
     }
   ],
   "deleted_ids": [
-    "vn"
+    "ph",
+    "pk"
   ]
 }
