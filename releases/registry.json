@@ -17,11 +17,6 @@
       "active": true
     },
     {
-      "code": "id",
-      "carrier_tag": "ID-TKDN",
-      "active": true
-    },
-    {
       "code": "tr",
       "carrier_tag": "TR-BTK",
       "active": true
@@ -74,6 +69,7 @@
   ],
   "deleted_ids": [
     "br",
+    "id",
     "in",
     "tw",
     "vn"
