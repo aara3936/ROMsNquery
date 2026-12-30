@@ -1,0 +1,41 @@
+[
+  {
+    "release_id": "dev1-global-full-full-to-105",
+    "build_id": "AP3A.261205.001",
+    "device": "dev1",
+    "region": "global",
+    "channel": "stable",
+    "type": "full",
+    "package_type": "full",
+    "from_incremental": "*",
+    "to_incremental": "105",
+    "android_version": "15",
+    "security_patch": "2026-12-05",
+    "rom_version": "NextOS 1.0",
+    "build_type": "user",
+    "rollout_slab": {
+      "start_percent": 0,
+      "end_percent": 100
+    },
+    "schedule_mode": "immediate",
+    "status": "active",
+    "battery_min_percent": 30,
+    "network_policy": "wifi_and_cellular",
+    "url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
+    "size": 63490931,
+    "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191",
+    "download": {
+      "url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
+      "size": 63490931,
+      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191"
+    },
+    "user_download": {
+      "available": true,
+      "title": "NextOS 1.0 • 105 (FULL ROM)",
+      "file_name": "a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
+      "direct_url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
+      "size_bytes": 63490931,
+      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191"
+    }
+  }
+]

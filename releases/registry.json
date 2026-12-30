@@ -68,14 +68,19 @@
     },
     {
       "code": "global",
-      "carrier_tag": "Global Open",
+      "carrier_tag": "ROW-GLOBAL",
+      "notes": "Primary global rollout region",
+      "active": true
+    },
+    {
+      "code": "glbal",
+      "carrier_tag": "GLBAL",
+      "active": true
+    },
+    {
+      "code": "in",
+      "carrier_tag": "IN",
       "active": true
     }
-  ],
-  "deleted_ids": [
-    "br",
-    "in",
-    "tw",
-    "vn"
   ]
 }
