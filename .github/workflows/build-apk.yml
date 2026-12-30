@@ -76,9 +76,11 @@ jobs:
           if [ -n "$SDKMANAGER" ]; then
             chmod +x "$SDKMANAGER" || true
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36.1" "build-tools;36.1.0" "build-tools;36.0.0" \
-              || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "build-tools;36.0.0" || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36.1" \
+              || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" \
               || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "build-tools;36.1.0" || true
           fi
 
           if [ -f debug.keystore.base64 ]; then
@@ -92,6 +94,7 @@ jobs:
           fi
 
           if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            sed -i 's/\r$//' gradlew || true
             chmod +x gradlew
             echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
           else
