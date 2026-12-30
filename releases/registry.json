@@ -1,4 +1,95 @@
 {
-  "devices": [],
-  "regions": []
+  "devices": [
+    {
+      "codename": "dev1",
+      "display_name": "S26U",
+      "soc": "Standard Android",
+      "partition_type": "A/B Virtual",
+      "dynamic_partitions": true,
+      "build_tags": "release-keys",
+      "default_fallback_to_full": true
+    }
+  ],
+  "regions": [
+    {
+      "code": "in",
+      "carrier_tag": "IN-OPEN",
+      "active": true
+    },
+    {
+      "code": "eu",
+      "carrier_tag": "EEA-GDPR",
+      "active": true
+    },
+    {
+      "code": "id",
+      "carrier_tag": "ID-TKDN",
+      "active": true
+    },
+    {
+      "code": "tr",
+      "carrier_tag": "TR-BTK",
+      "active": true
+    },
+    {
+      "code": "ru",
+      "carrier_tag": "RU-EAC",
+      "active": true
+    },
+    {
+      "code": "mea",
+      "carrier_tag": "MEA-DUAL",
+      "active": true
+    },
+    {
+      "code": "tw",
+      "carrier_tag": "TW-NCC",
+      "active": true
+    },
+    {
+      "code": "kr",
+      "carrier_tag": "KR-KCC",
+      "active": true
+    },
+    {
+      "code": "jp",
+      "carrier_tag": "JP-FELICA",
+      "active": true
+    },
+    {
+      "code": "br",
+      "carrier_tag": "BR-ANATEL",
+      "active": true
+    },
+    {
+      "code": "mx",
+      "carrier_tag": "MX-IFT",
+      "active": true
+    },
+    {
+      "code": "ph",
+      "carrier_tag": "PH-NTC",
+      "active": true
+    },
+    {
+      "code": "th",
+      "carrier_tag": "TH-NBTC",
+      "active": true
+    },
+    {
+      "code": "vn",
+      "carrier_tag": "VN-MIC",
+      "active": true
+    },
+    {
+      "code": "pk",
+      "carrier_tag": "PK-PTA",
+      "active": true
+    },
+    {
+      "code": "global",
+      "carrier_tag": "Global Open",
+      "active": true
+    }
+  ]
 }
