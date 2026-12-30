@@ -82,6 +82,7 @@ import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.SystemFontCaption
 import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeItemMotion
 import com.example.util.Formatters
 
@@ -775,6 +776,7 @@ private fun QueryReleaseCard(
         style = SystemFontCaption,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      val isDarkRow = MaterialTheme.colorScheme.background.red < 0.2f
       if (!isSafe) {
         val issues = checklist.filter { !it.ok }
         if (issues.isNotEmpty()) {
@@ -783,7 +785,7 @@ private fun QueryReleaseCard(
               Text(
                 text = "• Fix ${issue.label}: ${issue.detail}",
                 style = SystemFontCaption,
-                color = StatusCoral,
+                color = adaptiveSemanticInk(StatusCoral, isDarkRow),
               )
             }
           }
@@ -845,14 +847,15 @@ private fun QueryReleaseCard(
             onClick = onToggleStop,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
           ) {
+            val toggleInk = adaptiveSemanticInk(if (isHalted) StatusEmerald else StatusCoral, isDarkRow)
             Icon(
               imageVector = if (isHalted) Icons.Filled.PlayArrow else Icons.Filled.StopCircle,
               contentDescription = null,
-              tint = if (isHalted) StatusEmerald else StatusCoral,
+              tint = toggleInk,
               modifier = Modifier.size(14.dp),
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text(if (isHalted) "Unstop" else "Stop", color = if (isHalted) StatusEmerald else StatusCoral)
+            Text(if (isHalted) "Unstop" else "Stop", color = toggleInk)
           }
         }
       }

@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +84,7 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusViolet
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeCollapseExit
 import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeItemMotion
@@ -475,10 +476,10 @@ fun DeveloperAiAssistantScreen(
       // 3. Persistent Team Memory, Release Plans & Reminders
       item {
         Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-          var selectedCategory by remember { mutableStateOf(AiMemoryCategory.SCHEDULE) }
-          var memTitle by remember { mutableStateOf("") }
-          var memContent by remember { mutableStateOf("") }
-          var memDue by remember { mutableStateOf("") }
+          var selectedCategory by rememberSaveable { mutableStateOf(AiMemoryCategory.SCHEDULE) }
+          var memTitle by rememberSaveable { mutableStateOf("") }
+          var memContent by rememberSaveable { mutableStateOf("") }
+          var memDue by rememberSaveable { mutableStateOf("") }
 
           SectionCard(
             title = "Team Memory, Release Plans & Reminders",
@@ -548,7 +549,6 @@ fun DeveloperAiAssistantScreen(
                 },
                 enabled = memTitle.isNotBlank() || memContent.isNotBlank(),
                 glowColor = StatusViolet,
-                colors = ButtonDefaults.buttonColors(containerColor = StatusViolet),
                 modifier = Modifier.fillMaxWidth().testTag("ai_add_memory_button"),
               ) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -557,6 +557,7 @@ fun DeveloperAiAssistantScreen(
               }
 
               if (ai.memories.isNotEmpty()) {
+                val isDarkTheme = MaterialTheme.colorScheme.background.red < 0.2f
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                 Spacer(modifier = Modifier.height(8.dp))
@@ -573,7 +574,7 @@ fun DeveloperAiAssistantScreen(
                         Icon(
                           imageVector = Icons.Filled.Bookmark,
                           contentDescription = null,
-                          tint = StatusViolet,
+                          tint = adaptiveSemanticInk(StatusViolet, isDarkTheme),
                           modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -586,7 +587,7 @@ fun DeveloperAiAssistantScreen(
                             Text(
                               text = "Target: ${mem.dueDateIso}",
                               style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                              color = StatusAmber,
+                              color = adaptiveSemanticInk(StatusAmber, isDarkTheme),
                             )
                           }
                           Text(
@@ -602,7 +603,7 @@ fun DeveloperAiAssistantScreen(
                           Icon(
                             imageVector = Icons.Filled.Delete,
                             contentDescription = "Delete memory",
-                            tint = StatusCoral,
+                            tint = adaptiveSemanticInk(StatusCoral, isDarkTheme),
                           )
                         }
                       }
@@ -879,12 +880,14 @@ private fun AiConfirmationCard(
   onConfirm: () -> Unit,
   onCancel: () -> Unit,
 ) {
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
   val accent =
     when (confirmation.impact) {
       AiConfirmationImpact.KILL_SWITCH -> StatusCoral
       AiConfirmationImpact.DESTRUCTIVE -> StatusCoral
       AiConfirmationImpact.LIVE_COMMIT -> StatusAmber
     }
+  val inkAccent = adaptiveSemanticInk(accent, isDark)
   LiquidGlassSurface(
     shape = ForgeShapeTokens.Medium,
     cornerRadius = ForgeCornerRadius.Medium,
@@ -898,7 +901,7 @@ private fun AiConfirmationCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Icon(Icons.Filled.Warning, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = inkAccent, modifier = Modifier.size(18.dp))
         Text(
           text = confirmation.title,
           style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -929,7 +932,12 @@ private fun AiConfirmationCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(16.dp))
+            Icon(
+              Icons.Filled.CheckCircle,
+              contentDescription = null,
+              tint = adaptiveSemanticInk(StatusEmerald, isDark),
+              modifier = Modifier.size(16.dp),
+            )
             Text(
               text = confirmation.resolvedOutcome ?: "Resolved",
               style = MaterialTheme.typography.labelMedium,
@@ -944,7 +952,6 @@ private fun AiConfirmationCard(
           ForgeButton(
             onClick = onConfirm,
             glowColor = accent,
-            colors = ButtonDefaults.buttonColors(containerColor = accent),
             contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier.weight(1f).testTag("ai_confirm_execute_${confirmation.id}"),
           ) {

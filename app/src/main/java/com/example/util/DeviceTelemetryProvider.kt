@@ -44,17 +44,22 @@ object DeviceTelemetryProvider {
         ?: Build.ID?.trim()?.takeIf { it.isNotEmpty() }
         ?: "100"
 
-    val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-    val rawBattery = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-    val batteryPercent = if (rawBattery in 0..100) rawBattery else 85
+    val batteryPercent =
+      runCatching {
+        val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val rawBattery = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        if (rawBattery in 0..100) rawBattery else 85
+      }.getOrDefault(85)
 
-    val connectivityManager =
-      context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-    val activeNetwork = connectivityManager?.activeNetwork
-    val capabilities = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
     val isWifi =
-      capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
-        capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+      runCatching {
+        val connectivityManager =
+          context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNetwork = connectivityManager?.activeNetwork
+        val capabilities = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
+        capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+          capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
+      }.getOrDefault(false)
 
     return LiveDeviceTelemetry(
       deviceCodename = codename,

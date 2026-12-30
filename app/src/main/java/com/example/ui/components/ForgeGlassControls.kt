@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,7 +72,7 @@ fun ForgeButton(
   interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
   content: @Composable RowScope.() -> Unit,
 ) {
-  val contentInk = if (glowColor.luminance() > 0.5f) Color(0xFF09090B) else Color.White
+  val contentInk = if (glowColor.luminance() > 0.48f) Color(0xFF0E0B1A) else Color.White
   val resolvedColors =
     colors
       ?: ButtonDefaults.buttonColors(
@@ -93,6 +94,7 @@ fun ForgeButton(
           interactionSource = interactionSource,
           shape = shape,
           cornerRadius = cornerRadius,
+          glowColor = glowColor,
           enabled = enabled,
           isPrimaryAction = true,
         ),
@@ -112,16 +114,40 @@ fun ForgeOutlinedButton(
   interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
   content: @Composable RowScope.() -> Unit,
 ) {
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+  val glassContainer =
+    if (isDark) Color(0xFF232736).copy(alpha = 0.56f)
+    else Color.White.copy(alpha = 0.76f)
   OutlinedButton(
     onClick = onClick,
     enabled = enabled,
     shape = shape,
     colors =
       ButtonDefaults.outlinedButtonColors(
-        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        containerColor = glassContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        brush =
+          Brush.linearGradient(
+            colors =
+              if (isDark) {
+                listOf(
+                  Color.White.copy(alpha = 0.26f),
+                  glowColor.copy(alpha = 0.26f),
+                  Color.White.copy(alpha = 0.08f),
+                )
+              } else {
+                listOf(
+                  Color.White.copy(alpha = 0.94f),
+                  glowColor.copy(alpha = 0.22f),
+                  Color(0xFFCBD5E1).copy(alpha = 0.55f),
+                )
+              },
+          ),
+      ),
     contentPadding = contentPadding,
     interactionSource = interactionSource,
     modifier =
@@ -131,6 +157,7 @@ fun ForgeOutlinedButton(
           interactionSource = interactionSource,
           shape = shape,
           cornerRadius = cornerRadius,
+          glowColor = glowColor,
           enabled = enabled,
         ),
     content = content,
@@ -158,6 +185,7 @@ fun ForgeTextButton(
           interactionSource = interactionSource,
           shape = ForgeShapeTokens.Small,
           cornerRadius = ForgeCornerRadius.Small,
+          glowColor = glowColor,
           enabled = enabled,
         ),
     content = content,
@@ -189,6 +217,7 @@ fun ForgeIconButton(
           interactionSource = interactionSource,
           shape = ForgeShapeTokens.ExtraSmall,
           cornerRadius = ForgeCornerRadius.ExtraSmall,
+          glowColor = glowColor,
           enabled = enabled,
         ),
     content = content,
@@ -207,15 +236,20 @@ fun ForgeFilterChip(
   interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
   val reducedMotion = LocalPrefersReducedMotion.current
-  val selectedContentInk = if (glowColor.luminance() > 0.5f) Color(0xFF09090B) else Color.White
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
 
   val targetContainer =
-    if (selected) glowColor else MaterialTheme.colorScheme.surfaceVariant
+    when {
+      selected && isDark -> glowColor.copy(alpha = 0.22f)
+      selected -> glowColor.copy(alpha = 0.14f)
+      isDark -> Color(0xFF212533).copy(alpha = 0.56f)
+      else -> Color.White.copy(alpha = 0.72f)
+    }
   val containerColor by
     animateColorAsState(
       targetValue = targetContainer,
       animationSpec = forgeSnappySpring(reducedMotion),
-      label = "chip_bg",
+      label = "glass_chip_bg",
     )
 
   Surface(
@@ -226,8 +260,19 @@ fun ForgeFilterChip(
     color = containerColor,
     border =
       BorderStroke(
-        width = 1.dp,
-        color = if (selected) glowColor else MaterialTheme.colorScheme.outlineVariant,
+        width = if (selected) 1.25.dp else 1.dp,
+        brush =
+          Brush.linearGradient(
+            colors =
+              if (selected) {
+                listOf(glowColor.copy(alpha = 0.72f), Color.White.copy(alpha = if (isDark) 0.30f else 0.80f))
+              } else {
+                listOf(
+                  Color.White.copy(alpha = if (isDark) 0.22f else 0.90f),
+                  Color(0xFF94A3B8).copy(alpha = if (isDark) 0.12f else 0.30f),
+                )
+              },
+          ),
       ),
     interactionSource = interactionSource,
     modifier =
@@ -238,6 +283,7 @@ fun ForgeFilterChip(
           interactionSource = interactionSource,
           shape = ForgeShapeTokens.ExtraSmall,
           cornerRadius = ForgeCornerRadius.ExtraSmall,
+          glowColor = glowColor,
           isSelected = selected,
           enabled = enabled,
         ),
@@ -249,14 +295,14 @@ fun ForgeFilterChip(
     ) {
       if (leadingIcon != null) {
         CompositionLocalProvider(
-          LocalContentColor provides if (selected) selectedContentInk else MaterialTheme.colorScheme.onSurfaceVariant,
+          LocalContentColor provides if (selected) glowColor else MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
           leadingIcon()
         }
       }
       Box(contentAlignment = Alignment.Center) {
         CompositionLocalProvider(
-          LocalContentColor provides if (selected) selectedContentInk else MaterialTheme.colorScheme.onSurface,
+          LocalContentColor provides if (selected) glowColor else MaterialTheme.colorScheme.onSurface,
         ) {
           label()
         }
@@ -307,7 +353,15 @@ fun ForgeTextField(
   keyboardActions: KeyboardActions = KeyboardActions.Default,
   glowColor: Color = MaterialTheme.colorScheme.primary,
 ) {
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
   val interactionSource = remember { MutableInteractionSource() }
+  val unfocusedBg =
+    if (isDark) Color(0xFF1D202B).copy(alpha = 0.65f)
+    else Color.White.copy(alpha = 0.78f)
+  val focusedBg =
+    if (isDark) Color(0xFF232736).copy(alpha = 0.82f)
+    else Color.White.copy(alpha = 0.94f)
+
   OutlinedTextField(
     value = value,
     onValueChange = onValueChange,
@@ -331,10 +385,10 @@ fun ForgeTextField(
     interactionSource = interactionSource,
     colors =
       OutlinedTextFieldDefaults.colors(
-        focusedContainerColor = MaterialTheme.colorScheme.surface,
-        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        errorContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.08f),
+        focusedContainerColor = focusedBg,
+        unfocusedContainerColor = unfocusedBg,
+        disabledContainerColor = unfocusedBg.copy(alpha = 0.50f),
+        errorContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
         focusedBorderColor = glowColor,
         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
         errorBorderColor = MaterialTheme.colorScheme.error,
@@ -350,7 +404,7 @@ fun ForgeSwitch(
   enabled: Boolean = true,
   glowColor: Color = MaterialTheme.colorScheme.primary,
 ) {
-  val checkedThumb = if (glowColor.luminance() > 0.5f) Color(0xFF09090B) else Color.White
+  val checkedThumb = if (glowColor.luminance() > 0.48f) Color(0xFF0E0B1A) else Color.White
   Switch(
     checked = checked,
     onCheckedChange = onCheckedChange,
@@ -360,7 +414,7 @@ fun ForgeSwitch(
         checkedThumbColor = checkedThumb,
         checkedTrackColor = glowColor,
         uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
         uncheckedBorderColor = MaterialTheme.colorScheme.outline,
       ),
     modifier = modifier,
@@ -373,16 +427,15 @@ fun ForgeGlassBanner(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  Surface(
+  LiquidGlassSurface(
     modifier = modifier.fillMaxWidth(),
     shape = ForgeShapeTokens.Medium,
-    color = accentColor.copy(alpha = 0.08f),
-    contentColor = MaterialTheme.colorScheme.onSurface,
-    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+    cornerRadius = ForgeCornerRadius.Medium,
+    glowColor = accentColor,
+    accentHighlighted = true,
+    contentPadding = 14.dp,
   ) {
-    Box(modifier = Modifier.padding(14.dp)) {
-      content()
-    }
+    content()
   }
 }
 
@@ -403,7 +456,7 @@ fun ForgeGlassAlertDialog(
   LaunchedEffect(Unit) { entered.value = true }
   val dialogScale by
     animateFloatAsState(
-      targetValue = if (entered.value || reducedMotion) 1f else 0.96f,
+      targetValue = if (entered.value || reducedMotion) 1f else 0.95f,
       animationSpec = forgeSnappySpring(reducedMotion),
       label = "dialog_scale_in",
     )
@@ -417,12 +470,13 @@ fun ForgeGlassAlertDialog(
     onDismissRequest = onDismissRequest,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Surface(
+    LiquidGlassSurface(
       shape = ForgeShapeTokens.Large,
-      color = MaterialTheme.colorScheme.surface,
-      contentColor = MaterialTheme.colorScheme.onSurface,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      shadowElevation = 8.dp,
+      cornerRadius = ForgeCornerRadius.Large,
+      glowColor = accentColor,
+      accentHighlighted = true,
+      isModalBackdrop = true,
+      contentPadding = 22.dp,
       modifier =
         Modifier
           .fillMaxWidth(0.92f)
@@ -433,10 +487,7 @@ fun ForgeGlassAlertDialog(
             alpha = dialogAlpha
           },
     ) {
-      Column(
-        modifier = Modifier.padding(22.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
           text = title,
           style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
@@ -453,6 +504,7 @@ fun ForgeGlassAlertDialog(
         ) {
           ForgeOutlinedButton(
             onClick = onDismissRequest,
+            glowColor = accentColor,
             modifier =
               Modifier
                 .weight(1f)

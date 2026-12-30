@@ -6,7 +6,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -40,6 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +118,7 @@ internal fun SystemUpdateHeroCard(
       label = "hero_accent_color",
     )
 
+  val secondaryPrism = MaterialTheme.colorScheme.secondary
   LiquidGlassSurface(
     shape = ForgeShapeTokens.Large,
     cornerRadius = ForgeCornerRadius.Large,
@@ -120,7 +127,36 @@ internal fun SystemUpdateHeroCard(
     contentPadding = 18.dp,
     modifier = Modifier.fillMaxWidth(),
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+      Canvas(modifier = Modifier.matchParentSize()) {
+        val w = size.width
+        val h = size.height
+        if (w > 1f && h > 1f) {
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors = listOf(animatedAccent.copy(alpha = 0.14f), Color.Transparent),
+                center = Offset(w * 0.88f, h * 0.18f),
+                radius = w * 0.52f,
+              ),
+            radius = w * 0.52f,
+            center = Offset(w * 0.88f, h * 0.18f),
+          )
+          drawCircle(
+            color = secondaryPrism.copy(alpha = 0.10f),
+            radius = w * 0.34f,
+            center = Offset(w * 0.94f, h * 0.10f),
+            style = Stroke(width = 1.25.dp.toPx()),
+          )
+          drawCircle(
+            color = Color.White.copy(alpha = 0.12f),
+            radius = w * 0.22f,
+            center = Offset(w * 0.94f, h * 0.10f),
+            style = Stroke(width = 1.dp.toPx()),
+          )
+        }
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
       FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -248,6 +284,7 @@ internal fun SystemUpdateHeroCard(
             modifier = Modifier.size(18.dp),
           )
         }
+      }
       }
     }
   }

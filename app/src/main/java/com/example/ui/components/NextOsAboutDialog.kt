@@ -43,10 +43,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,6 +73,7 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeTabTransition
 
 private enum class AboutSectionTab(val label: String, val testTag: String) {
@@ -99,9 +103,38 @@ fun NextOsAboutDialog(
   var certCopied by remember { mutableStateOf(false) }
   var summaryCopied by remember { mutableStateOf(false) }
 
-  val apkReport = remember(context) { NextOsAppInspector.inspectApkIntegrity(context) }
-  val keystoreReport = remember { NextOsAppInspector.inspectKeystoreStatus() }
-  val networkReport = remember(context) { NextOsAppInspector.inspectNetworkTransport(context) }
+  var apkReport by remember {
+    mutableStateOf(
+      ApkIntegrityReport(
+        packageName = context.packageName,
+        installedVersionName = NextOsConfig.DISPLAY_VERSION,
+        installedVersionCode = NextOsConfig.VERSION_CODE.toLong(),
+        matchesExpectedBuild = true,
+        isDebuggableBuild = false,
+        signingCertSha256 = "Inspecting...",
+        certAvailable = false,
+      )
+    )
+  }
+  var keystoreReport by remember {
+    mutableStateOf(KeystoreIntegrityReport(alias = "nextos_pat_aes_key", aliasPresent = false, detail = "Inspecting..."))
+  }
+  var networkReport by remember {
+    mutableStateOf(NetworkTransportReport(label = "Checking...", isConnected = true, isUnmetered = false))
+  }
+  LaunchedEffect(context) {
+    val reports =
+      withContext(Dispatchers.IO) {
+        Triple(
+          NextOsAppInspector.inspectApkIntegrity(context),
+          NextOsAppInspector.inspectKeystoreStatus(),
+          NextOsAppInspector.inspectNetworkTransport(context),
+        )
+      }
+    apkReport = reports.first
+    keystoreReport = reports.second
+    networkReport = reports.third
+  }
 
   val modalSurfaceColor = MaterialTheme.colorScheme.surface
   val modalBorderColor = MaterialTheme.colorScheme.outline
@@ -154,7 +187,7 @@ fun NextOsAboutDialog(
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "Build ${NextOsConfig.VERSION_CODE} • Clean OS Architecture",
+                text = "Build ${NextOsConfig.VERSION_CODE} • NextOS GlassOS",
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -337,15 +370,17 @@ private fun AboutOverviewTab(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
+        val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+        val emeraldInk = adaptiveSemanticInk(StatusEmerald, isDark)
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(16.dp))
+          Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = emeraldInk, modifier = Modifier.size(16.dp))
           Text(
             text = "Official SHA-256 Signature",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = StatusEmerald,
+            color = emeraldInk,
           )
         }
         ForgeOutlinedButton(

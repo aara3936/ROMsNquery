@@ -23,15 +23,15 @@
 - **About NextOS Panel** — Built-in **About NextOS** dialog from the Entry Hub and User Portal menu displaying Build `112`, verified SHA-256 signature (`f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076`), security checklist, and one-tap summary copy.
 - **5-Tab Developer Studio & Smart AI Mode** — Streamlined **Releases**, **Devices**, **Beta**, **Check**, and **Hub** workspace with the official Gemini endpoint by default and **Gemini 3.5 Flashlight** (default), **Gemini 4 Hydrogen**, and **Gemini 4 Helium** with Auto/Manual routing.
 
-### NextOS vs. Legacy (OTA Forge)
+### NextOS GlassOS Architecture
 
-| Area | NextOS (Build 112) | Legacy |
+| Area | NextOS (Build 112) | Details |
 | :--- | :--- | :--- |
-| **Identity & UI** | Clean OS cobalt palettes, Space Grotesk, adaptive N icon | Earlier soft-glass theme |
-| **Security & Storage** | `nextos_prefs`, `nextos_pat_aes_key`, strict backup rules | Legacy preferences & rules |
-| **Links & Schemas** | `nextos://config` & `nextos.*` schemas | Legacy schema naming |
-| **Workspace** | 5 tabs, About panel & clean device slate | 7 top pills & preloaded devices |
-| **AI Studio** | Official endpoint default, 3 models, Auto/Manual | Manual URL & forced fallback |
+| **Identity & UI** | GlassOS frosted translucent surfaces | Adaptive Dark & Day modes |
+| **Security & Storage** | `nextos_prefs`, `nextos_pat_aes_key` | Strict backup exclusions |
+| **Links & Schemas** | `nextos://config` & `nextos.*` schemas | Clean schema contract |
+| **Workspace** | 5 tabs, About panel & clean device slate | Releases, Devices, Beta, Check, Hub |
+| **AI Studio** | Official endpoint default, 3 models | Auto & Manual routing |
 
 ---
 

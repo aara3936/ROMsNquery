@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +99,7 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeCollapseExit
 import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeItemMotion
@@ -1130,7 +1130,6 @@ fun DeveloperRolloutAndPublishScreen(
               onClick = onPromoteAllWaves,
               enabled = publishBlockerReason == null && !admin.isSyncingGitHub,
               glowColor = StatusEmerald,
-              colors = ButtonDefaults.buttonColors(containerColor = StatusEmerald),
               modifier = Modifier.fillMaxWidth().testTag("promote_all_waves_button"),
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1142,7 +1141,6 @@ fun DeveloperRolloutAndPublishScreen(
             ForgeButton(
               onClick = { onActivateKillSwitchAllActive(globalHaltReason) },
               glowColor = StatusCoral,
-              colors = ButtonDefaults.buttonColors(containerColor = StatusCoral),
               modifier = Modifier.fillMaxWidth().testTag("global_kill_switch_all_button"),
             ) {
               Icon(Icons.Filled.Dangerous, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1160,17 +1158,18 @@ fun DeveloperRolloutAndPublishScreen(
               modifier = Modifier.fillMaxWidth().testTag("halt_all_regions_build_input"),
             )
             Spacer(modifier = Modifier.height(6.dp))
+            val coralInk = adaptiveSemanticInk(StatusCoral, MaterialTheme.colorScheme.background.red < 0.2f)
             ForgeOutlinedButton(
               onClick = { showHaltAllConfirmDialog = true },
               enabled = !admin.isSyncingGitHub && admin.hasSavedToken && b.device.isNotBlank(),
               glowColor = StatusCoral,
               modifier = Modifier.fillMaxWidth().testTag("halt_build_all_regions_button"),
             ) {
-              Icon(Icons.Filled.Dangerous, contentDescription = null, tint = StatusCoral, modifier = Modifier.size(18.dp))
+              Icon(Icons.Filled.Dangerous, contentDescription = null, tint = coralInk, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
                 text = "Halt Across All Regions (${admin.regions.count { it.isActive }})",
-                color = StatusCoral,
+                color = coralInk,
                 maxLines = 2,
               )
             }
@@ -1273,7 +1272,11 @@ fun DeveloperRolloutAndPublishScreen(
                 onClick = { onDeleteRelease(path, rel.releaseId) },
                 glowColor = StatusCoral,
               ) {
-                Icon(Icons.Filled.Delete, contentDescription = "Delete ${rel.releaseId}", tint = StatusCoral)
+                Icon(
+                  Icons.Filled.Delete,
+                  contentDescription = "Delete ${rel.releaseId}",
+                  tint = adaptiveSemanticInk(StatusCoral, MaterialTheme.colorScheme.background.red < 0.2f),
+                )
               }
             }
           }
@@ -1291,11 +1294,12 @@ fun DeveloperRolloutAndPublishScreen(
             style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = TABULAR_NUMBERS),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+          val isDarkThemeItem = MaterialTheme.colorScheme.background.red < 0.2f
           if (isHalted && rel.haltReason.isNotBlank()) {
             Text(
               text = "Halt Reason: ${rel.haltReason}",
               style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-              color = StatusCoral,
+              color = adaptiveSemanticInk(StatusCoral, isDarkThemeItem),
             )
           }
           FlowRow(
@@ -1307,7 +1311,6 @@ fun DeveloperRolloutAndPublishScreen(
               onClick = { onPromoteSlab(path, rel.releaseId) },
               enabled = publishBlockerReason == null && !admin.isSyncingGitHub,
               glowColor = StatusEmerald,
-              colors = ButtonDefaults.buttonColors(containerColor = StatusEmerald),
               contentPadding = PaddingValues(horizontal = 12.dp),
               modifier = Modifier.testTag("promote_slab_${rel.releaseId}"),
             ) {
@@ -1319,7 +1322,6 @@ fun DeveloperRolloutAndPublishScreen(
             ForgeButton(
               onClick = { onToggleKillSwitch(path, rel.releaseId, globalHaltReason) },
               glowColor = switchColor,
-              colors = ButtonDefaults.buttonColors(containerColor = switchColor),
               contentPadding = PaddingValues(horizontal = 12.dp),
               modifier = Modifier.testTag("kill_switch_${rel.releaseId}"),
             ) {
@@ -1336,7 +1338,7 @@ fun DeveloperRolloutAndPublishScreen(
               glowColor = StatusAmber,
               contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
-              Text("Pause", color = StatusAmber, maxLines = 1)
+              Text("Pause", color = adaptiveSemanticInk(StatusAmber, isDarkThemeItem), maxLines = 1)
             }
             ForgeOutlinedButton(
               onClick = { onSetReleaseStatus(path, rel.releaseId, ReleaseStatus.ROLLED_BACK) },

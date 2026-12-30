@@ -15,11 +15,11 @@
     "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
       "Updated internal versionCode to 112 and adopted clean SemVer external version 1.1.0-canary.1 (1.1 Canary 1) across the app, configs, and release portal.",
-      "Clean matte NextOS interface with Day/Dark mode and switchable Classic, One UI, and Emerald styles.",
+      "NextOS GlassOS interface featuring translucent frosted glass surfaces in Dark and Day modes.",
       "Hardened security: AES-GCM Keystore encryption (nextos_pat_aes_key), strict backup exclusions (nextos_prefs), HTTPS-only downloads, mandatory SHA-256 verification, and fail-closed manifest checks.",
-      "Clean slate registry: removed all legacy device/region JSON presets so you start strictly with your own targets.",
+      "Clean slate registry: starts strictly with your own configured targets.",
       "Added in-app About NextOS panel, 5-tab Developer Studio, and 3-model Auto/Manual AI Studio using the official Gemini endpoint.",
-      "NextOS vs. Legacy (OTA Forge): Clean OS UI, hardened nextos_prefs storage, nextos.* schemas, 5-tab workspace, and official-endpoint AI routing replace the legacy build."
+      "Unified NextOS architecture: nextos_prefs storage, nextos.* schemas, 5-tab studio, and official-endpoint AI routing."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
@@ -43,7 +43,7 @@
       "size_bytes": null,
       "download_count": null,
       "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
-      "summary": "Clean NextOS launch with version 1.1.0-canary.1 (build 112), About NextOS panel, hardened security, clean device/region slate, 5-tab Developer Studio, and 3-model AI Studio. NextOS replaces the legacy OTA Forge build."
+      "summary": "Clean NextOS GlassOS launch with version 1.1.0-canary.1 (build 112), About NextOS panel, hardened security, clean device/region slate, 5-tab Developer Studio, and 3-model AI Studio."
     }
   ]
 }

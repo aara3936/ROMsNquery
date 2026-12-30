@@ -115,6 +115,7 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.i18n.LocalOtaStrings
 import com.example.ui.theme.forgeScreenTransition
 import com.example.ui.theme.forgeSpring
@@ -1055,6 +1056,8 @@ private fun EmbeddedWorkspaceLogsPane(
                 color = palette.onSurfaceMuted,
               )
             }
+            val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+            val emeraldInk = adaptiveSemanticInk(StatusEmerald, isDark)
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1062,13 +1065,13 @@ private fun EmbeddedWorkspaceLogsPane(
               Icon(
                 imageVector = Icons.Filled.Security,
                 contentDescription = null,
-                tint = StatusEmerald,
+                tint = emeraldInk,
                 modifier = Modifier.size(16.dp),
               )
               Text(
                 text = "Masked",
                 style = MaterialTheme.typography.labelSmall,
-                color = StatusEmerald,
+                color = emeraldInk,
               )
             }
           }
@@ -1126,6 +1129,8 @@ private fun EmbeddedWorkspaceLogsPane(
     item(key = "ws_logs_verdict") {
       DevWorkspaceSurfacePanel(palette = palette) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          val isDarkLog = MaterialTheme.colorScheme.background.red < 0.2f
+          val verdictInk = adaptiveSemanticInk(verdictColor, isDarkLog)
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1139,12 +1144,12 @@ private fun EmbeddedWorkspaceLogsPane(
             Surface(
               shape = DevWorkspaceTokens.BadgeCorner,
               color = verdictColor.copy(alpha = 0.16f),
-              border = BorderStroke(1.dp, verdictColor.copy(alpha = 0.45f)),
+              border = BorderStroke(1.dp, verdictInk.copy(alpha = 0.45f)),
             ) {
               Text(
                 text = verdict.name,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
-                color = verdictColor,
+                color = verdictInk,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }
@@ -1186,11 +1191,12 @@ private fun EmbeddedWorkspaceLogsPane(
       }
     } else {
       items(items = logs, key = { it.id }) { entry ->
+        val isDarkEntry = MaterialTheme.colorScheme.background.red < 0.2f
         val sevColor =
           when (entry.severity) {
-            DiagnosticSeverity.ERROR -> StatusCoral
-            DiagnosticSeverity.WARN -> StatusAmber
-            DiagnosticSeverity.OK -> StatusEmerald
+            DiagnosticSeverity.ERROR -> adaptiveSemanticInk(StatusCoral, isDarkEntry)
+            DiagnosticSeverity.WARN -> adaptiveSemanticInk(StatusAmber, isDarkEntry)
+            DiagnosticSeverity.OK -> adaptiveSemanticInk(StatusEmerald, isDarkEntry)
             DiagnosticSeverity.INFO -> palette.accent
           }
         DevWorkspaceSurfacePanel(palette = palette) {
@@ -1221,7 +1227,7 @@ private fun EmbeddedWorkspaceLogsPane(
                 Text(
                   text = entry.failureReason,
                   style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-                  color = StatusCoral,
+                  color = adaptiveSemanticInk(StatusCoral, isDarkEntry),
                 )
               }
             }

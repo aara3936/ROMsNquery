@@ -422,7 +422,6 @@ data class AdminUiState(
 data class NextOsUiState(
   val portalRoute: PortalRoute = PortalRoute.ENTRY,
   val isDarkTheme: Boolean = true,
-  val uiStyle: com.example.ui.theme.NextOsUiStyle = com.example.ui.theme.NextOsUiStyle.MONOCHROME,
   val ambientLightEnabled: Boolean = false,
   val wifiOnlyDownloads: Boolean = false,
   val openDirectToUser: Boolean = false,

@@ -31,6 +31,7 @@ import com.example.data.model.DefaultRegistrySeeds
 import com.example.data.model.DeletedEntityType
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.GitHubConfig
+import com.example.data.model.LocalPackageFileInfo
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
@@ -63,6 +64,7 @@ import com.example.domain.UpdateQueryFilter
 import com.example.domain.UpdateResolution
 import com.example.util.DeviceTelemetryProvider
 import com.example.util.Formatters
+import com.example.util.LiveDeviceTelemetry
 import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -125,6 +127,23 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     probeDigestJob?.cancel()
     probeDigestJob = null
     gitHubClient.cancelInFlightFetches()
+    _uiState.update { state ->
+      state.copy(
+        updater = state.updater.copy(isChecking = false),
+        admin =
+          state.admin.copy(
+            isTestingConnection = false,
+            isSyncingGitHub = false,
+            isScanningTree = false,
+            isLoadingReleases = false,
+            isUploadingAsset = false,
+            isFetchingCommits = false,
+            isCheckingSelfUpdate = false,
+            isSyncingApplications = false,
+            builder = state.admin.builder.copy(isProbingDigest = false),
+          ),
+      )
+    }
   }
 
   override fun onCleared() {
@@ -210,67 +229,69 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
     viewModelScope.launch {
-      configStore.runV5MigrationIfNeeded()
-      val initialConfig = configStore.configFlow.first()
-      val initialBucket = configStore.clientBucketFlow.first()
-      val (lastDev, lastReg, lastInc) = configStore.lastUpdaterDeviceFlow.first()
-      val extendedCtx = configStore.loadExtendedUpdaterContext()
-      val savedToken = configStore.loadToken()
-      val savedReadOnlyToken = configStore.loadReadOnlyToken()
-      val savedDarkTheme = configStore.loadIsDarkTheme()
-      val savedUiStyle = com.example.ui.theme.NextOsUiStyle.fromId(configStore.loadUiStyleId())
-      val savedAmbientLight = configStore.loadAmbientLightEnabled()
-      val savedWifiOnlyDownloads = configStore.loadWifiOnlyDownloads()
-      val savedOpenDirectToUser = configStore.loadOpenDirectToUser()
-      val savedCheckIntervalHours = configStore.loadBackgroundCheckIntervalHours()
-      val savedUserLocale = configStore.loadUserLocaleCode()
-      val savedBackgroundAlerts = configStore.loadBackgroundAlertsEnabled()
-      val savedManualOverride = configStore.loadManualTelemetryOverride()
-      val savedHideDev = configStore.loadHideDeveloperEntry()
-      val savedAutoLock =
-        configStore.loadAutoLockMinutes(DeveloperAccessConfig.DEFAULT_AUTO_LOCK_MINUTES)
-      val restoredDrafts = configStore.loadStagedDrafts()
-      val telemetrySettings = configStore.loadTelemetrySettings()
-      val telemetryStats = configStore.loadTelemetryStats()
-      val savedApplications = configStore.loadBetaApplications()
-      val savedTrackControls = configStore.loadTrackControls()
-      val savedTombstones = configStore.loadTombstones()
-      val savedDeletedIds = savedTombstones.map { it.normalizedId() }.toSet()
-      val savedPurgeEpoch = configStore.loadPurgeEpoch()
-      val savedPurgeReceipts = configStore.loadPurgeReceipts()
-      val savedBetaFormSchema = configStore.loadBetaFormSchema()
-      val (savedAppName, savedAppEmail) = configStore.loadApplicantIdentity()
-      val savedAppHandle = configStore.loadApplicantHandle()
-      val savedWhatsNewDismissed = configStore.loadWhatsNewDismissedVersion()
-      customPinHash = configStore.loadCustomPinHash()
-      val (incHistory, fullHistory) = configStore.loadDownloadHistory()
-      downloadManager.restoreHistory(incHistory, fullHistory)
+      val bootData =
+        withContext(Dispatchers.IO) {
+          val snap =
+            configStore.loadStartupSnapshot(DeveloperAccessConfig.DEFAULT_AUTO_LOCK_MINUTES)
+          downloadManager.restoreHistory(snap.incrementalHistory, snap.fullHistory)
+          val telemetry =
+            runCatching {
+              DeviceTelemetryProvider.readLiveTelemetry(application.applicationContext)
+            }.getOrElse {
+              LiveDeviceTelemetry(
+                deviceCodename = "nextos_device",
+                hardwareDisplayLabel = "Device Ready",
+                osVersion = "",
+                incrementalBuild = "",
+                batteryPercent = 100,
+                isWifiConnected = false,
+              )
+            }
+          val deletedIds = snap.tombstones.map { it.normalizedId() }.toSet()
+          val savedDevices =
+            (snap.deviceRegistryJson?.let {
+              runCatching { SecureConfigStore.decodeDevices(it) }.getOrNull()
+            }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.devices)
+              .filterNot { it.codename.trim().lowercase(Locale.US) in deletedIds }
+          val filteredApps =
+            snap.betaApplications.filterNot {
+              it.applicationId.trim().lowercase(Locale.US) in deletedIds
+            }
+          val filteredDrafts =
+            snap.stagedDrafts.filterKeys { it.trim().lowercase(Locale.US) !in deletedIds }
+          val savedRegions =
+            snap.regionRegistryJson?.let {
+              runCatching { SecureConfigStore.decodeRegions(it) }.getOrNull()
+            }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.regions
+          val localFiles = runCatching { downloadManager.listLocalPackages() }.getOrDefault(emptyList())
+          StartupBootPayload(
+            snap = snap,
+            telemetry = telemetry,
+            deletedIds = deletedIds,
+            savedDevices = savedDevices,
+            filteredApps = filteredApps,
+            filteredDrafts = filteredDrafts,
+            savedRegions = savedRegions,
+            localFiles = localFiles,
+          )
+        }
 
-      val telemetry = DeviceTelemetryProvider.readLiveTelemetry(application.applicationContext)
-
-      val savedDevices =
-        (configStore.loadDeviceRegistryJson()?.let {
-          runCatching { SecureConfigStore.decodeDevices(it) }.getOrNull()
-        }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.devices)
-          .filterNot { it.codename.trim().lowercase(Locale.US) in savedDeletedIds }
-
-      val filteredApps =
-        savedApplications.filterNot { it.applicationId.trim().lowercase(Locale.US) in savedDeletedIds }
-      val filteredDrafts =
-        restoredDrafts.filterKeys { it.trim().lowercase(Locale.US) !in savedDeletedIds }
-
-      val savedRegions =
-        configStore.loadRegionRegistryJson()?.let {
-          runCatching { SecureConfigStore.decodeRegions(it) }.getOrNull()
-        }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.regions
+      val snap = bootData.snap
+      val telemetry = bootData.telemetry
+      val savedDeletedIds = bootData.deletedIds
+      val savedDevices = bootData.savedDevices
+      val filteredApps = bootData.filteredApps
+      val filteredDrafts = bootData.filteredDrafts
+      val savedRegions = bootData.savedRegions
+      val localFiles = bootData.localFiles
+      val extendedCtx = snap.extendedContext
+      customPinHash = snap.customPinHash
 
       val resolvedUpdaterDevice =
-        if (!savedManualOverride && lastDev.isBlank()) telemetry.deviceCodename
-        else lastDev.ifBlank { savedDevices.firstOrNull()?.codename ?: telemetry.deviceCodename }
+        if (!snap.manualTelemetryOverride && snap.lastDevice.isBlank()) telemetry.deviceCodename
+        else snap.lastDevice.ifBlank { savedDevices.firstOrNull()?.codename ?: telemetry.deviceCodename }
 
       val resolvedAdminDevice = savedDevices.firstOrNull()?.codename ?: resolvedUpdaterDevice
-      val localFiles = downloadManager.listLocalPackages()
-
       val safeInitialChannel =
         when (extendedCtx.channelFilter) {
           ReleaseChannel.STAGED, ReleaseChannel.BETA -> extendedCtx.channelFilter
@@ -280,53 +301,55 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       _uiState.update { state ->
         state.copy(
           portalRoute =
-            if (savedOpenDirectToUser && state.portalRoute == PortalRoute.ENTRY) PortalRoute.USER
+            if (snap.openDirectToUser && state.portalRoute == PortalRoute.ENTRY) PortalRoute.USER
             else state.portalRoute,
-          isDarkTheme = savedDarkTheme,
-          uiStyle = savedUiStyle,
-          ambientLightEnabled = savedAmbientLight,
-          wifiOnlyDownloads = savedWifiOnlyDownloads,
-          openDirectToUser = savedOpenDirectToUser,
-          backgroundCheckIntervalHours = savedCheckIntervalHours,
-          userLocaleCode = savedUserLocale,
-          whatsNewDismissedVersion = savedWhatsNewDismissed,
-          showWhatsNewDialog = savedWhatsNewDismissed != NextOsUiState.CURRENT_APP_UPDATE_VERSION,
-          gitHubConfig = initialConfig,
+          isDarkTheme = snap.isDarkTheme,
+          ambientLightEnabled = snap.ambientLightEnabled,
+          wifiOnlyDownloads = snap.wifiOnlyDownloads,
+          openDirectToUser = snap.openDirectToUser,
+          backgroundCheckIntervalHours = snap.backgroundCheckIntervalHours,
+          userLocaleCode = snap.userLocaleCode,
+          whatsNewDismissedVersion = snap.whatsNewDismissedVersion,
+          showWhatsNewDialog = false,
+          gitHubConfig = snap.gitHubConfig,
           updater =
             state.updater.copy(
               device = resolvedUpdaterDevice,
-              region = lastReg,
-              currentIncremental = lastInc.ifBlank { telemetry.incrementalBuild },
+              region = snap.lastRegion,
+              currentIncremental = snap.lastIncremental.ifBlank { telemetry.incrementalBuild },
               channelFilter = safeInitialChannel,
-              clientBucket = initialBucket,
+              clientBucket = snap.clientBucket,
               cacheBust = extendedCtx.cacheBust,
               hardwareLabel = telemetry.hardwareDisplayLabel,
-              manualTelemetryOverride = savedManualOverride,
-              backgroundAlertsEnabled = savedBackgroundAlerts,
-              currentOsVersion = if (!savedManualOverride) telemetry.osVersion else state.updater.currentOsVersion,
+              manualTelemetryOverride = snap.manualTelemetryOverride,
+              backgroundAlertsEnabled = snap.backgroundAlertsEnabled,
+              currentOsVersion =
+                if (!snap.manualTelemetryOverride) telemetry.osVersion else state.updater.currentOsVersion,
               carrierSku = extendedCtx.carrierSku,
               hardwareRevision = extendedCtx.hardwareRevision,
               nvId = extendedCtx.nvId,
               isBootloaderLocked = extendedCtx.isBootloaderLocked,
-              batteryPercent = if (!savedManualOverride) telemetry.batteryPercent else state.updater.batteryPercent,
-              isWifiConnected = if (!savedManualOverride) telemetry.isWifiConnected else state.updater.isWifiConnected,
+              batteryPercent =
+                if (!snap.manualTelemetryOverride) telemetry.batteryPercent else state.updater.batteryPercent,
+              isWifiConnected =
+                if (!snap.manualTelemetryOverride) telemetry.isWifiConnected else state.updater.isWifiConnected,
               localPackages = localFiles,
               applications = filteredApps,
-              trackControls = savedTrackControls,
-              betaFormSchema = savedBetaFormSchema,
-              applicantName = savedAppName,
-              applicantEmail = savedAppEmail,
-              applicantHandle = savedAppHandle,
+              trackControls = snap.trackControls,
+              betaFormSchema = snap.betaFormSchema,
+              applicantName = snap.applicantName,
+              applicantEmail = snap.applicantEmail,
+              applicantHandle = snap.applicantHandle,
             ),
           admin =
             state.admin.copy(
-              tokenInput = savedToken,
-              hasSavedToken = savedToken.isNotBlank(),
-              readOnlyTokenInput = savedReadOnlyToken,
-              hasSavedReadOnlyToken = savedReadOnlyToken.isNotBlank(),
-              autoLockMinutes = savedAutoLock,
+              tokenInput = snap.savedToken,
+              hasSavedToken = snap.savedToken.isNotBlank(),
+              readOnlyTokenInput = snap.savedReadOnlyToken,
+              hasSavedReadOnlyToken = snap.savedReadOnlyToken.isNotBlank(),
+              autoLockMinutes = snap.autoLockMinutes,
               hasCustomPin = customPinHash != null,
-              hideDeveloperEntry = savedHideDev,
+              hideDeveloperEntry = snap.hideDeveloperEntry,
               devices = savedDevices,
               regions = savedRegions,
               stagedManifests = filteredDrafts,
@@ -336,24 +359,24 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
                 if (filteredDrafts.isNotEmpty())
                   "Restored ${filteredDrafts.size} unsaved staged draft(s) from last session."
                 else null,
-              telemetrySettings = telemetrySettings,
-              telemetryStats = telemetryStats,
+              telemetrySettings = snap.telemetrySettings,
+              telemetryStats = snap.telemetryStats,
               applications = filteredApps,
-              trackControls = savedTrackControls,
-              betaFormSchema = savedBetaFormSchema,
-              tombstones = savedTombstones,
+              trackControls = snap.trackControls,
+              betaFormSchema = snap.betaFormSchema,
+              tombstones = snap.tombstones,
               deletedIds = savedDeletedIds,
-              purgeEpoch = savedPurgeEpoch,
-              purgeReceipts = savedPurgeReceipts,
+              purgeEpoch = snap.purgeEpoch,
+              purgeReceipts = snap.purgeReceipts,
               runtimeConfigValid = runtimeConfigResult.isValid,
               runtimeConfigNote = runtimeConfigResult.statusSummary,
               removedDeviceCodenames =
-                savedTombstones
+                snap.tombstones
                   .filter { it.entityType == DeletedEntityType.DEVICE }
                   .map { it.normalizedId() }
                   .toSet(),
               removedRegionCodes =
-                savedTombstones
+                snap.tombstones
                   .filter { it.entityType == DeletedEntityType.REGION }
                   .map { it.normalizedId() }
                   .toSet(),
@@ -361,31 +384,45 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
               inspector =
                 state.admin.inspector.copy(
                   device = resolvedAdminDevice,
-                  region = lastReg,
-                  currentIncremental = lastInc,
-                  bucket = initialBucket,
+                  region = snap.lastRegion,
+                  currentIncremental = snap.lastIncremental,
+                  bucket = snap.clientBucket,
                   simulatedTimeIso = currentUtcIso(),
                 ),
             ),
         )
       }
 
-      if (savedBackgroundAlerts) {
-        OtaJobScheduler.schedulePeriodicCheck(application.applicationContext, true)
+      if (snap.backgroundAlertsEnabled) {
+        runCatching { OtaJobScheduler.schedulePeriodicCheck(application.applicationContext, true) }
       }
-      aiHandler.restoreInitialAiState()
-      if (initialConfig.isValidRepoConfig()) {
-        syncPublicRegistrySilently(initialConfig)
+      aiHandler.restoreInitialAiStateFromSnapshot(snap)
+      if (snap.gitHubConfig.isValidRepoConfig()) {
+        syncPublicRegistrySilently(snap.gitHubConfig)
       }
     }
 
     viewModelScope.launch {
       downloadManager.state.collect { dlState ->
-        val files = downloadManager.listLocalPackages()
+        val files =
+          withContext(Dispatchers.IO) {
+            runCatching { downloadManager.listLocalPackages() }.getOrDefault(emptyList())
+          }
         _uiState.update { it.copy(downloads = dlState, updater = it.updater.copy(localPackages = files)) }
       }
     }
   }
+
+  private data class StartupBootPayload(
+    val snap: SecureConfigStore.StartupSnapshot,
+    val telemetry: LiveDeviceTelemetry,
+    val deletedIds: Set<String>,
+    val savedDevices: List<DeviceRegistryEntry>,
+    val filteredApps: List<BetaApplication>,
+    val filteredDrafts: Map<String, StagedManifest>,
+    val savedRegions: List<RegionRegistryEntry>,
+    val localFiles: List<LocalPackageFileInfo>,
+  )
 
   fun navigateToPortal(route: PortalRoute) {
     if (route != _uiState.value.portalRoute) {
@@ -431,11 +468,6 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val next = !_uiState.value.isDarkTheme
     _uiState.update { it.copy(isDarkTheme = next) }
     viewModelScope.launch { configStore.saveIsDarkTheme(next) }
-  }
-
-  fun selectUiStyle(style: com.example.ui.theme.NextOsUiStyle) {
-    _uiState.update { it.copy(uiStyle = style) }
-    viewModelScope.launch { configStore.saveUiStyleId(style.id) }
   }
 
   fun setAmbientLightEnabled(enabled: Boolean) {
@@ -982,332 +1014,336 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
 
     userCheckJob?.cancel()
     userCheckJob = viewModelScope.launch {
-      _uiState.update {
-        it.copy(
-          updater =
-            it.updater.copy(
-              isChecking = true,
-              errorMessage = null,
-            )
-        )
-      }
-
-      val rawDeviceInput = updater.device.trim()
-      val rawRegionInput = updater.region.trim()
-      val preDevice = resolveDeviceCodename(rawDeviceInput)
-      val preRegion = rawRegionInput.lowercase(Locale.US)
-      val repoSummary =
-        SecretMasker.maskRepoSummary(
-          owner = config.owner,
-          repo = config.repo,
-          branch = config.branch,
-          dataRoot = config.dataRoot,
-          isPrivateOrSensitive = true,
-        )
-      diagnosticLogger.beginRun(
-        source = DiagnosticSource.USER_PORTAL,
-        repoSummary = repoSummary,
-        querySummary = "device=$rawDeviceInput→$preDevice, region=$rawRegionInput→$preRegion, build=${updater.currentIncremental.ifBlank { "<blank>" }}, bucket=${updater.clientBucket}%, track=${updater.channelFilter?.label ?: "Stable (default)"}",
-      )
-
-      // Live sync registry when cacheBust is active or device aliases aren't resolved yet.
-      if (updater.cacheBust ||
-          _uiState.value.admin.devices.none { it.codename.equals(updater.device.trim(), ignoreCase = true) }) {
-        refreshPublicRegistryNow(config)
-      }
-
-      val latestUpdater = _uiState.value.updater
-      val effectiveDevice = resolveDeviceCodename(latestUpdater.device)
-      val effectiveRegion = latestUpdater.region.trim().lowercase(Locale.US)
-      val manifestPath = config.manifestPath(effectiveDevice, effectiveRegion)
-      val userFeedPath = config.userDownloadsPath(effectiveDevice, effectiveRegion)
-      val rawUrl = config.rawUrl(effectiveDevice, effectiveRegion)
-
-      val adminSnapshot = _uiState.value.admin
-      val regRegion =
-        adminSnapshot.regions.firstOrNull { it.code.trim().equals(effectiveRegion, ignoreCase = true) }
-      val regDevice =
-        adminSnapshot.devices.firstOrNull { d ->
-          d.codename.trim().equals(effectiveDevice, ignoreCase = true) ||
-            d.aliases.any { it.trim().equals(latestUpdater.device.trim(), ignoreCase = true) }
-        }
-      diagnosticLogger.record(
-        step = "REGISTRY_LOOKUP",
-        url = config.registryPath(),
-        snippet =
-          "device=${latestUpdater.device}→$effectiveDevice (listed=${regDevice != null}), " +
-            "region=${latestUpdater.region}→$effectiveRegion (listed=${regRegion != null}, active=${regRegion?.isActive})",
-        severity =
-          when {
-            regRegion != null && !regRegion.isActive -> DiagnosticSeverity.ERROR
-            regDevice == null || regRegion == null -> DiagnosticSeverity.WARN
-            else -> DiagnosticSeverity.OK
-          },
-      )
-
-      _uiState.update {
-        it.copy(updater = it.updater.copy(lastCheckedUrl = rawUrl))
-      }
-
-      // v5 Phase 3: /user portal reads are strictly PAT-free so downloads never lock out.
-      val roToken = ""
-      val hasReadToken = false
-      gitHubClient.fetchAccessControlBundle(
-        config = config,
-        cacheBust = latestUpdater.cacheBust,
-        readOnlyToken = roToken,
-      ).onSuccess { remoteBundle ->
-        val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
-        val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
-        val mergedApps =
-          BetaProgramManager.mergeApplications(
-            localApps = _uiState.value.admin.applications,
-            remoteApps = remoteBundle.applications,
-            deletedIds = allDeleted,
-          )
-        val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
-        val resolvedSchema =
-          if (remoteBundle.betaFormSchema.updatedAt >= _uiState.value.admin.betaFormSchema.updatedAt) {
-            remoteBundle.betaFormSchema
-          } else {
-            _uiState.value.admin.betaFormSchema
-          }
-        val filteredDevs =
-          _uiState.value.admin.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
-        _uiState.update { st ->
-          st.copy(
+      try {
+        _uiState.update {
+          it.copy(
             updater =
-              st.updater.copy(
-                applications = mergedApps,
-                trackControls = mergedControls,
-                betaFormSchema = resolvedSchema,
-              ),
-            admin =
-              st.admin.copy(
-                devices = filteredDevs,
-                applications = mergedApps,
-                trackControls = mergedControls,
-                betaFormSchema = resolvedSchema,
-                tombstones = mergedTombstones,
-                deletedIds = allDeleted,
-              ),
+              it.updater.copy(
+                isChecking = true,
+                errorMessage = null,
+              )
           )
         }
-        configStore.saveBetaApplications(mergedApps)
-        configStore.saveTrackControls(mergedControls)
-        configStore.saveTombstones(mergedTombstones)
-        configStore.saveBetaFormSchema(resolvedSchema)
-      }
 
-      val result =
-        gitHubClient.fetchRawManifest(
-          config = config,
-          device = effectiveDevice,
-          region = effectiveRegion,
-          cacheBust = latestUpdater.cacheBust,
-          readOnlyToken = roToken,
-        )
-
-      val dedicatedFeedResult =
-        gitHubClient.fetchUserDownloadFeed(
-          config = config,
-          device = effectiveDevice,
-          region = effectiveRegion,
-          cacheBust = latestUpdater.cacheBust,
-          readOnlyToken = roToken,
-        )
-      val dedicatedUserFeed = dedicatedFeedResult.getOrNull()
-      val manifestErrText = result.exceptionOrNull()?.message
-      val feedErrText = dedicatedFeedResult.exceptionOrNull()?.message
-
-      result.fold(
-        onSuccess = { (rawJson, releases) ->
-          val blockedIds =
-            releases
-              .filter {
-                it.halted ||
-                  it.status == ReleaseStatus.HALTED ||
-                  it.status == ReleaseStatus.PAUSED ||
-                  it.status == ReleaseStatus.ROLLED_BACK
-              }
-              .map { it.releaseId }
-              .toSet()
-
-          val resolvedPackages =
-            (dedicatedUserFeed?.packages
-              ?.filter {
-                it.available &&
-                  it.releaseId !in blockedIds &&
-                  OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid
-              }
-              .orEmpty())
-              .ifEmpty {
-                OtaJsonCodec.parseUserDownloadFeed(
-                  OtaJsonCodec.serializeUserDownloadFeed(
-                    device = effectiveDevice,
-                    region = effectiveRegion,
-                    releases = releases,
-                    updatedAtIso = currentUtcIso(),
-                  )
-                ).getOrNull()?.packages
-                  ?.filter { OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid }
-                  .orEmpty()
-              }
-
-          val manifestCacheKey = config.manifestPath(effectiveDevice, effectiveRegion)
-          val feedCacheKey = config.userDownloadsPath(effectiveDevice, effectiveRegion)
-          val servedStale =
-            gitHubClient.isStaleFallbackActive(buildRawKey(config, manifestCacheKey)) ||
-              gitHubClient.isStaleFallbackActive(buildRawKey(config, feedCacheKey))
-
-          diagnosticLogger.record(
-            step = "MANIFEST_VS_FEED",
-            snippet =
-              "manifest=$manifestPath (${releases.size} releases) | " +
-                "feed=$userFeedPath (${dedicatedUserFeed?.packages?.size ?: 0} pkgs, err=${feedErrText ?: "none"}) | " +
-                "staleCache=$servedStale",
-            severity =
-              when {
-                dedicatedUserFeed == null -> DiagnosticSeverity.WARN
-                servedStale -> DiagnosticSeverity.WARN
-                else -> DiagnosticSeverity.OK
-              },
+        val rawDeviceInput = updater.device.trim()
+        val rawRegionInput = updater.region.trim()
+        val preDevice = resolveDeviceCodename(rawDeviceInput)
+        val preRegion = rawRegionInput.lowercase(Locale.US)
+        val repoSummary =
+          SecretMasker.maskRepoSummary(
+            owner = config.owner,
+            repo = config.repo,
+            branch = config.branch,
+            dataRoot = config.dataRoot,
+            isPrivateOrSensitive = true,
           )
+        diagnosticLogger.beginRun(
+          source = DiagnosticSource.USER_PORTAL,
+          repoSummary = repoSummary,
+          querySummary = "device=$rawDeviceInput→$preDevice, region=$rawRegionInput→$preRegion, build=${updater.currentIncremental.ifBlank { "<blank>" }}, bucket=${updater.clientBucket}%, track=${updater.channelFilter?.label ?: "Stable (default)"}",
+        )
 
-          _uiState.update {
-            it.copy(
+        // Live sync registry when cacheBust is active or device aliases aren't resolved yet.
+        if (updater.cacheBust ||
+            _uiState.value.admin.devices.none { it.codename.equals(updater.device.trim(), ignoreCase = true) }) {
+          refreshPublicRegistryNow(config)
+        }
+
+        val latestUpdater = _uiState.value.updater
+        val effectiveDevice = resolveDeviceCodename(latestUpdater.device)
+        val effectiveRegion = latestUpdater.region.trim().lowercase(Locale.US)
+        val manifestPath = config.manifestPath(effectiveDevice, effectiveRegion)
+        val userFeedPath = config.userDownloadsPath(effectiveDevice, effectiveRegion)
+        val rawUrl = config.rawUrl(effectiveDevice, effectiveRegion)
+
+        val adminSnapshot = _uiState.value.admin
+        val regRegion =
+          adminSnapshot.regions.firstOrNull { it.code.trim().equals(effectiveRegion, ignoreCase = true) }
+        val regDevice =
+          adminSnapshot.devices.firstOrNull { d ->
+            d.codename.trim().equals(effectiveDevice, ignoreCase = true) ||
+              d.aliases.any { it.trim().equals(latestUpdater.device.trim(), ignoreCase = true) }
+          }
+        diagnosticLogger.record(
+          step = "REGISTRY_LOOKUP",
+          url = config.registryPath(),
+          snippet =
+            "device=${latestUpdater.device}→$effectiveDevice (listed=${regDevice != null}), " +
+              "region=${latestUpdater.region}→$effectiveRegion (listed=${regRegion != null}, active=${regRegion?.isActive})",
+          severity =
+            when {
+              regRegion != null && !regRegion.isActive -> DiagnosticSeverity.ERROR
+              regDevice == null || regRegion == null -> DiagnosticSeverity.WARN
+              else -> DiagnosticSeverity.OK
+            },
+        )
+
+        _uiState.update {
+          it.copy(updater = it.updater.copy(lastCheckedUrl = rawUrl))
+        }
+
+        // v5 Phase 3: /user portal reads are strictly PAT-free so downloads never lock out.
+        val roToken = ""
+        val hasReadToken = false
+        gitHubClient.fetchAccessControlBundle(
+          config = config,
+          cacheBust = latestUpdater.cacheBust,
+          readOnlyToken = roToken,
+        ).onSuccess { remoteBundle ->
+          val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
+          val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
+          val mergedApps =
+            BetaProgramManager.mergeApplications(
+              localApps = _uiState.value.admin.applications,
+              remoteApps = remoteBundle.applications,
+              deletedIds = allDeleted,
+            )
+          val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
+          val resolvedSchema =
+            if (remoteBundle.betaFormSchema.updatedAt >= _uiState.value.admin.betaFormSchema.updatedAt) {
+              remoteBundle.betaFormSchema
+            } else {
+              _uiState.value.admin.betaFormSchema
+            }
+          val filteredDevs =
+            _uiState.value.admin.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
+          _uiState.update { st ->
+            st.copy(
               updater =
-                it.updater.copy(
-                  isChecking = false,
-                  fetchedReleases = releases,
-                  userDownloadPackages = resolvedPackages,
-                  rawManifestPreview = rawJson,
-                  errorMessage =
-                    if (servedStale) {
-                      "Check internet connection. Showing your last saved update check."
-                    } else {
-                      null
-                    },
-                )
+                st.updater.copy(
+                  applications = mergedApps,
+                  trackControls = mergedControls,
+                  betaFormSchema = resolvedSchema,
+                ),
+              admin =
+                st.admin.copy(
+                  devices = filteredDevs,
+                  applications = mergedApps,
+                  trackControls = mergedControls,
+                  betaFormSchema = resolvedSchema,
+                  tombstones = mergedTombstones,
+                  deletedIds = allDeleted,
+                ),
             )
           }
-          reEvaluateUpdater(releases)
-          recordDiagnosticClassification(
-            source = DiagnosticSource.USER_PORTAL,
+          configStore.saveBetaApplications(mergedApps)
+          configStore.saveTrackControls(mergedControls)
+          configStore.saveTombstones(mergedTombstones)
+          configStore.saveBetaFormSchema(resolvedSchema)
+        }
+
+        val result =
+          gitHubClient.fetchRawManifest(
             config = config,
-            rawDeviceInput = rawDeviceInput,
-            resolvedDevice = effectiveDevice,
-            rawRegionInput = rawRegionInput,
-            normalizedRegion = effectiveRegion,
-            hasReadToken = hasReadToken,
-            manifestError = null,
-            manifestReleases = releases,
-            feedError = feedErrText,
-            userDownloadFeed = dedicatedUserFeed,
-            servedStaleCache = servedStale,
+            device = effectiveDevice,
+            region = effectiveRegion,
+            cacheBust = latestUpdater.cacheBust,
+            readOnlyToken = roToken,
           )
-        },
-        onFailure = { err ->
-          if (dedicatedUserFeed != null) {
-            val validFeedPackages =
-              dedicatedUserFeed.packages.filter {
-                OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid
-              }
-            val fallbackReleases = validFeedPackages.map { it.toOtaRelease() }
+
+        val dedicatedFeedResult =
+          gitHubClient.fetchUserDownloadFeed(
+            config = config,
+            device = effectiveDevice,
+            region = effectiveRegion,
+            cacheBust = latestUpdater.cacheBust,
+            readOnlyToken = roToken,
+          )
+        val dedicatedUserFeed = dedicatedFeedResult.getOrNull()
+        val manifestErrText = result.exceptionOrNull()?.message
+        val feedErrText = dedicatedFeedResult.exceptionOrNull()?.message
+
+        result.fold(
+          onSuccess = { (rawJson, releases) ->
+            val blockedIds =
+              releases
+                .filter {
+                  it.halted ||
+                    it.status == ReleaseStatus.HALTED ||
+                    it.status == ReleaseStatus.PAUSED ||
+                    it.status == ReleaseStatus.ROLLED_BACK
+                }
+                .map { it.releaseId }
+                .toSet()
+
+            val resolvedPackages =
+              (dedicatedUserFeed?.packages
+                ?.filter {
+                  it.available &&
+                    it.releaseId !in blockedIds &&
+                    OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid
+                }
+                .orEmpty())
+                .ifEmpty {
+                  OtaJsonCodec.parseUserDownloadFeed(
+                    OtaJsonCodec.serializeUserDownloadFeed(
+                      device = effectiveDevice,
+                      region = effectiveRegion,
+                      releases = releases,
+                      updatedAtIso = currentUtcIso(),
+                    )
+                  ).getOrNull()?.packages
+                    ?.filter { OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid }
+                    .orEmpty()
+                }
+
+            val manifestCacheKey = config.manifestPath(effectiveDevice, effectiveRegion)
+            val feedCacheKey = config.userDownloadsPath(effectiveDevice, effectiveRegion)
+            val servedStale =
+              gitHubClient.isStaleFallbackActive(buildRawKey(config, manifestCacheKey)) ||
+                gitHubClient.isStaleFallbackActive(buildRawKey(config, feedCacheKey))
+
+            diagnosticLogger.record(
+              step = "MANIFEST_VS_FEED",
+              snippet =
+                "manifest=$manifestPath (${releases.size} releases) | " +
+                  "feed=$userFeedPath (${dedicatedUserFeed?.packages?.size ?: 0} pkgs, err=${feedErrText ?: "none"}) | " +
+                  "staleCache=$servedStale",
+              severity =
+                when {
+                  dedicatedUserFeed == null -> DiagnosticSeverity.WARN
+                  servedStale -> DiagnosticSeverity.WARN
+                  else -> DiagnosticSeverity.OK
+                },
+            )
+
             _uiState.update {
               it.copy(
                 updater =
                   it.updater.copy(
                     isChecking = false,
-                    fetchedReleases = fallbackReleases,
-                    userDownloadPackages = validFeedPackages,
-                    rawManifestPreview = "",
-                    errorMessage = null,
+                    fetchedReleases = releases,
+                    userDownloadPackages = resolvedPackages,
+                    rawManifestPreview = rawJson,
+                    errorMessage =
+                      if (servedStale) {
+                        "Check internet connection. Showing your last saved update check."
+                      } else {
+                        null
+                      },
                   )
               )
             }
-            if (fallbackReleases.isNotEmpty()) {
-              reEvaluateUpdater(fallbackReleases)
-            } else {
+            reEvaluateUpdater(releases)
+            recordDiagnosticClassification(
+              source = DiagnosticSource.USER_PORTAL,
+              config = config,
+              rawDeviceInput = rawDeviceInput,
+              resolvedDevice = effectiveDevice,
+              rawRegionInput = rawRegionInput,
+              normalizedRegion = effectiveRegion,
+              hasReadToken = hasReadToken,
+              manifestError = null,
+              manifestReleases = releases,
+              feedError = feedErrText,
+              userDownloadFeed = dedicatedUserFeed,
+              servedStaleCache = servedStale,
+            )
+          },
+          onFailure = { err ->
+            if (dedicatedUserFeed != null) {
+              val validFeedPackages =
+                dedicatedUserFeed.packages.filter {
+                  OtaIntegrityGuard.validateFeedPackage(it) is IntegrityCheckResult.Valid
+                }
+              val fallbackReleases = validFeedPackages.map { it.toOtaRelease() }
               _uiState.update {
                 it.copy(
                   updater =
                     it.updater.copy(
-                      resolution =
-                        UpdateResolution.NoUpdateAvailable(
-                          reason = "Update unavailable right now.",
-                          trace = emptyList(),
-                        )
+                      isChecking = false,
+                      fetchedReleases = fallbackReleases,
+                      userDownloadPackages = validFeedPackages,
+                      rawManifestPreview = "",
+                      errorMessage = null,
                     )
                 )
               }
-            }
-            recordDiagnosticClassification(
-              source = DiagnosticSource.USER_PORTAL,
-              config = config,
-              rawDeviceInput = rawDeviceInput,
-              resolvedDevice = effectiveDevice,
-              rawRegionInput = rawRegionInput,
-              normalizedRegion = effectiveRegion,
-              hasReadToken = hasReadToken,
-              manifestError = manifestErrText,
-              manifestReleases = emptyList(),
-              feedError = null,
-              userDownloadFeed = dedicatedUserFeed,
-              servedStaleCache = false,
-            )
-          } else {
-            val msg = err.message ?: "Failed to fetch OTA manifest ($manifestPath)."
-            val isNotPublishedYet =
-              msg.contains("404", ignoreCase = true) ||
-                msg.contains("No OTA manifest published yet", ignoreCase = true) ||
-                msg.contains("not found", ignoreCase = true)
-            _uiState.update {
-              val hasPreviousSnapshot =
-                !isNotPublishedYet &&
-                  it.updater.fetchedReleases.isNotEmpty()
-              it.copy(
-                updater =
-                  it.updater.copy(
-                    isChecking = false,
-                    fetchedReleases = if (hasPreviousSnapshot) it.updater.fetchedReleases else emptyList(),
-                    userDownloadPackages = if (hasPreviousSnapshot) it.updater.userDownloadPackages else emptyList(),
-                    resolution =
-                      when {
-                        hasPreviousSnapshot -> it.updater.resolution
-                        isNotPublishedYet ->
+              if (fallbackReleases.isNotEmpty()) {
+                reEvaluateUpdater(fallbackReleases)
+              } else {
+                _uiState.update {
+                  it.copy(
+                    updater =
+                      it.updater.copy(
+                        resolution =
                           UpdateResolution.NoUpdateAvailable(
                             reason = "Update unavailable right now.",
                             trace = emptyList(),
                           )
-                        else -> null
-                      },
-                    errorMessage =
-                      when {
-                        isNotPublishedYet -> null
-                        hasPreviousSnapshot -> "Check internet connection. Showing your last saved update check."
-                        else -> "Check internet connection and try again."
-                      },
+                      )
                   )
+                }
+              }
+              recordDiagnosticClassification(
+                source = DiagnosticSource.USER_PORTAL,
+                config = config,
+                rawDeviceInput = rawDeviceInput,
+                resolvedDevice = effectiveDevice,
+                rawRegionInput = rawRegionInput,
+                normalizedRegion = effectiveRegion,
+                hasReadToken = hasReadToken,
+                manifestError = manifestErrText,
+                manifestReleases = emptyList(),
+                feedError = null,
+                userDownloadFeed = dedicatedUserFeed,
+                servedStaleCache = false,
+              )
+            } else {
+              val msg = err.message ?: "Failed to fetch OTA manifest ($manifestPath)."
+              val isNotPublishedYet =
+                msg.contains("404", ignoreCase = true) ||
+                  msg.contains("No OTA manifest published yet", ignoreCase = true) ||
+                  msg.contains("not found", ignoreCase = true)
+              _uiState.update {
+                val hasPreviousSnapshot =
+                  !isNotPublishedYet &&
+                    it.updater.fetchedReleases.isNotEmpty()
+                it.copy(
+                  updater =
+                    it.updater.copy(
+                      isChecking = false,
+                      fetchedReleases = if (hasPreviousSnapshot) it.updater.fetchedReleases else emptyList(),
+                      userDownloadPackages = if (hasPreviousSnapshot) it.updater.userDownloadPackages else emptyList(),
+                      resolution =
+                        when {
+                          hasPreviousSnapshot -> it.updater.resolution
+                          isNotPublishedYet ->
+                            UpdateResolution.NoUpdateAvailable(
+                              reason = "Update unavailable right now.",
+                              trace = emptyList(),
+                            )
+                          else -> null
+                        },
+                      errorMessage =
+                        when {
+                          isNotPublishedYet -> null
+                          hasPreviousSnapshot -> "Check internet connection. Showing your last saved update check."
+                          else -> "Check internet connection and try again."
+                        },
+                    )
+                )
+              }
+              recordDiagnosticClassification(
+                source = DiagnosticSource.USER_PORTAL,
+                config = config,
+                rawDeviceInput = rawDeviceInput,
+                resolvedDevice = effectiveDevice,
+                rawRegionInput = rawRegionInput,
+                normalizedRegion = effectiveRegion,
+                hasReadToken = hasReadToken,
+                manifestError = manifestErrText ?: msg,
+                manifestReleases = emptyList(),
+                feedError = feedErrText,
+                userDownloadFeed = null,
+                servedStaleCache = !isNotPublishedYet && _uiState.value.updater.fetchedReleases.isNotEmpty(),
               )
             }
-            recordDiagnosticClassification(
-              source = DiagnosticSource.USER_PORTAL,
-              config = config,
-              rawDeviceInput = rawDeviceInput,
-              resolvedDevice = effectiveDevice,
-              rawRegionInput = rawRegionInput,
-              normalizedRegion = effectiveRegion,
-              hasReadToken = hasReadToken,
-              manifestError = manifestErrText ?: msg,
-              manifestReleases = emptyList(),
-              feedError = feedErrText,
-              userDownloadFeed = null,
-              servedStaleCache = !isNotPublishedYet && _uiState.value.updater.fetchedReleases.isNotEmpty(),
-            )
-          }
-        },
-      )
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(updater = it.updater.copy(isChecking = false)) }
+      }
     }
   }
 
@@ -1743,10 +1779,14 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val config = _uiState.value.gitHubConfig
     val token = _uiState.value.admin.tokenInput.trim()
     viewModelScope.launch {
-      _uiState.update { it.copy(admin = it.admin.copy(isTestingConnection = true)) }
-      val status = gitHubClient.testConnection(config, token)
-      _uiState.update {
-        it.copy(admin = it.admin.copy(isTestingConnection = false, connectionStatus = status))
+      try {
+        _uiState.update { it.copy(admin = it.admin.copy(isTestingConnection = true)) }
+        val status = gitHubClient.testConnection(config, token)
+        _uiState.update {
+          it.copy(admin = it.admin.copy(isTestingConnection = false, connectionStatus = status))
+        }
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isTestingConnection = false)) }
       }
     }
   }
@@ -2225,85 +2265,89 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val path = config.registryPath()
 
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-              syncBannerMessage = null,
-            )
-        )
-      }
-      val res = gitHubClient.fetchRawContentsAtPath(config, path, token, parseAsReleases = false)
-      res.fold(
-        onSuccess = { fetched ->
-          if (!fetched.existedOnGitHub) {
+      try {
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncErrorHint = null,
+                syncBannerMessage = null,
+              )
+          )
+        }
+        val res = gitHubClient.fetchRawContentsAtPath(config, path, token, parseAsReleases = false)
+        res.fold(
+          onSuccess = { fetched ->
+            if (!fetched.existedOnGitHub) {
+              _uiState.update {
+                it.copy(
+                  admin =
+                    it.admin.copy(
+                      isSyncingGitHub = false,
+                      registryRemoteSha = null,
+                      syncBannerMessage = "$path not found yet on GitHub. Push Registry to create it.",
+                    )
+                )
+              }
+            } else {
+              val parsed = OtaJsonCodec.parseRegistry(fetched.rawJson)
+              parsed.fold(
+                onSuccess = { (devs, regs) ->
+                  val remoteDeleted = OtaJsonCodec.parseRegistryDeletedIds(fetched.rawJson)
+                  val allDeleted = _uiState.value.admin.deletedIds + remoteDeleted
+                  val filteredDevs = devs.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
+                  val finalRegs = regs.filterNot { it.code.trim().lowercase(Locale.US) in allDeleted }.ifEmpty { _uiState.value.admin.regions }
+                  configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(filteredDevs))
+                  configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
+                  _uiState.update {
+                    it.copy(
+                      admin =
+                        it.admin.copy(
+                          isSyncingGitHub = false,
+                          devices = filteredDevs,
+                          regions = finalRegs,
+                          registryRemoteSha = fetched.sha,
+                          deletedIds = allDeleted,
+                          hasLocalRegistryEdits = false,
+                          syncErrorMessage = null,
+                          syncErrorHint = null,
+                          syncBannerMessage =
+                            "Pulled ${filteredDevs.size} devices & ${finalRegs.size} regions from $path (${allDeleted.size} tombstone(s) respected).",
+                        )
+                    )
+                  }
+                },
+                onFailure = { err ->
+                  _uiState.update {
+                    it.copy(
+                      admin =
+                        it.admin.copy(
+                          isSyncingGitHub = false,
+                          syncErrorMessage = "Failed parsing $path: ${err.message}",
+                        )
+                    )
+                  }
+                },
+              )
+            }
+          },
+          onFailure = { err ->
             _uiState.update {
               it.copy(
                 admin =
                   it.admin.copy(
                     isSyncingGitHub = false,
-                    registryRemoteSha = null,
-                    syncBannerMessage = "$path not found yet on GitHub. Push Registry to create it.",
+                    syncErrorMessage = err.message ?: "Failed pulling $path",
                   )
               )
             }
-          } else {
-            val parsed = OtaJsonCodec.parseRegistry(fetched.rawJson)
-            parsed.fold(
-              onSuccess = { (devs, regs) ->
-                val remoteDeleted = OtaJsonCodec.parseRegistryDeletedIds(fetched.rawJson)
-                val allDeleted = _uiState.value.admin.deletedIds + remoteDeleted
-                val filteredDevs = devs.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
-                val finalRegs = regs.filterNot { it.code.trim().lowercase(Locale.US) in allDeleted }.ifEmpty { _uiState.value.admin.regions }
-                configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(filteredDevs))
-                configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
-                _uiState.update {
-                  it.copy(
-                    admin =
-                      it.admin.copy(
-                        isSyncingGitHub = false,
-                        devices = filteredDevs,
-                        regions = finalRegs,
-                        registryRemoteSha = fetched.sha,
-                        deletedIds = allDeleted,
-                        hasLocalRegistryEdits = false,
-                        syncErrorMessage = null,
-                        syncErrorHint = null,
-                        syncBannerMessage =
-                          "Pulled ${filteredDevs.size} devices & ${finalRegs.size} regions from $path (${allDeleted.size} tombstone(s) respected).",
-                      )
-                  )
-                }
-              },
-              onFailure = { err ->
-                _uiState.update {
-                  it.copy(
-                    admin =
-                      it.admin.copy(
-                        isSyncingGitHub = false,
-                        syncErrorMessage = "Failed parsing $path: ${err.message}",
-                      )
-                  )
-                }
-              },
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = err.message ?: "Failed pulling $path",
-                )
-            )
-          }
-        },
-      )
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
+      }
     }
   }
 
@@ -2313,142 +2357,146 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val admin = _uiState.value.admin
 
     viewModelScope.launch {
-      val savedPat = configStore.loadToken().trim()
-      if (!admin.hasSavedToken || savedPat.isBlank()) {
-        _uiState.update {
-          it.copy(
-            admin =
-              it.admin.copy(
-                syncErrorMessage = "Write action blocked: save a Fine-Grained PAT first.",
-                syncErrorHint =
-                  "GitHub write commits strictly require a saved PAT with 'Contents: Read and write' permission.",
-              )
-          )
-        }
-        return@launch
-      }
-
-      val path = config.registryPath()
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-              syncBannerMessage = null,
-            )
-        )
-      }
-
-      val remoteFetch = gitHubClient.fetchRawContentsAtPath(config, path, savedPat, parseAsReleases = false)
-      val remoteResult =
-        remoteFetch.getOrElse { err ->
+      try {
+        val savedPat = configStore.loadToken().trim()
+        if (!admin.hasSavedToken || savedPat.isBlank()) {
           _uiState.update {
             it.copy(
               admin =
                 it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = err.message ?: "Failed syncing $path before push.",
+                  syncErrorMessage = "Write action blocked: save a Fine-Grained PAT first.",
                   syncErrorHint =
-                    "Push aborted to prevent wiping existing remote devices/regions. Check connectivity and retry.",
+                    "GitHub write commits strictly require a saved PAT with 'Contents: Read and write' permission.",
                 )
             )
           }
           return@launch
         }
 
-      var mergedDevices = admin.devices
-      var mergedRegions = admin.regions
-      var allDeletedIds = admin.deletedIds + admin.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
-      if (remoteResult.existedOnGitHub) {
-        allDeletedIds = allDeletedIds + OtaJsonCodec.parseRegistryDeletedIds(remoteResult.rawJson)
-        val parsedRemote = OtaJsonCodec.parseRegistry(remoteResult.rawJson).getOrNull()
-        if (parsedRemote != null) {
-          val (remoteDevs, remoteRegs) = parsedRemote
-          val merged =
-            ManifestSyncMerger.mergeRegistry(
-              remoteDevices = remoteDevs,
-              localDevices = admin.devices,
-              removedDeviceCodenames = allDeletedIds,
-              remoteRegions = remoteRegs,
-              localRegions = admin.regions,
-              removedRegionCodes = admin.removedRegionCodes,
-            )
-          mergedDevices = merged.devices
-          mergedRegions = merged.regions
-        }
-      }
-
-      configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(mergedDevices))
-      configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(mergedRegions))
-
-      val payloadJson = OtaJsonCodec.serializeRegistry(mergedDevices, mergedRegions, allDeletedIds)
-
-      when (
-        val res =
-          gitHubClient.commitContentsFile(
-            config = config,
-            path = path,
-            jsonContent = payloadJson,
-            sha = if (remoteResult.existedOnGitHub) remoteResult.sha else null,
-            commitMessage =
-              "Update device & region registry (${mergedDevices.size} devices, ${mergedRegions.size} regions) [skip ci]",
-            token = savedPat,
-            autoResolveSha = false,
+        val path = config.registryPath()
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncErrorHint = null,
+                syncBannerMessage = null,
+              )
           )
-      ) {
-        is GitHubCommitResult.Success -> {
-          val syncedTombstones =
-            admin.tombstones.map {
-              if (it.entityType == DeletedEntityType.DEVICE && it.normalizedId() in allDeletedIds) it.copy(syncedToRepo = true)
-              else it
+        }
+
+        val remoteFetch = gitHubClient.fetchRawContentsAtPath(config, path, savedPat, parseAsReleases = false)
+        val remoteResult =
+          remoteFetch.getOrElse { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    syncErrorMessage = err.message ?: "Failed syncing $path before push.",
+                    syncErrorHint =
+                      "Push aborted to prevent wiping existing remote devices/regions. Check connectivity and retry.",
+                  )
+              )
             }
-          configStore.saveTombstones(syncedTombstones)
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  devices = mergedDevices,
-                  regions = mergedRegions,
-                  registryRemoteSha = res.newSha,
-                  tombstones = syncedTombstones,
-                  deletedIds = allDeletedIds,
-                  hasLocalRegistryEdits = false,
-                  syncBannerMessage =
-                    if (remoteResult.existedOnGitHub)
-                      "Merged & committed $path to ${config.branch} (${mergedDevices.size} devices, ${mergedRegions.size} regions)."
-                    else
-                      "Created $path on ${config.branch} (${mergedDevices.size} devices, ${mergedRegions.size} regions).",
-                )
-            )
+            return@launch
+          }
+
+        var mergedDevices = admin.devices
+        var mergedRegions = admin.regions
+        var allDeletedIds = admin.deletedIds + admin.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
+        if (remoteResult.existedOnGitHub) {
+          allDeletedIds = allDeletedIds + OtaJsonCodec.parseRegistryDeletedIds(remoteResult.rawJson)
+          val parsedRemote = OtaJsonCodec.parseRegistry(remoteResult.rawJson).getOrNull()
+          if (parsedRemote != null) {
+            val (remoteDevs, remoteRegs) = parsedRemote
+            val merged =
+              ManifestSyncMerger.mergeRegistry(
+                remoteDevices = remoteDevs,
+                localDevices = admin.devices,
+                removedDeviceCodenames = allDeletedIds,
+                remoteRegions = remoteRegs,
+                localRegions = admin.regions,
+                removedRegionCodes = admin.removedRegionCodes,
+              )
+            mergedDevices = merged.devices
+            mergedRegions = merged.regions
           }
         }
-        is GitHubCommitResult.ShaConflict -> {
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = res.message,
-                  syncErrorHint = "Remote registry updated concurrently. Tap Push Registry again to merge and commit.",
-                )
+
+        configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(mergedDevices))
+        configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(mergedRegions))
+
+        val payloadJson = OtaJsonCodec.serializeRegistry(mergedDevices, mergedRegions, allDeletedIds)
+
+        when (
+          val res =
+            gitHubClient.commitContentsFile(
+              config = config,
+              path = path,
+              jsonContent = payloadJson,
+              sha = if (remoteResult.existedOnGitHub) remoteResult.sha else null,
+              commitMessage =
+                "Update device & region registry (${mergedDevices.size} devices, ${mergedRegions.size} regions) [skip ci]",
+              token = savedPat,
+              autoResolveSha = false,
             )
+        ) {
+          is GitHubCommitResult.Success -> {
+            val syncedTombstones =
+              admin.tombstones.map {
+                if (it.entityType == DeletedEntityType.DEVICE && it.normalizedId() in allDeletedIds) it.copy(syncedToRepo = true)
+                else it
+              }
+            configStore.saveTombstones(syncedTombstones)
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    devices = mergedDevices,
+                    regions = mergedRegions,
+                    registryRemoteSha = res.newSha,
+                    tombstones = syncedTombstones,
+                    deletedIds = allDeletedIds,
+                    hasLocalRegistryEdits = false,
+                    syncBannerMessage =
+                      if (remoteResult.existedOnGitHub)
+                        "Merged & committed $path to ${config.branch} (${mergedDevices.size} devices, ${mergedRegions.size} regions)."
+                      else
+                        "Created $path on ${config.branch} (${mergedDevices.size} devices, ${mergedRegions.size} regions).",
+                  )
+              )
+            }
+          }
+          is GitHubCommitResult.ShaConflict -> {
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    syncErrorMessage = res.message,
+                    syncErrorHint = "Remote registry updated concurrently. Tap Push Registry again to merge and commit.",
+                  )
+              )
+            }
+          }
+          is GitHubCommitResult.Failure -> {
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    syncErrorMessage = "HTTP ${res.httpCode}: ${res.message}",
+                    syncErrorHint = res.hint,
+                  )
+              )
+            }
           }
         }
-        is GitHubCommitResult.Failure -> {
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = "HTTP ${res.httpCode}: ${res.message}",
-                  syncErrorHint = res.hint,
-                )
-            )
-          }
-        }
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
       }
     }
   }
@@ -2602,62 +2650,66 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     probeDigestJob?.cancel()
     probeDigestJob =
       viewModelScope.launch {
-        updateBuilder {
-          it.copy(
-            isProbingDigest = true,
-            digestDownloadedBytes = 0L,
-            digestTotalBytes = null,
-            digestStatusMessage = "Checking HEAD size & .sha256 sidecar...",
-          )
-        }
-        val result =
-          gitHubClient.probeRemoteDigest(targetUrl) { received, total ->
-            updateBuilder { cur ->
-              if (!cur.isProbingDigest) cur
-              else {
-                val pct =
-                  if (total != null && total > 0L) " (${((received * 100L) / total).coerceIn(0L, 100L)}%)"
-                  else ""
-                cur.copy(
-                  digestDownloadedBytes = received,
-                  digestTotalBytes = total,
-                  digestStatusMessage =
-                    "Streaming remote ROM: ${Formatters.formatBytes(received)}" +
-                      (if (total != null && total > 0L) " / ${Formatters.formatBytes(total)}$pct" else "..."),
-                )
+        try {
+          updateBuilder {
+            it.copy(
+              isProbingDigest = true,
+              digestDownloadedBytes = 0L,
+              digestTotalBytes = null,
+              digestStatusMessage = "Checking HEAD size & .sha256 sidecar...",
+            )
+          }
+          val result =
+            gitHubClient.probeRemoteDigest(targetUrl) { received, total ->
+              updateBuilder { cur ->
+                if (!cur.isProbingDigest) cur
+                else {
+                  val pct =
+                    if (total != null && total > 0L) " (${((received * 100L) / total).coerceIn(0L, 100L)}%)"
+                    else ""
+                  cur.copy(
+                    digestDownloadedBytes = received,
+                    digestTotalBytes = total,
+                    digestStatusMessage =
+                      "Streaming remote ROM: ${Formatters.formatBytes(received)}" +
+                        (if (total != null && total > 0L) " / ${Formatters.formatBytes(total)}$pct" else "..."),
+                  )
+                }
               }
             }
-          }
-        result.fold(
-          onSuccess = { probe ->
-            updateBuilder {
-              it.copy(
-                isProbingDigest = false,
-                sizeBytesInput = if (probe.sizeBytes > 0L) probe.sizeBytes.toString() else it.sizeBytesInput,
-                sha256 = probe.sha256,
-                digestStatusMessage =
-                  if (probe.usedSidecar)
-                    "Verified via .sha256 sidecar${if (probe.sizeBytes > 0L) " + HEAD (${Formatters.formatBytes(probe.sizeBytes)})" else ""}."
-                  else
-                    "Verified remote stream: ${Formatters.formatBytes(probe.sizeBytes)} (${probe.sizeBytes} B) • SHA-256 populated.",
-              )
-            }
-            emitMessage(
-              if (probe.usedSidecar) "Loaded SHA-256 from .sha256 sidecar"
-              else "Computed remote SHA-256 & byte size"
-            )
-          },
-          onFailure = { err ->
-            if (err !is CancellationException) {
+          result.fold(
+            onSuccess = { probe ->
               updateBuilder {
                 it.copy(
                   isProbingDigest = false,
-                  digestStatusMessage = "Remote digest failed: ${err.message ?: "Network error"}",
+                  sizeBytesInput = if (probe.sizeBytes > 0L) probe.sizeBytes.toString() else it.sizeBytesInput,
+                  sha256 = probe.sha256,
+                  digestStatusMessage =
+                    if (probe.usedSidecar)
+                      "Verified via .sha256 sidecar${if (probe.sizeBytes > 0L) " + HEAD (${Formatters.formatBytes(probe.sizeBytes)})" else ""}."
+                    else
+                      "Verified remote stream: ${Formatters.formatBytes(probe.sizeBytes)} (${probe.sizeBytes} B) • SHA-256 populated.",
                 )
               }
-            }
-          },
-        )
+              emitMessage(
+                if (probe.usedSidecar) "Loaded SHA-256 from .sha256 sidecar"
+                else "Computed remote SHA-256 & byte size"
+              )
+            },
+            onFailure = { err ->
+              if (err !is CancellationException) {
+                updateBuilder {
+                  it.copy(
+                    isProbingDigest = false,
+                    digestStatusMessage = "Remote digest failed: ${err.message ?: "Network error"}",
+                  )
+                }
+              }
+            },
+          )
+        } finally {
+          updateBuilder { it.copy(isProbingDigest = false) }
+        }
       }
   }
 
@@ -2675,32 +2727,36 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
   fun probeLocalFileDigest(uri: Uri) {
     touchDeveloperActivity()
     viewModelScope.launch {
-      updateBuilder {
-        it.copy(isProbingDigest = true, digestStatusMessage = "Computing exact byte size & SHA-256 from local test file...")
+      try {
+        updateBuilder {
+          it.copy(isProbingDigest = true, digestStatusMessage = "Computing exact byte size & SHA-256 from local test file...")
+        }
+        val result = downloadManager.computeLocalUriDigest(uri)
+        result.fold(
+          onSuccess = { (bytes, sha) ->
+            updateBuilder {
+              it.copy(
+                isProbingDigest = false,
+                sizeBytesInput = bytes.toString(),
+                sha256 = sha,
+                digestStatusMessage =
+                  "Computed from local file: ${Formatters.formatBytes(bytes)} ($bytes B) • SHA-256 populated.",
+              )
+            }
+            emitMessage("Computed local file SHA-256 & byte size")
+          },
+          onFailure = { err ->
+            updateBuilder {
+              it.copy(
+                isProbingDigest = false,
+                digestStatusMessage = "Local digest failed: ${err.message ?: "Unable to read file"}",
+              )
+            }
+          },
+        )
+      } finally {
+        updateBuilder { it.copy(isProbingDigest = false) }
       }
-      val result = downloadManager.computeLocalUriDigest(uri)
-      result.fold(
-        onSuccess = { (bytes, sha) ->
-          updateBuilder {
-            it.copy(
-              isProbingDigest = false,
-              sizeBytesInput = bytes.toString(),
-              sha256 = sha,
-              digestStatusMessage =
-                "Computed from local file: ${Formatters.formatBytes(bytes)} ($bytes B) • SHA-256 populated.",
-            )
-          }
-          emitMessage("Computed local file SHA-256 & byte size")
-        },
-        onFailure = { err ->
-          updateBuilder {
-            it.copy(
-              isProbingDigest = false,
-              digestStatusMessage = "Local digest failed: ${err.message ?: "Unable to read file"}",
-            )
-          }
-        },
-      )
     }
   }
 
@@ -2721,144 +2777,148 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val tokenInput = _uiState.value.admin.tokenInput.trim()
 
     viewModelScope.launch {
-      val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncBannerMessage = null,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-            )
-        )
-      }
-
-      val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
-      var firstPath: String? = null
-      var stagedCount = 0
-      var fetchError: String? = null
-
-      val normalizedDevice = resolveDeviceCodename(builder.device)
-      val normalizedBuilder =
-        if (normalizedDevice == builder.device.trim().lowercase(Locale.US)) builder
-        else builder.copy(device = normalizedDevice)
-
-      for (region in targetRegions) {
-        val cleanRegion = region.trim().lowercase(Locale.US)
-        val path = config.manifestPath(normalizedDevice, cleanRegion)
-        val newEntry = normalizedBuilder.buildReleaseForRegion(cleanRegion)
-
-        val existingStaged = stagedMap[path]
-        val remoteBaseline =
-          if (existingStaged != null) {
-            Quad(
-              existingStaged.remoteSha,
-              existingStaged.existedOnGitHub,
-              existingStaged.originalJson,
-              existingStaged.originalReleases,
-            )
-          } else if (config.isValidRepoConfig()) {
-            val fetched = gitHubClient.fetchContentsFile(config, normalizedDevice, cleanRegion, token)
-            val fetchedRes = fetched.getOrNull()
-            if (fetchedRes == null) {
-              fetchError =
-                fetched.exceptionOrNull()?.message
-                  ?: "Failed pulling $path from GitHub."
-              null
-            } else {
-              Quad(
-                fetchedRes.sha,
-                fetchedRes.existedOnGitHub,
-                OtaJsonCodec.serializeReleases(fetchedRes.releases),
-                fetchedRes.releases,
+      try {
+        val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isSyncingGitHub = true,
+                syncBannerMessage = null,
+                syncErrorMessage = null,
+                syncErrorHint = null,
               )
-            }
-          } else {
-            Quad(null, false, "[]\n", emptyList())
-          }
-
-        if (remoteBaseline == null) {
-          // Abort staging this path rather than creating an empty baseline that could wipe remote releases.
-          continue
+          )
         }
 
-        if (firstPath == null) firstPath = path
-        stagedCount++
+        val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+        var firstPath: String? = null
+        var stagedCount = 0
+        var fetchError: String? = null
 
-        val (sha, existed, origJson, baseReleases) = remoteBaseline
-        val currentBase = existingStaged?.releases ?: baseReleases
-        val replacedIds =
-          currentBase
-            .filter {
-              it.releaseId == newEntry.releaseId ||
-                (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
-                  it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
-                  it.packageType == newEntry.packageType)
+        val normalizedDevice = resolveDeviceCodename(builder.device)
+        val normalizedBuilder =
+          if (normalizedDevice == builder.device.trim().lowercase(Locale.US)) builder
+          else builder.copy(device = normalizedDevice)
+
+        for (region in targetRegions) {
+          val cleanRegion = region.trim().lowercase(Locale.US)
+          val path = config.manifestPath(normalizedDevice, cleanRegion)
+          val newEntry = normalizedBuilder.buildReleaseForRegion(cleanRegion)
+
+          val existingStaged = stagedMap[path]
+          val remoteBaseline =
+            if (existingStaged != null) {
+              Quad(
+                existingStaged.remoteSha,
+                existingStaged.existedOnGitHub,
+                existingStaged.originalJson,
+                existingStaged.originalReleases,
+              )
+            } else if (config.isValidRepoConfig()) {
+              val fetched = gitHubClient.fetchContentsFile(config, normalizedDevice, cleanRegion, token)
+              val fetchedRes = fetched.getOrNull()
+              if (fetchedRes == null) {
+                fetchError =
+                  fetched.exceptionOrNull()?.message
+                    ?: "Failed pulling $path from GitHub."
+                null
+              } else {
+                Quad(
+                  fetchedRes.sha,
+                  fetchedRes.existedOnGitHub,
+                  OtaJsonCodec.serializeReleases(fetchedRes.releases),
+                  fetchedRes.releases,
+                )
+              }
+            } else {
+              Quad(null, false, "[]\n", emptyList())
             }
-            .map { it.releaseId }
-            .filter { it != newEntry.releaseId }
-        val updatedList =
-          currentBase
-            .filterNot {
-              it.releaseId == newEntry.releaseId ||
-                (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
-                  it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
-                  it.packageType == newEntry.packageType)
-            }
-            .plus(newEntry)
 
-        val jsonPreview = OtaJsonCodec.serializeReleases(updatedList)
-        val validation = OtaJsonSchemaValidator.validateManifest(jsonPreview)
-        val commitMsg =
-          "Release ${newEntry.device} ${newEntry.region}: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} (${newEntry.packageType.wireValue}) [skip ci]"
+          if (remoteBaseline == null) {
+            // Abort staging this path rather than creating an empty baseline that could wipe remote releases.
+            continue
+          }
 
-        stagedMap[path] =
-          StagedManifest(
-            path = path,
-            device = newEntry.device,
-            region = newEntry.region,
-            remoteSha = sha,
-            existedOnGitHub = existed,
-            originalJson = origJson,
-            originalReleases = baseReleases,
-            releases = updatedList,
-            editableJson = jsonPreview,
-            schemaValidation = validation,
-            commitMessage = commitMsg,
-            deletedReleaseIds =
-              ((existingStaged?.deletedReleaseIds ?: emptySet()) + replacedIds) - newEntry.releaseId,
-            isExplicitSnapshotRevert = false,
-          )
-      }
+          if (firstPath == null) firstPath = path
+          stagedCount++
 
-      _uiState.update { state ->
-        state.copy(
-          admin =
-            state.admin.copy(
-              isSyncingGitHub = false,
-              stagedManifests = stagedMap,
-              activeManifestPath = firstPath ?: state.admin.activeManifestPath,
-              section = if (stagedCount > 0) targetSection else state.admin.section,
-              syncBannerMessage =
-                if (stagedCount > 0)
-                  "Staged $stagedCount/${targetRegions.size} regional manifest(s). Run schema check & commit when ready."
-                else null,
-              syncErrorMessage = fetchError,
-              syncErrorHint =
-                if (fetchError != null)
-                  "Skipped unpulled region(s) to protect existing remote releases from being overwritten. Check network/PAT and retry."
-                else null,
-              inspector =
-                state.admin.inspector.copy(
-                  device = normalizedDevice,
-                  region = targetRegions.first(),
-                ),
+          val (sha, existed, origJson, baseReleases) = remoteBaseline
+          val currentBase = existingStaged?.releases ?: baseReleases
+          val replacedIds =
+            currentBase
+              .filter {
+                it.releaseId == newEntry.releaseId ||
+                  (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
+                    it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
+                    it.packageType == newEntry.packageType)
+              }
+              .map { it.releaseId }
+              .filter { it != newEntry.releaseId }
+          val updatedList =
+            currentBase
+              .filterNot {
+                it.releaseId == newEntry.releaseId ||
+                  (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
+                    it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
+                    it.packageType == newEntry.packageType)
+              }
+              .plus(newEntry)
+
+          val jsonPreview = OtaJsonCodec.serializeReleases(updatedList)
+          val validation = OtaJsonSchemaValidator.validateManifest(jsonPreview)
+          val commitMsg =
+            "Release ${newEntry.device} ${newEntry.region}: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} (${newEntry.packageType.wireValue}) [skip ci]"
+
+          stagedMap[path] =
+            StagedManifest(
+              path = path,
+              device = newEntry.device,
+              region = newEntry.region,
+              remoteSha = sha,
+              existedOnGitHub = existed,
+              originalJson = origJson,
+              originalReleases = baseReleases,
+              releases = updatedList,
+              editableJson = jsonPreview,
+              schemaValidation = validation,
+              commitMessage = commitMsg,
+              deletedReleaseIds =
+                ((existingStaged?.deletedReleaseIds ?: emptySet()) + replacedIds) - newEntry.releaseId,
+              isExplicitSnapshotRevert = false,
             )
-        )
+        }
+
+        _uiState.update { state ->
+          state.copy(
+            admin =
+              state.admin.copy(
+                isSyncingGitHub = false,
+                stagedManifests = stagedMap,
+                activeManifestPath = firstPath ?: state.admin.activeManifestPath,
+                section = if (stagedCount > 0) targetSection else state.admin.section,
+                syncBannerMessage =
+                  if (stagedCount > 0)
+                    "Staged $stagedCount/${targetRegions.size} regional manifest(s). Run schema check & commit when ready."
+                  else null,
+                syncErrorMessage = fetchError,
+                syncErrorHint =
+                  if (fetchError != null)
+                    "Skipped unpulled region(s) to protect existing remote releases from being overwritten. Check network/PAT and retry."
+                  else null,
+                inspector =
+                  state.admin.inspector.copy(
+                    device = normalizedDevice,
+                    region = targetRegions.first(),
+                  ),
+              )
+          )
+        }
+        persistStagedDraftsAsync()
+        if (stagedCount > 0) runSimulator()
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
       }
-      persistStagedDraftsAsync()
-      if (stagedCount > 0) runSimulator()
     }
   }
 
@@ -2886,247 +2946,251 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val hasSavedTokenFlag = _uiState.value.admin.hasSavedToken
 
     viewModelScope.launch {
-      val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
-      if ((!hasSavedTokenFlag && tokenInput.isBlank()) || token.isBlank()) {
+      try {
+        val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
+        if ((!hasSavedTokenFlag && tokenInput.isBlank()) || token.isBlank()) {
+          _uiState.update {
+            it.copy(
+              admin =
+                it.admin.copy(
+                  syncErrorMessage = "Release & Commit blocked: save a Fine-Grained GitHub PAT first.",
+                  syncErrorHint = "Direct file commits to releases/** require a saved PAT with Contents: Read and write.",
+                )
+            )
+          }
+          emitMessage("Save a GitHub PAT with Contents write permission in Setup first")
+          return@launch
+        }
+
         _uiState.update {
           it.copy(
             admin =
               it.admin.copy(
-                syncErrorMessage = "Release & Commit blocked: save a Fine-Grained GitHub PAT first.",
-                syncErrorHint = "Direct file commits to releases/** require a saved PAT with Contents: Read and write.",
+                isSyncingGitHub = true,
+                syncBannerMessage = null,
+                syncErrorMessage = null,
+                syncErrorHint = null,
               )
           )
         }
-        emitMessage("Save a GitHub PAT with Contents write permission in Setup first")
-        return@launch
-      }
 
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncBannerMessage = null,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-            )
-        )
-      }
+        val normalizedDevice = resolveDeviceCodename(builder.device)
+        val normalizedBuilder =
+          if (normalizedDevice == builder.device.trim().lowercase(Locale.US)) builder
+          else builder.copy(device = normalizedDevice)
 
-      val normalizedDevice = resolveDeviceCodename(builder.device)
-      val normalizedBuilder =
-        if (normalizedDevice == builder.device.trim().lowercase(Locale.US)) builder
-        else builder.copy(device = normalizedDevice)
+        val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+        val atomicWrites = mutableListOf<AtomicFileWrite>()
+        val stagedPendingUpdate = mutableMapOf<String, Triple<StagedManifest, List<OtaRelease>, String>>()
+        val updatedIso = currentUtcIso()
+        var firstPath: String? = null
+        var prepError: String? = null
+        var prepHint: String? = null
 
-      val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
-      val atomicWrites = mutableListOf<AtomicFileWrite>()
-      val stagedPendingUpdate = mutableMapOf<String, Triple<StagedManifest, List<OtaRelease>, String>>()
-      val updatedIso = currentUtcIso()
-      var firstPath: String? = null
-      var prepError: String? = null
-      var prepHint: String? = null
+        for (region in targetRegions) {
+          val cleanRegion = region.trim().lowercase(Locale.US)
+          val path = config.manifestPath(normalizedDevice, cleanRegion)
+          val userFeedPath = config.userDownloadsPath(normalizedDevice, cleanRegion)
+          val newEntry = normalizedBuilder.buildReleaseForRegion(cleanRegion)
 
-      for (region in targetRegions) {
-        val cleanRegion = region.trim().lowercase(Locale.US)
-        val path = config.manifestPath(normalizedDevice, cleanRegion)
-        val userFeedPath = config.userDownloadsPath(normalizedDevice, cleanRegion)
-        val newEntry = normalizedBuilder.buildReleaseForRegion(cleanRegion)
-
-        val remoteFetch = gitHubClient.fetchContentsFile(config, normalizedDevice, cleanRegion, token)
-        val remoteRes = remoteFetch.getOrNull()
-        if (remoteRes == null) {
-          prepError = remoteFetch.exceptionOrNull()?.message ?: "Failed syncing $path before release."
-          prepHint = "Release aborted safely before modifying GitHub."
-          break
-        }
-
-        val existingStaged = stagedMap[path]
-        val currentBase =
-          if (existingStaged != null && remoteRes.existedOnGitHub && remoteRes.sha != existingStaged.remoteSha) {
-            ManifestSyncMerger.mergeReleasesNonDestructive(
-              remoteReleases = remoteRes.releases,
-              stagedReleases = existingStaged.releases,
-              originalStagedReleases = existingStaged.originalReleases,
-              explicitlyDeletedIds = existingStaged.deletedReleaseIds,
-            )
-          } else {
-            existingStaged?.releases ?: remoteRes.releases
+          val remoteFetch = gitHubClient.fetchContentsFile(config, normalizedDevice, cleanRegion, token)
+          val remoteRes = remoteFetch.getOrNull()
+          if (remoteRes == null) {
+            prepError = remoteFetch.exceptionOrNull()?.message ?: "Failed syncing $path before release."
+            prepHint = "Release aborted safely before modifying GitHub."
+            break
           }
 
-        val updatedList =
-          currentBase
-            .filterNot {
-              it.releaseId == newEntry.releaseId ||
-                (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
-                  it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
-                  it.packageType == newEntry.packageType)
+          val existingStaged = stagedMap[path]
+          val currentBase =
+            if (existingStaged != null && remoteRes.existedOnGitHub && remoteRes.sha != existingStaged.remoteSha) {
+              ManifestSyncMerger.mergeReleasesNonDestructive(
+                remoteReleases = remoteRes.releases,
+                stagedReleases = existingStaged.releases,
+                originalStagedReleases = existingStaged.originalReleases,
+                explicitlyDeletedIds = existingStaged.deletedReleaseIds,
+              )
+            } else {
+              existingStaged?.releases ?: remoteRes.releases
             }
-            .plus(newEntry)
 
-        val finalJson = OtaJsonCodec.serializeReleases(updatedList)
-        val validation = OtaJsonSchemaValidator.validateManifest(finalJson)
-        if (!validation.isValid) {
-          prepError = "Pre-Release Validation failed on $path (${validation.errors.size} issue(s))"
-          prepHint = validation.errors.firstOrNull()
-          val failedStaged =
+          val updatedList =
+            currentBase
+              .filterNot {
+                it.releaseId == newEntry.releaseId ||
+                  (it.fromIncremental.equals(newEntry.fromIncremental, ignoreCase = true) &&
+                    it.toIncremental.equals(newEntry.toIncremental, ignoreCase = true) &&
+                    it.packageType == newEntry.packageType)
+              }
+              .plus(newEntry)
+
+          val finalJson = OtaJsonCodec.serializeReleases(updatedList)
+          val validation = OtaJsonSchemaValidator.validateManifest(finalJson)
+          if (!validation.isValid) {
+            prepError = "Pre-Release Validation failed on $path (${validation.errors.size} issue(s))"
+            prepHint = validation.errors.firstOrNull()
+            val failedStaged =
+              StagedManifest(
+                path = path,
+                device = normalizedDevice,
+                region = cleanRegion,
+                remoteSha = remoteRes.sha,
+                existedOnGitHub = remoteRes.existedOnGitHub,
+                originalJson = OtaJsonCodec.serializeReleases(remoteRes.releases),
+                originalReleases = remoteRes.releases,
+                releases = updatedList,
+                editableJson = finalJson,
+                schemaValidation = validation,
+                commitMessage = "Release $normalizedDevice $cleanRegion: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} [skip ci]",
+              )
+            stagedMap[path] = failedStaged
+            if (firstPath == null) firstPath = path
+            break
+          }
+
+          val userFeedJson =
+            OtaJsonCodec.serializeUserDownloadFeed(
+              device = normalizedDevice,
+              region = cleanRegion,
+              releases = updatedList,
+              updatedAtIso = updatedIso,
+            )
+          atomicWrites += AtomicFileWrite(path = path, utf8Content = finalJson)
+          atomicWrites += AtomicFileWrite(path = userFeedPath, utf8Content = userFeedJson)
+
+          val commitMsg =
+            "Release $normalizedDevice $cleanRegion: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} (${newEntry.packageType.wireValue}) [skip ci]"
+          val draftStaged =
             StagedManifest(
               path = path,
               device = normalizedDevice,
               region = cleanRegion,
               remoteSha = remoteRes.sha,
               existedOnGitHub = remoteRes.existedOnGitHub,
-              originalJson = OtaJsonCodec.serializeReleases(remoteRes.releases),
-              originalReleases = remoteRes.releases,
+              originalJson = finalJson,
+              originalReleases = updatedList,
               releases = updatedList,
               editableJson = finalJson,
               schemaValidation = validation,
-              commitMessage = "Release $normalizedDevice $cleanRegion: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} [skip ci]",
+              commitMessage = commitMsg,
             )
-          stagedMap[path] = failedStaged
+          stagedPendingUpdate[path] = Triple(draftStaged, updatedList, finalJson)
           if (firstPath == null) firstPath = path
-          break
         }
 
-        val userFeedJson =
-          OtaJsonCodec.serializeUserDownloadFeed(
-            device = normalizedDevice,
-            region = cleanRegion,
-            releases = updatedList,
-            updatedAtIso = updatedIso,
-          )
-        atomicWrites += AtomicFileWrite(path = path, utf8Content = finalJson)
-        atomicWrites += AtomicFileWrite(path = userFeedPath, utf8Content = userFeedJson)
-
-        val commitMsg =
-          "Release $normalizedDevice $cleanRegion: ${newEntry.fromIncremental} -> ${newEntry.toIncremental} (${newEntry.packageType.wireValue}) [skip ci]"
-        val draftStaged =
-          StagedManifest(
-            path = path,
-            device = normalizedDevice,
-            region = cleanRegion,
-            remoteSha = remoteRes.sha,
-            existedOnGitHub = remoteRes.existedOnGitHub,
-            originalJson = finalJson,
-            originalReleases = updatedList,
-            releases = updatedList,
-            editableJson = finalJson,
-            schemaValidation = validation,
-            commitMessage = commitMsg,
-          )
-        stagedPendingUpdate[path] = Triple(draftStaged, updatedList, finalJson)
-        if (firstPath == null) firstPath = path
-      }
-
-      if (prepError != null) {
-        _uiState.update { state ->
-          state.copy(
-            admin =
-              state.admin.copy(
-                isSyncingGitHub = false,
-                stagedManifests = stagedMap,
-                activeManifestPath = firstPath ?: state.admin.activeManifestPath,
-                syncErrorMessage = prepError,
-                syncErrorHint = prepHint,
-              )
-          )
-        }
-        persistStagedDraftsAsync()
-        return@launch
-      }
-
-      val regSync =
-        prepareRegistryWriteIfMissing(
-          config = config,
-          token = token,
-          targetDevices = setOf(normalizedDevice),
-          targetRegions = targetRegions.map { it.trim().lowercase(Locale.US) }.toSet(),
-        )
-      if (regSync != null) {
-        atomicWrites += regSync.write
-      }
-
-      val buildLabel = "${normalizedBuilder.fromIncremental} -> ${normalizedBuilder.toIncremental}"
-      val effectiveMsg =
-        customCommitMessage?.trim()?.takeIf { it.isNotEmpty() }
-          ?: "Release $normalizedDevice $buildLabel across ${targetRegions.joinToString(",")} (management + user downloads${if (regSync != null) " + registry" else ""}) [skip ci]"
-
-      val commitRes =
-        gitHubClient.commitFilesAtomically(
-          config = config,
-          writes = atomicWrites,
-          commitMessage = effectiveMsg,
-          token = token,
-        )
-
-      commitRes.fold(
-        onSuccess = { batch ->
-          for ((path, triple) in stagedPendingUpdate) {
-            val (draft, releasesList, jsonPayload) = triple
-            val freshBlobSha =
-              batch.fileBlobShas[path]
-                ?: runCatching { gitHubClient.fetchRemoteFileSha(config, path, token) }.getOrNull()
-            stagedMap[path] =
-              draft.copy(
-                remoteSha = freshBlobSha ?: draft.remoteSha,
-                existedOnGitHub = true,
-                originalJson = jsonPayload,
-                originalReleases = releasesList,
-                deletedReleaseIds = emptySet(),
-                isExplicitSnapshotRevert = false,
-                hasShaConflict = false,
-                lastCommitUrl = batch.commitUrl,
-                lastSyncStatus = "Released dual format (${batch.commitSha.take(7)})",
-              )
-          }
-          val registryBlobSha =
-            if (regSync != null) {
-              configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(regSync.devices))
-              configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(regSync.regions))
-              batch.fileBlobShas[regSync.write.path]
-            } else {
-              null
-            }
+        if (prepError != null) {
           _uiState.update { state ->
             state.copy(
               admin =
                 state.admin.copy(
                   isSyncingGitHub = false,
-                  devices = regSync?.devices ?: state.admin.devices,
-                  regions = regSync?.regions ?: state.admin.regions,
-                  registryRemoteSha = registryBlobSha ?: state.admin.registryRemoteSha,
                   stagedManifests = stagedMap,
                   activeManifestPath = firstPath ?: state.admin.activeManifestPath,
-                  syncErrorMessage = null,
-                  syncErrorHint = null,
-                  syncBannerMessage =
-                    "Released $normalizedDevice $buildLabel across ${targetRegions.size} region(s): wrote management manifests + user download feeds${if (regSync != null) " + updated registry.json" else ""} (${batch.commitSha.take(7)}).",
-                  inspector =
-                    state.admin.inspector.copy(
-                      device = normalizedDevice,
-                      region = targetRegions.first(),
-                    ),
+                  syncErrorMessage = prepError,
+                  syncErrorHint = prepHint,
                 )
             )
           }
           persistStagedDraftsAsync()
-          runSimulator()
-          firstPath?.let { fetchCommitHistory(it) }
-          emitMessage("Released & committed ${targetRegions.size} region(s) (${batch.commitSha.take(7)})")
-        },
-        onFailure = { err ->
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = stagedMap,
-                  syncErrorMessage = "Release commit failed: ${err.message ?: "Error"}",
-                  syncErrorHint = "Verify GitHub PAT Contents: Read and write permission and network connectivity.",
+          return@launch
+        }
+
+        val regSync =
+          prepareRegistryWriteIfMissing(
+            config = config,
+            token = token,
+            targetDevices = setOf(normalizedDevice),
+            targetRegions = targetRegions.map { it.trim().lowercase(Locale.US) }.toSet(),
+          )
+        if (regSync != null) {
+          atomicWrites += regSync.write
+        }
+
+        val buildLabel = "${normalizedBuilder.fromIncremental} -> ${normalizedBuilder.toIncremental}"
+        val effectiveMsg =
+          customCommitMessage?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "Release $normalizedDevice $buildLabel across ${targetRegions.joinToString(",")} (management + user downloads${if (regSync != null) " + registry" else ""}) [skip ci]"
+
+        val commitRes =
+          gitHubClient.commitFilesAtomically(
+            config = config,
+            writes = atomicWrites,
+            commitMessage = effectiveMsg,
+            token = token,
+          )
+
+        commitRes.fold(
+          onSuccess = { batch ->
+            for ((path, triple) in stagedPendingUpdate) {
+              val (draft, releasesList, jsonPayload) = triple
+              val freshBlobSha =
+                batch.fileBlobShas[path]
+                  ?: runCatching { gitHubClient.fetchRemoteFileSha(config, path, token) }.getOrNull()
+              stagedMap[path] =
+                draft.copy(
+                  remoteSha = freshBlobSha ?: draft.remoteSha,
+                  existedOnGitHub = true,
+                  originalJson = jsonPayload,
+                  originalReleases = releasesList,
+                  deletedReleaseIds = emptySet(),
+                  isExplicitSnapshotRevert = false,
+                  hasShaConflict = false,
+                  lastCommitUrl = batch.commitUrl,
+                  lastSyncStatus = "Released dual format (${batch.commitSha.take(7)})",
                 )
-            )
-          }
-        },
-      )
+            }
+            val registryBlobSha =
+              if (regSync != null) {
+                configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(regSync.devices))
+                configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(regSync.regions))
+                batch.fileBlobShas[regSync.write.path]
+              } else {
+                null
+              }
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    devices = regSync?.devices ?: state.admin.devices,
+                    regions = regSync?.regions ?: state.admin.regions,
+                    registryRemoteSha = registryBlobSha ?: state.admin.registryRemoteSha,
+                    stagedManifests = stagedMap,
+                    activeManifestPath = firstPath ?: state.admin.activeManifestPath,
+                    syncErrorMessage = null,
+                    syncErrorHint = null,
+                    syncBannerMessage =
+                      "Released $normalizedDevice $buildLabel across ${targetRegions.size} region(s): wrote management manifests + user download feeds${if (regSync != null) " + updated registry.json" else ""} (${batch.commitSha.take(7)}).",
+                    inspector =
+                      state.admin.inspector.copy(
+                        device = normalizedDevice,
+                        region = targetRegions.first(),
+                      ),
+                  )
+              )
+            }
+            persistStagedDraftsAsync()
+            runSimulator()
+            firstPath?.let { fetchCommitHistory(it) }
+            emitMessage("Released & committed ${targetRegions.size} region(s) (${batch.commitSha.take(7)})")
+          },
+          onFailure = { err ->
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = stagedMap,
+                    syncErrorMessage = "Release commit failed: ${err.message ?: "Error"}",
+                    syncErrorHint = "Verify GitHub PAT Contents: Read and write permission and network connectivity.",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
+      }
     }
   }
 
@@ -3256,66 +3320,70 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val tokenInput = _uiState.value.admin.tokenInput.trim()
 
     viewModelScope.launch {
-      val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncBannerMessage = null,
-            )
-        )
-      }
-
-      val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
-      var firstPath: String? = null
-      var existingCount = 0
-      var firstError: String? = null
-
-      for (reg in activeRegions) {
-        val fetched = gitHubClient.fetchContentsFile(config, cleanDevice, reg.code, token)
-        fetched.fold(
-          onSuccess = { remote ->
-            if (firstPath == null) firstPath = remote.path
-            if (remote.existedOnGitHub) existingCount++
-            val pretty = OtaJsonCodec.serializeReleases(remote.releases)
-            stagedMap[remote.path] =
-              StagedManifest(
-                path = remote.path,
-                device = cleanDevice,
-                region = reg.code,
-                remoteSha = remote.sha,
-                existedOnGitHub = remote.existedOnGitHub,
-                originalJson = pretty,
-                originalReleases = remote.releases,
-                releases = remote.releases,
-                editableJson = pretty,
-                schemaValidation = OtaJsonSchemaValidator.validateManifest(pretty),
-                commitMessage = "Update $cleanDevice ${reg.code} OTA manifest [skip ci]",
+      try {
+        val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncBannerMessage = null,
               )
-          },
-          onFailure = { err ->
-            if (firstError == null) firstError = err.message
-          },
-        )
-      }
+          )
+        }
 
-      _uiState.update { state ->
-        state.copy(
-          admin =
-            state.admin.copy(
-              isSyncingGitHub = false,
-              stagedManifests = stagedMap,
-              activeManifestPath = firstPath ?: state.admin.activeManifestPath,
-              syncBannerMessage =
-                "Pulled ${activeRegions.size} active region(s) for $cleanDevice ($existingCount found on GitHub).",
-              syncErrorMessage = firstError,
-            )
-        )
+        val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+        var firstPath: String? = null
+        var existingCount = 0
+        var firstError: String? = null
+
+        for (reg in activeRegions) {
+          val fetched = gitHubClient.fetchContentsFile(config, cleanDevice, reg.code, token)
+          fetched.fold(
+            onSuccess = { remote ->
+              if (firstPath == null) firstPath = remote.path
+              if (remote.existedOnGitHub) existingCount++
+              val pretty = OtaJsonCodec.serializeReleases(remote.releases)
+              stagedMap[remote.path] =
+                StagedManifest(
+                  path = remote.path,
+                  device = cleanDevice,
+                  region = reg.code,
+                  remoteSha = remote.sha,
+                  existedOnGitHub = remote.existedOnGitHub,
+                  originalJson = pretty,
+                  originalReleases = remote.releases,
+                  releases = remote.releases,
+                  editableJson = pretty,
+                  schemaValidation = OtaJsonSchemaValidator.validateManifest(pretty),
+                  commitMessage = "Update $cleanDevice ${reg.code} OTA manifest [skip ci]",
+                )
+            },
+            onFailure = { err ->
+              if (firstError == null) firstError = err.message
+            },
+          )
+        }
+
+        _uiState.update { state ->
+          state.copy(
+            admin =
+              state.admin.copy(
+                isSyncingGitHub = false,
+                stagedManifests = stagedMap,
+                activeManifestPath = firstPath ?: state.admin.activeManifestPath,
+                syncBannerMessage =
+                  "Pulled ${activeRegions.size} active region(s) for $cleanDevice ($existingCount found on GitHub).",
+                syncErrorMessage = firstError,
+              )
+          )
+        }
+        persistStagedDraftsAsync()
+        runSimulator()
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
       }
-      persistStagedDraftsAsync()
-      runSimulator()
     }
   }
 
@@ -3427,68 +3495,72 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val tokenInput = _uiState.value.admin.tokenInput.trim()
 
     viewModelScope.launch {
-      val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-              syncBannerMessage = null,
-            )
-        )
-      }
+      try {
+        val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncErrorHint = null,
+                syncBannerMessage = null,
+              )
+          )
+        }
 
-      val res = gitHubClient.fetchContentsFile(config, cleanDevice, cleanRegion, token)
-      res.fold(
-        onSuccess = { fetched ->
-          val pretty = OtaJsonCodec.serializeReleases(fetched.releases)
-          val validation = OtaJsonSchemaValidator.validateManifest(pretty)
-          val staged =
-            StagedManifest(
-              path = fetched.path,
-              device = cleanDevice,
-              region = cleanRegion,
-              remoteSha = fetched.sha,
-              existedOnGitHub = fetched.existedOnGitHub,
-              originalJson = pretty,
-              originalReleases = fetched.releases,
-              releases = fetched.releases,
-              editableJson = pretty,
-              schemaValidation = validation,
-              commitMessage =
-                "Update $cleanDevice $cleanRegion OTA manifest [skip ci]",
-            )
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = state.admin.stagedManifests + (fetched.path to staged),
-                  activeManifestPath = fetched.path,
-                  syncBannerMessage =
-                    if (fetched.existedOnGitHub)
-                      "Loaded ${fetched.releases.size} release(s) from ${fetched.path}."
-                    else "New file ${fetched.path} (not on GitHub yet). Committing will auto-create it.",
-                )
-            )
-          }
-          persistStagedDraftsAsync()
-          runSimulator()
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = err.message ?: "Failed to fetch file via Contents API",
-                )
-            )
-          }
-        },
-      )
+        val res = gitHubClient.fetchContentsFile(config, cleanDevice, cleanRegion, token)
+        res.fold(
+          onSuccess = { fetched ->
+            val pretty = OtaJsonCodec.serializeReleases(fetched.releases)
+            val validation = OtaJsonSchemaValidator.validateManifest(pretty)
+            val staged =
+              StagedManifest(
+                path = fetched.path,
+                device = cleanDevice,
+                region = cleanRegion,
+                remoteSha = fetched.sha,
+                existedOnGitHub = fetched.existedOnGitHub,
+                originalJson = pretty,
+                originalReleases = fetched.releases,
+                releases = fetched.releases,
+                editableJson = pretty,
+                schemaValidation = validation,
+                commitMessage =
+                  "Update $cleanDevice $cleanRegion OTA manifest [skip ci]",
+              )
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = state.admin.stagedManifests + (fetched.path to staged),
+                    activeManifestPath = fetched.path,
+                    syncBannerMessage =
+                      if (fetched.existedOnGitHub)
+                        "Loaded ${fetched.releases.size} release(s) from ${fetched.path}."
+                      else "New file ${fetched.path} (not on GitHub yet). Committing will auto-create it.",
+                  )
+              )
+            }
+            persistStagedDraftsAsync()
+            runSimulator()
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    syncErrorMessage = err.message ?: "Failed to fetch file via Contents API",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
+      }
     }
   }
 
@@ -3855,6 +3927,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
           }
         }
       } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
         idempotencyGuard.release(actionKey, markCompleted = true)
       }
     }
@@ -3868,205 +3941,209 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val hasSavedTokenFlag = _uiState.value.admin.hasSavedToken
 
     viewModelScope.launch {
-      val savedPat = configStore.loadToken().trim()
-      if (!hasSavedTokenFlag || savedPat.isBlank()) {
+      try {
+        val savedPat = configStore.loadToken().trim()
+        if (!hasSavedTokenFlag || savedPat.isBlank()) {
+          _uiState.update {
+            it.copy(
+              admin =
+                it.admin.copy(
+                  syncErrorMessage = "Write action blocked: save a Fine-Grained PAT first.",
+                  syncErrorHint =
+                    "Batch commit requires a saved Fine-Grained PAT with Repository Contents: Read and write.",
+                )
+            )
+          }
+          return@launch
+        }
+
         _uiState.update {
           it.copy(
             admin =
               it.admin.copy(
-                syncErrorMessage = "Write action blocked: save a Fine-Grained PAT first.",
-                syncErrorHint =
-                  "Batch commit requires a saved Fine-Grained PAT with Repository Contents: Read and write.",
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncErrorHint = null,
+                syncBannerMessage = null,
               )
           )
         }
-        return@launch
-      }
 
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncErrorHint = null,
-              syncBannerMessage = null,
-            )
-        )
-      }
+        // Validate and non-destructively merge every staged manifest before building one atomic commit.
+        val updatedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+        val atomicWrites = mutableListOf<AtomicFileWrite>()
+        val mergedManifestPayloads = mutableMapOf<String, Pair<List<OtaRelease>, String>>()
+        var prepError: String? = null
+        var prepHint: String? = null
 
-      // Validate and non-destructively merge every staged manifest before building one atomic commit.
-      val updatedMap = _uiState.value.admin.stagedManifests.toMutableMap()
-      val atomicWrites = mutableListOf<AtomicFileWrite>()
-      val mergedManifestPayloads = mutableMapOf<String, Pair<List<OtaRelease>, String>>()
-      var prepError: String? = null
-      var prepHint: String? = null
-
-      for (staged in manifests) {
-        val initialValidation = OtaJsonSchemaValidator.validateManifest(staged.editableJson)
-        if (staged.jsonParseError != null || !initialValidation.isValid) {
-          updatedMap[staged.path] = staged.copy(schemaValidation = initialValidation)
-          prepError = "Pre-Commit Validation failed on ${staged.path}"
-          prepHint = initialValidation.errors.firstOrNull() ?: staged.jsonParseError
-          break
-        }
-        val remoteFetch = gitHubClient.fetchContentsFile(config, staged.device, staged.region, savedPat)
-        val remote = remoteFetch.getOrNull()
-        if (remote == null) {
-          prepError = remoteFetch.exceptionOrNull()?.message ?: "Failed pulling ${staged.path} before atomic commit."
-          prepHint = "Batch commit aborted safely before modifying GitHub."
-          break
-        }
-
-        val needsMerge =
-          remote.existedOnGitHub &&
-            !staged.isExplicitSnapshotRevert &&
-            (!staged.existedOnGitHub || remote.sha != staged.remoteSha)
-
-        val finalReleases =
-          if (needsMerge) {
-            ManifestSyncMerger.mergeReleasesNonDestructive(
-              remoteReleases = remote.releases,
-              stagedReleases = staged.releases,
-              originalStagedReleases = staged.originalReleases,
-              explicitlyDeletedIds = staged.deletedReleaseIds,
-            )
-          } else {
-            staged.releases
+        for (staged in manifests) {
+          val initialValidation = OtaJsonSchemaValidator.validateManifest(staged.editableJson)
+          if (staged.jsonParseError != null || !initialValidation.isValid) {
+            updatedMap[staged.path] = staged.copy(schemaValidation = initialValidation)
+            prepError = "Pre-Commit Validation failed on ${staged.path}"
+            prepHint = initialValidation.errors.firstOrNull() ?: staged.jsonParseError
+            break
           }
-        val finalJson =
-          if (needsMerge) OtaJsonCodec.serializeReleases(finalReleases)
-          else OtaJsonCodec.normalizePrettyJson(staged.editableJson)
+          val remoteFetch = gitHubClient.fetchContentsFile(config, staged.device, staged.region, savedPat)
+          val remote = remoteFetch.getOrNull()
+          if (remote == null) {
+            prepError = remoteFetch.exceptionOrNull()?.message ?: "Failed pulling ${staged.path} before atomic commit."
+            prepHint = "Batch commit aborted safely before modifying GitHub."
+            break
+          }
 
-        val finalValidation = OtaJsonSchemaValidator.validateManifest(finalJson)
-        if (!finalValidation.isValid) {
-          updatedMap[staged.path] =
-            staged.copy(
-              releases = finalReleases,
-              editableJson = finalJson,
-              schemaValidation = finalValidation,
-            )
-          prepError = "Merged manifest invalid on ${staged.path}"
-          prepHint = finalValidation.errors.firstOrNull()
-          break
-        }
-        val userFeedJson =
-          OtaJsonCodec.serializeUserDownloadFeed(
-            device = staged.device,
-            region = staged.region,
-            releases = finalReleases,
-            updatedAtIso = currentUtcIso(),
-          )
-        atomicWrites += AtomicFileWrite(path = staged.path, utf8Content = finalJson)
-        atomicWrites +=
-          AtomicFileWrite(
-            path = config.userDownloadsPath(staged.device, staged.region),
-            utf8Content = userFeedJson,
-          )
-        mergedManifestPayloads[staged.path] = finalReleases to finalJson
-      }
+          val needsMerge =
+            remote.existedOnGitHub &&
+              !staged.isExplicitSnapshotRevert &&
+              (!staged.existedOnGitHub || remote.sha != staged.remoteSha)
 
-      if (prepError != null) {
-        _uiState.update { state ->
-          state.copy(
-            admin =
-              state.admin.copy(
-                isSyncingGitHub = false,
-                stagedManifests = updatedMap,
-                syncErrorMessage = prepError,
-                syncErrorHint = prepHint,
+          val finalReleases =
+            if (needsMerge) {
+              ManifestSyncMerger.mergeReleasesNonDestructive(
+                remoteReleases = remote.releases,
+                stagedReleases = staged.releases,
+                originalStagedReleases = staged.originalReleases,
+                explicitlyDeletedIds = staged.deletedReleaseIds,
               )
-          )
-        }
-        return@launch
-      }
+            } else {
+              staged.releases
+            }
+          val finalJson =
+            if (needsMerge) OtaJsonCodec.serializeReleases(finalReleases)
+            else OtaJsonCodec.normalizePrettyJson(staged.editableJson)
 
-      val regSync =
-        prepareRegistryWriteIfMissing(
-          config = config,
-          token = savedPat,
-          targetDevices = manifests.map { it.device.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
-          targetRegions = manifests.map { it.region.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
-        )
-      if (regSync != null) {
-        atomicWrites += regSync.write
-      }
-
-      val batchMessage =
-        "Batch sync ${manifests.size} OTA target(s) (${atomicWrites.size} files): ${manifests.take(3).joinToString(", ") { "${it.device}/${it.region}" }} [skip ci]"
-      val atomicRes =
-        gitHubClient.commitFilesAtomically(
-          config = config,
-          writes = atomicWrites,
-          commitMessage = batchMessage,
-          token = savedPat,
-        )
-
-      atomicRes.fold(
-        onSuccess = { batch ->
-          for (staged in manifests) {
-            val (finalReleases, finalJson) = mergedManifestPayloads[staged.path] ?: continue
-            val freshBlobSha =
-              batch.fileBlobShas[staged.path]
-                ?: runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, savedPat) }.getOrNull()
+          val finalValidation = OtaJsonSchemaValidator.validateManifest(finalJson)
+          if (!finalValidation.isValid) {
             updatedMap[staged.path] =
               staged.copy(
-                remoteSha = freshBlobSha ?: staged.remoteSha,
-                existedOnGitHub = true,
-                originalJson = finalJson,
-                originalReleases = finalReleases,
                 releases = finalReleases,
                 editableJson = finalJson,
-                jsonParseError = null,
-                deletedReleaseIds = emptySet(),
-                isExplicitSnapshotRevert = false,
-                schemaValidation = OtaJsonSchemaValidator.validateManifest(finalJson),
-                hasShaConflict = false,
-                lastCommitUrl = batch.commitUrl,
-                lastSyncStatus = "Atomic commit (${batch.commitSha.take(7)})",
+                schemaValidation = finalValidation,
               )
+            prepError = "Merged manifest invalid on ${staged.path}"
+            prepHint = finalValidation.errors.firstOrNull()
+            break
           }
-          val registryBlobSha =
-            if (regSync != null) {
-              configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(regSync.devices))
-              configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(regSync.regions))
-              batch.fileBlobShas[regSync.write.path]
-            } else {
-              null
+          val userFeedJson =
+            OtaJsonCodec.serializeUserDownloadFeed(
+              device = staged.device,
+              region = staged.region,
+              releases = finalReleases,
+              updatedAtIso = currentUtcIso(),
+            )
+          atomicWrites += AtomicFileWrite(path = staged.path, utf8Content = finalJson)
+          atomicWrites +=
+            AtomicFileWrite(
+              path = config.userDownloadsPath(staged.device, staged.region),
+              utf8Content = userFeedJson,
+            )
+          mergedManifestPayloads[staged.path] = finalReleases to finalJson
+        }
+
+        if (prepError != null) {
+          _uiState.update { state ->
+            state.copy(
+              admin =
+                state.admin.copy(
+                  isSyncingGitHub = false,
+                  stagedManifests = updatedMap,
+                  syncErrorMessage = prepError,
+                  syncErrorHint = prepHint,
+                )
+            )
+          }
+          return@launch
+        }
+
+        val regSync =
+          prepareRegistryWriteIfMissing(
+            config = config,
+            token = savedPat,
+            targetDevices = manifests.map { it.device.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
+            targetRegions = manifests.map { it.region.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
+          )
+        if (regSync != null) {
+          atomicWrites += regSync.write
+        }
+
+        val batchMessage =
+          "Batch sync ${manifests.size} OTA target(s) (${atomicWrites.size} files): ${manifests.take(3).joinToString(", ") { "${it.device}/${it.region}" }} [skip ci]"
+        val atomicRes =
+          gitHubClient.commitFilesAtomically(
+            config = config,
+            writes = atomicWrites,
+            commitMessage = batchMessage,
+            token = savedPat,
+          )
+
+        atomicRes.fold(
+          onSuccess = { batch ->
+            for (staged in manifests) {
+              val (finalReleases, finalJson) = mergedManifestPayloads[staged.path] ?: continue
+              val freshBlobSha =
+                batch.fileBlobShas[staged.path]
+                  ?: runCatching { gitHubClient.fetchRemoteFileSha(config, staged.path, savedPat) }.getOrNull()
+              updatedMap[staged.path] =
+                staged.copy(
+                  remoteSha = freshBlobSha ?: staged.remoteSha,
+                  existedOnGitHub = true,
+                  originalJson = finalJson,
+                  originalReleases = finalReleases,
+                  releases = finalReleases,
+                  editableJson = finalJson,
+                  jsonParseError = null,
+                  deletedReleaseIds = emptySet(),
+                  isExplicitSnapshotRevert = false,
+                  schemaValidation = OtaJsonSchemaValidator.validateManifest(finalJson),
+                  hasShaConflict = false,
+                  lastCommitUrl = batch.commitUrl,
+                  lastSyncStatus = "Atomic commit (${batch.commitSha.take(7)})",
+                )
             }
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  devices = regSync?.devices ?: state.admin.devices,
-                  regions = regSync?.regions ?: state.admin.regions,
-                  registryRemoteSha = registryBlobSha ?: state.admin.registryRemoteSha,
-                  stagedManifests = updatedMap,
-                  syncBannerMessage =
-                    "${batch.message} All ${batch.filesCommitted} file(s) pushed in one commit${if (regSync != null) " (including registry.json)" else ""}.",
-                  syncErrorMessage = null,
-                  syncErrorHint = null,
-                )
-            )
-          }
-          persistStagedDraftsAsync()
-          emitMessage("Committed ${batch.filesCommitted} files atomically (${batch.commitSha.take(7)})")
-        },
-        onFailure = { err ->
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = updatedMap,
-                  syncErrorMessage = "Atomic commit failed: ${err.message ?: "Error"}",
-                  syncErrorHint = "Retry batch commit or commit individual manifests.",
-                )
-            )
-          }
-        },
-      )
+            val registryBlobSha =
+              if (regSync != null) {
+                configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(regSync.devices))
+                configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(regSync.regions))
+                batch.fileBlobShas[regSync.write.path]
+              } else {
+                null
+              }
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    devices = regSync?.devices ?: state.admin.devices,
+                    regions = regSync?.regions ?: state.admin.regions,
+                    registryRemoteSha = registryBlobSha ?: state.admin.registryRemoteSha,
+                    stagedManifests = updatedMap,
+                    syncBannerMessage =
+                      "${batch.message} All ${batch.filesCommitted} file(s) pushed in one commit${if (regSync != null) " (including registry.json)" else ""}.",
+                    syncErrorMessage = null,
+                    syncErrorHint = null,
+                  )
+              )
+            }
+            persistStagedDraftsAsync()
+            emitMessage("Committed ${batch.filesCommitted} files atomically (${batch.commitSha.take(7)})")
+          },
+          onFailure = { err ->
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = updatedMap,
+                    syncErrorMessage = "Atomic commit failed: ${err.message ?: "Error"}",
+                    syncErrorHint = "Retry batch commit or commit individual manifests.",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
+      }
     }
   }
 
@@ -4077,63 +4154,67 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val tokenInput = _uiState.value.admin.tokenInput.trim()
 
     viewModelScope.launch {
-      val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
-      _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = true)) }
-      val fetched = gitHubClient.fetchContentsFile(config, staged.device, staged.region, token)
-      fetched.fold(
-        onSuccess = { remote ->
-          val mergedReleases =
-            if (remote.existedOnGitHub && !staged.isExplicitSnapshotRevert) {
-              ManifestSyncMerger.mergeReleasesNonDestructive(
-                remoteReleases = remote.releases,
-                stagedReleases = staged.releases,
-                originalStagedReleases = staged.originalReleases,
-                explicitlyDeletedIds = staged.deletedReleaseIds,
+      try {
+        val token = tokenInput.ifEmpty { configStore.loadToken().trim() }
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = true)) }
+        val fetched = gitHubClient.fetchContentsFile(config, staged.device, staged.region, token)
+        fetched.fold(
+          onSuccess = { remote ->
+            val mergedReleases =
+              if (remote.existedOnGitHub && !staged.isExplicitSnapshotRevert) {
+                ManifestSyncMerger.mergeReleasesNonDestructive(
+                  remoteReleases = remote.releases,
+                  stagedReleases = staged.releases,
+                  originalStagedReleases = staged.originalReleases,
+                  explicitlyDeletedIds = staged.deletedReleaseIds,
+                )
+              } else {
+                staged.releases
+              }
+            val mergedJson = OtaJsonCodec.serializeReleases(mergedReleases)
+            val updated =
+              staged.copy(
+                remoteSha = remote.sha,
+                existedOnGitHub = remote.existedOnGitHub,
+                originalJson = OtaJsonCodec.serializeReleases(remote.releases),
+                originalReleases = remote.releases,
+                releases = mergedReleases,
+                editableJson = mergedJson,
+                jsonParseError = null,
+                schemaValidation = OtaJsonSchemaValidator.validateManifest(mergedJson),
+                hasShaConflict = false,
+                lastSyncStatus = "Merged & SHA refreshed (${remote.sha?.take(7) ?: "new"})",
               )
-            } else {
-              staged.releases
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = state.admin.stagedManifests + (path to updated),
+                    syncErrorMessage = null,
+                    syncErrorHint = null,
+                    syncBannerMessage = "Synced & merged remote changes for $path. Review diff and commit.",
+                  )
+              )
             }
-          val mergedJson = OtaJsonCodec.serializeReleases(mergedReleases)
-          val updated =
-            staged.copy(
-              remoteSha = remote.sha,
-              existedOnGitHub = remote.existedOnGitHub,
-              originalJson = OtaJsonCodec.serializeReleases(remote.releases),
-              originalReleases = remote.releases,
-              releases = mergedReleases,
-              editableJson = mergedJson,
-              jsonParseError = null,
-              schemaValidation = OtaJsonSchemaValidator.validateManifest(mergedJson),
-              hasShaConflict = false,
-              lastSyncStatus = "Merged & SHA refreshed (${remote.sha?.take(7) ?: "new"})",
-            )
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isSyncingGitHub = false,
-                  stagedManifests = state.admin.stagedManifests + (path to updated),
-                  syncErrorMessage = null,
-                  syncErrorHint = null,
-                  syncBannerMessage = "Synced & merged remote changes for $path. Review diff and commit.",
-                )
-            )
-          }
-          persistStagedDraftsAsync()
-          runSimulator()
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = err.message ?: "Failed to refresh SHA",
-                )
-            )
-          }
-        },
-      )
+            persistStagedDraftsAsync()
+            runSimulator()
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    syncErrorMessage = err.message ?: "Failed to refresh SHA",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
+      }
     }
   }
 
@@ -4153,35 +4234,39 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     }
     val token = _uiState.value.admin.tokenInput.trim()
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(admin = it.admin.copy(isFetchingCommits = true, commitHistoryError = null))
+      try {
+        _uiState.update {
+          it.copy(admin = it.admin.copy(isFetchingCommits = true, commitHistoryError = null))
+        }
+        val res = gitHubClient.fetchRecentCommits(config, pathFilter, token)
+        res.fold(
+          onSuccess = { commits ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isFetchingCommits = false,
+                    commitHistory = commits,
+                    commitHistoryError = null,
+                  )
+              )
+            }
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isFetchingCommits = false,
+                    commitHistoryError = err.message ?: "Failed to fetch commit history",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isFetchingCommits = false)) }
       }
-      val res = gitHubClient.fetchRecentCommits(config, pathFilter, token)
-      res.fold(
-        onSuccess = { commits ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isFetchingCommits = false,
-                  commitHistory = commits,
-                  commitHistoryError = null,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isFetchingCommits = false,
-                  commitHistoryError = err.message ?: "Failed to fetch commit history",
-                )
-            )
-          }
-        },
-      )
     }
   }
 
@@ -4190,37 +4275,41 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val config = _uiState.value.gitHubConfig
     val token = _uiState.value.admin.tokenInput.trim()
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(admin = it.admin.copy(isFetchingCommits = true, commitHistoryError = null))
+      try {
+        _uiState.update {
+          it.copy(admin = it.admin.copy(isFetchingCommits = true, commitHistoryError = null))
+        }
+        val res = gitHubClient.fetchManifestAtCommit(config, path, commitSha, token)
+        res.fold(
+          onSuccess = { snapshot ->
+            val pretty = OtaJsonCodec.serializeReleases(snapshot.releases)
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isFetchingCommits = false,
+                    inspectedCommitSha = commitSha,
+                    inspectedCommitPath = path,
+                    inspectedCommitJson = pretty,
+                  )
+              )
+            }
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isFetchingCommits = false,
+                    commitHistoryError = err.message ?: "Snapshot unavailable for commit ${commitSha.take(7)}",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isFetchingCommits = false)) }
       }
-      val res = gitHubClient.fetchManifestAtCommit(config, path, commitSha, token)
-      res.fold(
-        onSuccess = { snapshot ->
-          val pretty = OtaJsonCodec.serializeReleases(snapshot.releases)
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isFetchingCommits = false,
-                  inspectedCommitSha = commitSha,
-                  inspectedCommitPath = path,
-                  inspectedCommitJson = pretty,
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isFetchingCommits = false,
-                  commitHistoryError = err.message ?: "Snapshot unavailable for commit ${commitSha.take(7)}",
-                )
-            )
-          }
-        },
-      )
     }
   }
 
@@ -4281,36 +4370,40 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       return
     }
     viewModelScope.launch {
-      val token =
-        _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      _uiState.update { it.copy(admin = it.admin.copy(isScanningTree = true)) }
-      val res = gitHubClient.scanReleaseTree(config, token, _uiState.value.admin.devices)
-      res.fold(
-        onSuccess = { scan ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isScanningTree = false,
-                  treeScanResult = scan,
-                  syncBannerMessage =
-                    "Scanned ${scan.totalManifestFiles} manifest(s) across ${scan.discoveredDevices.size} device folder(s).",
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isScanningTree = false,
-                  syncErrorMessage = "Tree scan failed: ${err.message ?: "Error"}",
-                )
-            )
-          }
-        },
-      )
+      try {
+        val token =
+          _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        _uiState.update { it.copy(admin = it.admin.copy(isScanningTree = true)) }
+        val res = gitHubClient.scanReleaseTree(config, token, _uiState.value.admin.devices)
+        res.fold(
+          onSuccess = { scan ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isScanningTree = false,
+                    treeScanResult = scan,
+                    syncBannerMessage =
+                      "Scanned ${scan.totalManifestFiles} manifest(s) across ${scan.discoveredDevices.size} device folder(s).",
+                  )
+              )
+            }
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isScanningTree = false,
+                    syncErrorMessage = "Tree scan failed: ${err.message ?: "Error"}",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isScanningTree = false)) }
+      }
     }
   }
 
@@ -4375,47 +4468,51 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     }
     val config = _uiState.value.gitHubConfig
     viewModelScope.launch {
-      val token =
-        _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = true)) }
-      val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
-      var firstPath: String? = null
-      var pulled = 0
-      regions.forEach { reg ->
-        gitHubClient.fetchContentsFile(config, deviceCodename, reg, token).onSuccess { remote ->
-          if (firstPath == null) firstPath = remote.path
-          if (remote.existedOnGitHub) pulled++
-          val pretty = OtaJsonCodec.serializeReleases(remote.releases)
-          stagedMap[remote.path] =
-            StagedManifest(
-              path = remote.path,
-              device = deviceCodename.lowercase(Locale.US),
-              region = reg,
-              remoteSha = remote.sha,
-              existedOnGitHub = remote.existedOnGitHub,
-              originalJson = pretty,
-              originalReleases = remote.releases,
-              releases = remote.releases,
-              editableJson = pretty,
-              schemaValidation = OtaJsonSchemaValidator.validateManifest(pretty),
-              commitMessage = "Update $deviceCodename $reg OTA manifest [skip ci]",
-            )
+      try {
+        val token =
+          _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = true)) }
+        val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+        var firstPath: String? = null
+        var pulled = 0
+        regions.forEach { reg ->
+          gitHubClient.fetchContentsFile(config, deviceCodename, reg, token).onSuccess { remote ->
+            if (firstPath == null) firstPath = remote.path
+            if (remote.existedOnGitHub) pulled++
+            val pretty = OtaJsonCodec.serializeReleases(remote.releases)
+            stagedMap[remote.path] =
+              StagedManifest(
+                path = remote.path,
+                device = deviceCodename.lowercase(Locale.US),
+                region = reg,
+                remoteSha = remote.sha,
+                existedOnGitHub = remote.existedOnGitHub,
+                originalJson = pretty,
+                originalReleases = remote.releases,
+                releases = remote.releases,
+                editableJson = pretty,
+                schemaValidation = OtaJsonSchemaValidator.validateManifest(pretty),
+                commitMessage = "Update $deviceCodename $reg OTA manifest [skip ci]",
+              )
+          }
         }
+        _uiState.update { state ->
+          state.copy(
+            admin =
+              state.admin.copy(
+                isSyncingGitHub = false,
+                stagedManifests = stagedMap,
+                activeManifestPath = firstPath ?: state.admin.activeManifestPath,
+                section = DeveloperSection.ROLLOUT,
+                syncBannerMessage = "Pulled $pulled discovered manifest(s) for $deviceCodename.",
+              )
+          )
+        }
+        persistStagedDraftsAsync()
+        runSimulator()
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
       }
-      _uiState.update { state ->
-        state.copy(
-          admin =
-            state.admin.copy(
-              isSyncingGitHub = false,
-              stagedManifests = stagedMap,
-              activeManifestPath = firstPath ?: state.admin.activeManifestPath,
-              section = DeveloperSection.ROLLOUT,
-              syncBannerMessage = "Pulled $pulled discovered manifest(s) for $deviceCodename.",
-            )
-        )
-      }
-      persistStagedDraftsAsync()
-      runSimulator()
     }
   }
 
@@ -4427,39 +4524,43 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       return
     }
     viewModelScope.launch {
-      val token =
-        _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      _uiState.update { it.copy(admin = it.admin.copy(isLoadingReleases = true)) }
-      gitHubClient.listGitHubReleases(config, token).fold(
-        onSuccess = { list ->
-          _uiState.update { state ->
-            val currentTag = state.admin.selectedReleaseTag
-            val resolvedTag =
-              if (currentTag.isNotBlank() && list.any { it.tagName == currentTag }) currentTag
-              else list.firstOrNull()?.tagName.orEmpty()
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isLoadingReleases = false,
-                  gitHubReleases = list,
-                  selectedReleaseTag = resolvedTag,
-                  assetUploadStatus = "Loaded ${list.size} GitHub Release(s).",
-                )
-            )
-          }
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isLoadingReleases = false,
-                  assetUploadStatus = "Failed loading releases: ${err.message ?: "Error"}",
-                )
-            )
-          }
-        },
-      )
+      try {
+        val token =
+          _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        _uiState.update { it.copy(admin = it.admin.copy(isLoadingReleases = true)) }
+        gitHubClient.listGitHubReleases(config, token).fold(
+          onSuccess = { list ->
+            _uiState.update { state ->
+              val currentTag = state.admin.selectedReleaseTag
+              val resolvedTag =
+                if (currentTag.isNotBlank() && list.any { it.tagName == currentTag }) currentTag
+                else list.firstOrNull()?.tagName.orEmpty()
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isLoadingReleases = false,
+                    gitHubReleases = list,
+                    selectedReleaseTag = resolvedTag,
+                    assetUploadStatus = "Loaded ${list.size} GitHub Release(s).",
+                  )
+              )
+            }
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isLoadingReleases = false,
+                    assetUploadStatus = "Failed loading releases: ${err.message ?: "Error"}",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isLoadingReleases = false)) }
+      }
     }
   }
 
@@ -4477,42 +4578,46 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       return
     }
     viewModelScope.launch {
-      val pat = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      if (pat.isBlank()) {
-        emitMessage("Save a GitHub PAT with Contents write permission in Setup first")
-        return@launch
+      try {
+        val pat = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        if (pat.isBlank()) {
+          emitMessage("Save a GitHub PAT with Contents write permission in Setup first")
+          return@launch
+        }
+        _uiState.update {
+          it.copy(admin = it.admin.copy(isLoadingReleases = true, assetUploadStatus = "Creating release $cleanTag..."))
+        }
+        gitHubClient.createGitHubRelease(config, cleanTag, title, notes, pat).fold(
+          onSuccess = { created ->
+            _uiState.update { state ->
+              val updatedList = listOf(created) + state.admin.gitHubReleases.filterNot { it.tagName == created.tagName }
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isLoadingReleases = false,
+                    gitHubReleases = updatedList,
+                    selectedReleaseTag = created.tagName,
+                    assetUploadStatus = "Created GitHub Release '${created.tagName}'. Ready to upload ROM ZIP.",
+                  )
+              )
+            }
+            emitMessage("Created GitHub Release ${created.tagName}")
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isLoadingReleases = false,
+                    assetUploadStatus = "Create release failed: ${err.message ?: "Error"}",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isLoadingReleases = false)) }
       }
-      _uiState.update {
-        it.copy(admin = it.admin.copy(isLoadingReleases = true, assetUploadStatus = "Creating release $cleanTag..."))
-      }
-      gitHubClient.createGitHubRelease(config, cleanTag, title, notes, pat).fold(
-        onSuccess = { created ->
-          _uiState.update { state ->
-            val updatedList = listOf(created) + state.admin.gitHubReleases.filterNot { it.tagName == created.tagName }
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isLoadingReleases = false,
-                  gitHubReleases = updatedList,
-                  selectedReleaseTag = created.tagName,
-                  assetUploadStatus = "Created GitHub Release '${created.tagName}'. Ready to upload ROM ZIP.",
-                )
-            )
-          }
-          emitMessage("Created GitHub Release ${created.tagName}")
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isLoadingReleases = false,
-                  assetUploadStatus = "Create release failed: ${err.message ?: "Error"}",
-                )
-            )
-          }
-        },
-      )
     }
   }
 
@@ -4525,138 +4630,142 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
           return
         }
     viewModelScope.launch {
-      val pat = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      if (pat.isBlank()) {
-        emitMessage("Save a GitHub PAT in Setup first")
-        return@launch
-      }
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isUploadingAsset = true,
-              assetUploadStatus = "Computing SHA-256 & byte size before upload...",
-            )
-        )
-      }
-
-      val resolver = getApplication<Application>().contentResolver
-      val rawDisplayName =
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-          val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-          if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
-        } ?: "ota_package_${System.currentTimeMillis()}.zip"
-      val fileName = rawDisplayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-
-      val digestPair =
-        withContext(Dispatchers.IO) {
-          runCatching {
-            val md = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            val buf = ByteArray(65536)
-            resolver.openInputStream(uri)?.use { input ->
-              while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                md.update(buf, 0, read)
-                total += read
-              }
-            } ?: error("Unable to read selected file")
-            val hex = md.digest().joinToString("") { "%02x".format(Locale.US, it) }
-            total to hex
-          }
-        }
-
-      val (fileSize, shaHex) =
-        digestPair.getOrElse { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isUploadingAsset = false,
-                  assetUploadStatus = "File read failed: ${err.message ?: "Error"}",
-                )
-            )
-          }
+      try {
+        val pat = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        if (pat.isBlank()) {
+          emitMessage("Save a GitHub PAT in Setup first")
           return@launch
         }
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                isUploadingAsset = true,
+                assetUploadStatus = "Computing SHA-256 & byte size before upload...",
+              )
+          )
+        }
 
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              assetUploadStatus = "Uploading $fileName (${Formatters.formatBytes(fileSize)}) to ${releaseObj.tagName}...",
-            )
-        )
-      }
+        val resolver = getApplication<Application>().contentResolver
+        val rawDisplayName =
+          resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+          } ?: "ota_package_${System.currentTimeMillis()}.zip"
+        val fileName = rawDisplayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
 
-      val uploadRes =
-        gitHubClient.uploadReleaseAsset(
-          uploadUrlTemplate = releaseObj.uploadUrl,
-          fileName = fileName,
-          contentType = "application/zip",
-          contentLength = fileSize,
-          openStream = {
-            resolver.openInputStream(uri) ?: error("Unable to open selected file stream")
-          },
-          token = pat,
-          onProgress = { uploaded, total ->
-            val pct = if (total > 0L) ((uploaded * 100L) / total).coerceIn(0L, 100L) else 0L
-            _uiState.update { st ->
-              st.copy(
+        val digestPair =
+          withContext(Dispatchers.IO) {
+            runCatching {
+              val md = MessageDigest.getInstance("SHA-256")
+              var total = 0L
+              val buf = ByteArray(65536)
+              resolver.openInputStream(uri)?.use { input ->
+                while (true) {
+                  val read = input.read(buf)
+                  if (read <= 0) break
+                  md.update(buf, 0, read)
+                  total += read
+                }
+              } ?: error("Unable to read selected file")
+              val hex = md.digest().joinToString("") { "%02x".format(Locale.US, it) }
+              total to hex
+            }
+          }
+
+        val (fileSize, shaHex) =
+          digestPair.getOrElse { err ->
+            _uiState.update {
+              it.copy(
                 admin =
-                  st.admin.copy(
-                    assetUploadStatus = "Uploading $fileName: $pct% (${Formatters.formatBytes(uploaded)} / ${Formatters.formatBytes(total)})"
+                  it.admin.copy(
+                    isUploadingAsset = false,
+                    assetUploadStatus = "File read failed: ${err.message ?: "Error"}",
+                  )
+              )
+            }
+            return@launch
+          }
+
+        _uiState.update {
+          it.copy(
+            admin =
+              it.admin.copy(
+                assetUploadStatus = "Uploading $fileName (${Formatters.formatBytes(fileSize)}) to ${releaseObj.tagName}...",
+              )
+          )
+        }
+
+        val uploadRes =
+          gitHubClient.uploadReleaseAsset(
+            uploadUrlTemplate = releaseObj.uploadUrl,
+            fileName = fileName,
+            contentType = "application/zip",
+            contentLength = fileSize,
+            openStream = {
+              resolver.openInputStream(uri) ?: error("Unable to open selected file stream")
+            },
+            token = pat,
+            onProgress = { uploaded, total ->
+              val pct = if (total > 0L) ((uploaded * 100L) / total).coerceIn(0L, 100L) else 0L
+              _uiState.update { st ->
+                st.copy(
+                  admin =
+                    st.admin.copy(
+                      assetUploadStatus = "Uploading $fileName: $pct% (${Formatters.formatBytes(uploaded)} / ${Formatters.formatBytes(total)})"
+                    )
+                )
+              }
+            },
+          )
+
+        uploadRes.fold(
+          onSuccess = { uploadedAsset ->
+            val sidecarBytes = "$shaHex  $fileName\n".toByteArray(Charsets.UTF_8)
+            val sidecarRes =
+              gitHubClient.uploadReleaseAsset(
+                uploadUrlTemplate = releaseObj.uploadUrl,
+                fileName = "$fileName.sha256",
+                contentType = "text/plain",
+                contentLength = sidecarBytes.size.toLong(),
+                openStream = { ByteArrayInputStream(sidecarBytes) },
+                token = pat,
+              )
+            val sidecarNote = if (sidecarRes.isSuccess) " + .sha256 sidecar uploaded" else ""
+            _uiState.update { state ->
+              state.copy(
+                admin =
+                  state.admin.copy(
+                    isUploadingAsset = false,
+                    assetUploadStatus = "Uploaded ${uploadedAsset.name}$sidecarNote! URL, byte size & SHA-256 populated.",
+                    builder =
+                      state.admin.builder.copy(
+                        url = uploadedAsset.downloadUrl,
+                        sizeBytesInput = uploadedAsset.sizeBytes.toString(),
+                        sha256 = shaHex,
+                        digestStatusMessage = "Auto-filled from GitHub Release upload (${uploadedAsset.name}).",
+                      ),
+                  )
+              )
+            }
+            emitMessage("Uploaded ROM ZIP + auto-filled URL, size & SHA-256")
+            loadGitHubReleases()
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isUploadingAsset = false,
+                    assetUploadStatus = "Upload failed: ${err.message ?: "Error"}",
                   )
               )
             }
           },
         )
-
-      uploadRes.fold(
-        onSuccess = { uploadedAsset ->
-          val sidecarBytes = "$shaHex  $fileName\n".toByteArray(Charsets.UTF_8)
-          val sidecarRes =
-            gitHubClient.uploadReleaseAsset(
-              uploadUrlTemplate = releaseObj.uploadUrl,
-              fileName = "$fileName.sha256",
-              contentType = "text/plain",
-              contentLength = sidecarBytes.size.toLong(),
-              openStream = { ByteArrayInputStream(sidecarBytes) },
-              token = pat,
-            )
-          val sidecarNote = if (sidecarRes.isSuccess) " + .sha256 sidecar uploaded" else ""
-          _uiState.update { state ->
-            state.copy(
-              admin =
-                state.admin.copy(
-                  isUploadingAsset = false,
-                  assetUploadStatus = "Uploaded ${uploadedAsset.name}$sidecarNote! URL, byte size & SHA-256 populated.",
-                  builder =
-                    state.admin.builder.copy(
-                      url = uploadedAsset.downloadUrl,
-                      sizeBytesInput = uploadedAsset.sizeBytes.toString(),
-                      sha256 = shaHex,
-                      digestStatusMessage = "Auto-filled from GitHub Release upload (${uploadedAsset.name}).",
-                    ),
-                )
-            )
-          }
-          emitMessage("Uploaded ROM ZIP + auto-filled URL, size & SHA-256")
-          loadGitHubReleases()
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isUploadingAsset = false,
-                  assetUploadStatus = "Upload failed: ${err.message ?: "Error"}",
-                )
-            )
-          }
-        },
-      )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isUploadingAsset = false)) }
+      }
     }
   }
 
@@ -4678,150 +4787,154 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     viewModelScope.launch {
-      val pat = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-      if (pat.isBlank()) {
-        emitMessage("Save a GitHub PAT with write permission in Setup first")
-        return@launch
-      }
-      _uiState.update {
-        it.copy(
-          admin =
-            it.admin.copy(
-              isSyncingGitHub = true,
-              syncErrorMessage = null,
-              syncBannerMessage = null,
-            )
-        )
-      }
-
-      val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
-      val writes = mutableListOf<AtomicFileWrite>()
-      var haltedReleaseCount = 0
-
-      val haltedRegionCodes = mutableSetOf<String>()
-      for (reg in activeRegions) {
-        val fetched = gitHubClient.fetchContentsFile(config, targetDevice, reg.code, pat).getOrNull()
-        if (fetched != null && fetched.existedOnGitHub && fetched.releases.isNotEmpty()) {
-          var regionChanged = false
-          val updatedReleases =
-            fetched.releases.map { rel ->
-              val matchesTarget =
-                cleanTarget.isEmpty() ||
-                  rel.toIncremental.equals(cleanTarget, ignoreCase = true) ||
-                  rel.buildId.equals(cleanTarget, ignoreCase = true) ||
-                  rel.releaseId.equals(cleanTarget, ignoreCase = true)
-              if (matchesTarget && (rel.status == ReleaseStatus.ACTIVE || rel.status == ReleaseStatus.SCHEDULED)) {
-                regionChanged = true
-                haltedReleaseCount++
-                rel.copy(halted = true, status = ReleaseStatus.HALTED, haltReason = cleanReason)
-              } else {
-                rel
-              }
-            }
-          if (regionChanged) {
-            val json = OtaJsonCodec.serializeReleases(updatedReleases)
-            val validation = OtaJsonSchemaValidator.validateManifest(json)
-            if (validation.isValid) {
-              val userFeedJson =
-                OtaJsonCodec.serializeUserDownloadFeed(
-                  device = targetDevice,
-                  region = reg.code,
-                  releases = updatedReleases,
-                  updatedAtIso = currentUtcIso(),
-                )
-              writes += AtomicFileWrite(path = fetched.path, utf8Content = json)
-              writes +=
-                AtomicFileWrite(
-                  path = config.userDownloadsPath(targetDevice, reg.code),
-                  utf8Content = userFeedJson,
-                )
-              haltedRegionCodes += reg.code.trim().lowercase(Locale.US)
-              stagedMap[fetched.path] =
-                StagedManifest(
-                  path = fetched.path,
-                  device = targetDevice,
-                  region = reg.code,
-                  remoteSha = fetched.sha,
-                  existedOnGitHub = true,
-                  originalJson = json,
-                  originalReleases = updatedReleases,
-                  releases = updatedReleases,
-                  editableJson = json,
-                  schemaValidation = validation,
-                  commitMessage = "Emergency halt $targetDevice ${cleanTarget.ifEmpty { "active" }} [skip ci]",
-                  lastSyncStatus = "Halted across regions",
-                )
-            }
-          }
+      try {
+        val pat = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+        if (pat.isBlank()) {
+          emitMessage("Save a GitHub PAT with write permission in Setup first")
+          return@launch
         }
-      }
-
-      if (writes.isEmpty()) {
         _uiState.update {
           it.copy(
             admin =
               it.admin.copy(
-                isSyncingGitHub = false,
-                syncBannerMessage = "No matching active releases found on GitHub for $targetDevice${if (cleanTarget.isNotBlank()) " ($cleanTarget)" else ""}.",
+                isSyncingGitHub = true,
+                syncErrorMessage = null,
+                syncBannerMessage = null,
               )
           )
         }
-        return@launch
-      }
 
-      val regionCount = haltedRegionCodes.size.coerceAtLeast(1)
-      val commitRes =
-        gitHubClient.commitFilesAtomically(
-          config = config,
-          writes = writes,
-          commitMessage = "Emergency halt $targetDevice ($haltedReleaseCount release(s) across $regionCount region(s)) [skip ci]",
-          token = pat,
-        )
+        val stagedMap = _uiState.value.admin.stagedManifests.toMutableMap()
+        val writes = mutableListOf<AtomicFileWrite>()
+        var haltedReleaseCount = 0
 
-      commitRes.fold(
-        onSuccess = { batch ->
-          val refreshedMap = stagedMap.toMutableMap()
-          for ((path, stagedEntry) in stagedMap) {
-            if (stagedEntry.device == targetDevice && stagedEntry.region.lowercase(Locale.US) in haltedRegionCodes) {
-              val freshBlobSha =
-                batch.fileBlobShas[path]
-                  ?: runCatching { gitHubClient.fetchRemoteFileSha(config, path, pat) }.getOrNull()
-              if (freshBlobSha != null) {
-                refreshedMap[path] = stagedEntry.copy(
-                  remoteSha = freshBlobSha,
-                  lastCommitUrl = batch.commitUrl,
-                  lastSyncStatus = "Halted (${batch.commitSha.take(7)})",
-                )
+        val haltedRegionCodes = mutableSetOf<String>()
+        for (reg in activeRegions) {
+          val fetched = gitHubClient.fetchContentsFile(config, targetDevice, reg.code, pat).getOrNull()
+          if (fetched != null && fetched.existedOnGitHub && fetched.releases.isNotEmpty()) {
+            var regionChanged = false
+            val updatedReleases =
+              fetched.releases.map { rel ->
+                val matchesTarget =
+                  cleanTarget.isEmpty() ||
+                    rel.toIncremental.equals(cleanTarget, ignoreCase = true) ||
+                    rel.buildId.equals(cleanTarget, ignoreCase = true) ||
+                    rel.releaseId.equals(cleanTarget, ignoreCase = true)
+                if (matchesTarget && (rel.status == ReleaseStatus.ACTIVE || rel.status == ReleaseStatus.SCHEDULED)) {
+                  regionChanged = true
+                  haltedReleaseCount++
+                  rel.copy(halted = true, status = ReleaseStatus.HALTED, haltReason = cleanReason)
+                } else {
+                  rel
+                }
+              }
+            if (regionChanged) {
+              val json = OtaJsonCodec.serializeReleases(updatedReleases)
+              val validation = OtaJsonSchemaValidator.validateManifest(json)
+              if (validation.isValid) {
+                val userFeedJson =
+                  OtaJsonCodec.serializeUserDownloadFeed(
+                    device = targetDevice,
+                    region = reg.code,
+                    releases = updatedReleases,
+                    updatedAtIso = currentUtcIso(),
+                  )
+                writes += AtomicFileWrite(path = fetched.path, utf8Content = json)
+                writes +=
+                  AtomicFileWrite(
+                    path = config.userDownloadsPath(targetDevice, reg.code),
+                    utf8Content = userFeedJson,
+                  )
+                haltedRegionCodes += reg.code.trim().lowercase(Locale.US)
+                stagedMap[fetched.path] =
+                  StagedManifest(
+                    path = fetched.path,
+                    device = targetDevice,
+                    region = reg.code,
+                    remoteSha = fetched.sha,
+                    existedOnGitHub = true,
+                    originalJson = json,
+                    originalReleases = updatedReleases,
+                    releases = updatedReleases,
+                    editableJson = json,
+                    schemaValidation = validation,
+                    commitMessage = "Emergency halt $targetDevice ${cleanTarget.ifEmpty { "active" }} [skip ci]",
+                    lastSyncStatus = "Halted across regions",
+                  )
               }
             }
           }
+        }
+
+        if (writes.isEmpty()) {
           _uiState.update {
             it.copy(
               admin =
                 it.admin.copy(
                   isSyncingGitHub = false,
-                  stagedManifests = refreshedMap,
-                  syncBannerMessage =
-                    "Halted $haltedReleaseCount release(s) across $regionCount region(s) in atomic commit ${batch.commitSha.take(7)}.",
+                  syncBannerMessage = "No matching active releases found on GitHub for $targetDevice${if (cleanTarget.isNotBlank()) " ($cleanTarget)" else ""}.",
                 )
             )
           }
-          persistStagedDraftsAsync()
-          runSimulator()
-          emitMessage("Halted across $regionCount region(s) (${batch.commitSha.take(7)})")
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isSyncingGitHub = false,
-                  syncErrorMessage = "Multi-region halt commit failed: ${err.message ?: "Error"}",
-                )
-            )
-          }
-        },
-      )
+          return@launch
+        }
+
+        val regionCount = haltedRegionCodes.size.coerceAtLeast(1)
+        val commitRes =
+          gitHubClient.commitFilesAtomically(
+            config = config,
+            writes = writes,
+            commitMessage = "Emergency halt $targetDevice ($haltedReleaseCount release(s) across $regionCount region(s)) [skip ci]",
+            token = pat,
+          )
+
+        commitRes.fold(
+          onSuccess = { batch ->
+            val refreshedMap = stagedMap.toMutableMap()
+            for ((path, stagedEntry) in stagedMap) {
+              if (stagedEntry.device == targetDevice && stagedEntry.region.lowercase(Locale.US) in haltedRegionCodes) {
+                val freshBlobSha =
+                  batch.fileBlobShas[path]
+                    ?: runCatching { gitHubClient.fetchRemoteFileSha(config, path, pat) }.getOrNull()
+                if (freshBlobSha != null) {
+                  refreshedMap[path] = stagedEntry.copy(
+                    remoteSha = freshBlobSha,
+                    lastCommitUrl = batch.commitUrl,
+                    lastSyncStatus = "Halted (${batch.commitSha.take(7)})",
+                  )
+                }
+              }
+            }
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    stagedManifests = refreshedMap,
+                    syncBannerMessage =
+                      "Halted $haltedReleaseCount release(s) across $regionCount region(s) in atomic commit ${batch.commitSha.take(7)}.",
+                  )
+              )
+            }
+            persistStagedDraftsAsync()
+            runSimulator()
+            emitMessage("Halted across $regionCount region(s) (${batch.commitSha.take(7)})")
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isSyncingGitHub = false,
+                    syncErrorMessage = "Multi-region halt commit failed: ${err.message ?: "Error"}",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingGitHub = false)) }
+      }
     }
   }
 
@@ -4832,40 +4945,44 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       return
     }
     viewModelScope.launch {
-      _uiState.update { it.copy(admin = it.admin.copy(isCheckingSelfUpdate = true)) }
-      val ctx = getApplication<Application>()
-      val pkgInfo =
-        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
-      val versionName =
-        pkgInfo?.versionName?.takeIf { it.isNotBlank() }
-          ?: com.example.data.model.NextOsConfig.DISPLAY_VERSION
-      val versionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 1L
-      // Public release check works without any PAT; never lock out updates if token is unset.
-      gitHubClient.fetchLatestAppRelease(config, versionName, versionCode, token = "").fold(
-        onSuccess = { info ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isCheckingSelfUpdate = false,
-                  selfUpdateInfo = info,
-                )
-            )
-          }
-          emitMessage(info.statusSummary)
-        },
-        onFailure = { err ->
-          _uiState.update {
-            it.copy(
-              admin =
-                it.admin.copy(
-                  isCheckingSelfUpdate = false,
-                  syncErrorMessage = "App update check failed: ${err.message ?: "Error"}",
-                )
-            )
-          }
-        },
-      )
+      try {
+        _uiState.update { it.copy(admin = it.admin.copy(isCheckingSelfUpdate = true)) }
+        val ctx = getApplication<Application>()
+        val pkgInfo =
+          runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0) }.getOrNull()
+        val versionName =
+          pkgInfo?.versionName?.takeIf { it.isNotBlank() }
+            ?: com.example.data.model.NextOsConfig.DISPLAY_VERSION
+        val versionCode = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 1L
+        // Public release check works without any PAT; never lock out updates if token is unset.
+        gitHubClient.fetchLatestAppRelease(config, versionName, versionCode, token = "").fold(
+          onSuccess = { info ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isCheckingSelfUpdate = false,
+                    selfUpdateInfo = info,
+                  )
+              )
+            }
+            emitMessage(info.statusSummary)
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                admin =
+                  it.admin.copy(
+                    isCheckingSelfUpdate = false,
+                    syncErrorMessage = "App update check failed: ${err.message ?: "Error"}",
+                  )
+              )
+            }
+          },
+        )
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isCheckingSelfUpdate = false)) }
+      }
     }
   }
 
@@ -5846,96 +5963,100 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     }
     accessSyncJob?.cancel()
     accessSyncJob = viewModelScope.launch {
-      _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = true)) }
-      if (pushToRepo) {
-        val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
-        if (token.isBlank()) {
-          _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-          emitMessage("Add your GitHub token in Setup before publishing access controls online.")
-          return@launch
-        }
-        val apps = _uiState.value.admin.applications
-        val controls = _uiState.value.admin.trackControls
-        val tombstones = _uiState.value.admin.tombstones
-        val deletedIds = _uiState.value.admin.deletedIds
-        val schema = _uiState.value.admin.betaFormSchema
-        gitHubClient.commitAccessControlBundle(
-          config = cfg,
-          token = token,
-          applications = apps,
-          trackControls = controls,
-          updatedAtIso = currentUtcIso(),
-          commitMessage = "Update Beta Access & tombstones (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
-          deletedIds = deletedIds,
-          tombstones = tombstones,
-          betaFormSchema = schema,
-        ).fold(
-          onSuccess = {
-            val syncedT = tombstones.map { it.copy(syncedToRepo = true) }
-            configStore.saveTombstones(syncedT)
-            logAdminActivity("Published Beta Access controls", "Saved ${apps.size} applicant(s), ${controls.size} track control(s), ${syncedT.size} tombstone(s)")
-            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false, tombstones = syncedT)) }
-            emitMessage("Published Beta Access, form schema, and tombstones online.")
-          },
-          onFailure = { err ->
+      try {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = true)) }
+        if (pushToRepo) {
+          val token = _uiState.value.admin.tokenInput.trim().ifEmpty { configStore.loadToken().trim() }
+          if (token.isBlank()) {
             _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-            emitMessage("Could not publish controls online: ${err.message ?: "Error"}")
-          },
-        )
-      } else {
-        // v5 Phase 3: Reading access controls is PAT-free so public portals never lock out.
-        gitHubClient.fetchAccessControlBundle(cfg, cacheBust = true, readOnlyToken = "").fold(
-          onSuccess = { remoteBundle ->
-            val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
-            val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
-            val mergedApps =
-              BetaProgramManager.mergeApplications(
-                localApps = _uiState.value.admin.applications,
-                remoteApps = remoteBundle.applications,
-                deletedIds = allDeleted,
-              )
-            val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
-            val resolvedSchema =
-              if (remoteBundle.betaFormSchema.updatedAt >= _uiState.value.admin.betaFormSchema.updatedAt) {
-                remoteBundle.betaFormSchema
-              } else {
-                _uiState.value.admin.betaFormSchema
+            emitMessage("Add your GitHub token in Setup before publishing access controls online.")
+            return@launch
+          }
+          val apps = _uiState.value.admin.applications
+          val controls = _uiState.value.admin.trackControls
+          val tombstones = _uiState.value.admin.tombstones
+          val deletedIds = _uiState.value.admin.deletedIds
+          val schema = _uiState.value.admin.betaFormSchema
+          gitHubClient.commitAccessControlBundle(
+            config = cfg,
+            token = token,
+            applications = apps,
+            trackControls = controls,
+            updatedAtIso = currentUtcIso(),
+            commitMessage = "Update Beta Access & tombstones (${apps.count { it.status == BetaApplicationStatus.APPROVED }} approved)",
+            deletedIds = deletedIds,
+            tombstones = tombstones,
+            betaFormSchema = schema,
+          ).fold(
+            onSuccess = {
+              val syncedT = tombstones.map { it.copy(syncedToRepo = true) }
+              configStore.saveTombstones(syncedT)
+              logAdminActivity("Published Beta Access controls", "Saved ${apps.size} applicant(s), ${controls.size} track control(s), ${syncedT.size} tombstone(s)")
+              _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false, tombstones = syncedT)) }
+              emitMessage("Published Beta Access, form schema, and tombstones online.")
+            },
+            onFailure = { err ->
+              _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
+              emitMessage("Could not publish controls online: ${err.message ?: "Error"}")
+            },
+          )
+        } else {
+          // v5 Phase 3: Reading access controls is PAT-free so public portals never lock out.
+          gitHubClient.fetchAccessControlBundle(cfg, cacheBust = true, readOnlyToken = "").fold(
+            onSuccess = { remoteBundle ->
+              val mergedTombstones = BetaProgramManager.mergeTombstones(_uiState.value.admin.tombstones, remoteBundle.tombstones)
+              val allDeleted = _uiState.value.admin.deletedIds + remoteBundle.deletedIds + mergedTombstones.map { it.normalizedId() }
+              val mergedApps =
+                BetaProgramManager.mergeApplications(
+                  localApps = _uiState.value.admin.applications,
+                  remoteApps = remoteBundle.applications,
+                  deletedIds = allDeleted,
+                )
+              val mergedControls = BetaProgramManager.mergeTrackControls(_uiState.value.admin.trackControls, remoteBundle.trackControls)
+              val resolvedSchema =
+                if (remoteBundle.betaFormSchema.updatedAt >= _uiState.value.admin.betaFormSchema.updatedAt) {
+                  remoteBundle.betaFormSchema
+                } else {
+                  _uiState.value.admin.betaFormSchema
+                }
+              val filteredDevs = _uiState.value.admin.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
+              _uiState.update { state ->
+                state.copy(
+                  updater =
+                    state.updater.copy(
+                      applications = mergedApps,
+                      trackControls = mergedControls,
+                      betaFormSchema = resolvedSchema,
+                    ),
+                  admin =
+                    state.admin.copy(
+                      devices = filteredDevs,
+                      applications = mergedApps,
+                      trackControls = mergedControls,
+                      betaFormSchema = resolvedSchema,
+                      tombstones = mergedTombstones,
+                      deletedIds = allDeleted,
+                      isSyncingApplications = false,
+                    ),
+                )
               }
-            val filteredDevs = _uiState.value.admin.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
-            _uiState.update { state ->
-              state.copy(
-                updater =
-                  state.updater.copy(
-                    applications = mergedApps,
-                    trackControls = mergedControls,
-                    betaFormSchema = resolvedSchema,
-                  ),
-                admin =
-                  state.admin.copy(
-                    devices = filteredDevs,
-                    applications = mergedApps,
-                    trackControls = mergedControls,
-                    betaFormSchema = resolvedSchema,
-                    tombstones = mergedTombstones,
-                    deletedIds = allDeleted,
-                    isSyncingApplications = false,
-                  ),
-              )
-            }
-            configStore.saveBetaApplications(mergedApps)
-            configStore.saveTrackControls(mergedControls)
-            configStore.saveTombstones(mergedTombstones)
-            configStore.saveBetaFormSchema(resolvedSchema)
-            if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
-              reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
-            }
-            emitMessage("Loaded ${mergedApps.size} applicant(s), ${mergedControls.size} control(s), & ${mergedTombstones.size} tombstone(s).")
-          },
-          onFailure = { err ->
-            _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
-            emitMessage("No online controls yet or fetch failed: ${err.message ?: "Not found"}")
-          },
-        )
+              configStore.saveBetaApplications(mergedApps)
+              configStore.saveTrackControls(mergedControls)
+              configStore.saveTombstones(mergedTombstones)
+              configStore.saveBetaFormSchema(resolvedSchema)
+              if (_uiState.value.updater.fetchedReleases.isNotEmpty()) {
+                reEvaluateUpdater(_uiState.value.updater.fetchedReleases)
+              }
+              emitMessage("Loaded ${mergedApps.size} applicant(s), ${mergedControls.size} control(s), & ${mergedTombstones.size} tombstone(s).")
+            },
+            onFailure = { err ->
+              _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
+              emitMessage("No online controls yet or fetch failed: ${err.message ?: "Not found"}")
+            },
+          )
+        }
+      } finally {
+        _uiState.update { it.copy(admin = it.admin.copy(isSyncingApplications = false)) }
       }
     }
   }

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeSnappySpring
 
 /**
@@ -76,13 +77,13 @@ object DevWorkspaceTokens {
   fun palette(isDark: Boolean): DevWorkspacePalette {
     val cs = androidx.compose.material3.MaterialTheme.colorScheme
     return DevWorkspacePalette(
-      canvas = cs.background,
-      rail = cs.surface,
-      topBar = cs.surface,
-      surface = cs.surface,
-      surfaceMuted = cs.surfaceVariant,
-      hairline = cs.outlineVariant,
-      activeTint = cs.primaryContainer,
+      canvas = Color.Transparent,
+      rail = if (isDark) Color(0xFF12151E).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.86f),
+      topBar = if (isDark) Color(0xFF12151E).copy(alpha = 0.86f) else Color.White.copy(alpha = 0.88f),
+      surface = if (isDark) Color(0xFF181C27).copy(alpha = 0.78f) else Color.White.copy(alpha = 0.84f),
+      surfaceMuted = if (isDark) Color(0xFF1F2433).copy(alpha = 0.72f) else Color(0xFFECEFF6).copy(alpha = 0.88f),
+      hairline = cs.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.70f),
+      activeTint = cs.primary.copy(alpha = if (isDark) 0.18f else 0.12f),
       activeBorder = cs.primary,
       accent = cs.primary,
       onSurface = cs.onSurface,
@@ -181,6 +182,7 @@ internal fun DevWorkspaceRailItem(
           modifier = Modifier.weight(1f),
         )
         if (badgeCount != null && badgeCount > 0) {
+          val isDark = MaterialTheme.colorScheme.background.red < 0.2f
           Surface(
             shape = DevWorkspaceTokens.BadgeCorner,
             color = StatusAmber.copy(alpha = 0.18f),
@@ -188,7 +190,7 @@ internal fun DevWorkspaceRailItem(
             Text(
               text = if (badgeCount > 99) "99+" else badgeCount.toString(),
               style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold),
-              color = StatusAmber,
+              color = adaptiveSemanticInk(StatusAmber, isDark),
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
           }
@@ -270,7 +272,7 @@ internal fun DevWorkspaceBottomNavBar(
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                       ),
-                    color = Color(0xFF09090B),
+                    color = Color(0xFF0E0B1A),
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp),
                   )
                 }

@@ -696,7 +696,7 @@ class IndependentDownloadManager(
             ContentValues().apply {
               put(MediaStore.Downloads.DISPLAY_NAME, sourceFile.name)
               put(MediaStore.Downloads.MIME_TYPE, "application/zip")
-              put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/OTAForge")
+              put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/NextOS")
               put(MediaStore.Downloads.IS_PENDING, 1)
             }
           val resolver = context.contentResolver
@@ -709,12 +709,12 @@ class IndependentDownloadManager(
           values.clear()
           values.put(MediaStore.Downloads.IS_PENDING, 0)
           resolver.update(uri, values, null, null)
-          "Download/OTAForge/${sourceFile.name}"
+          "Download/NextOS/${sourceFile.name}"
         } else {
           val destDir =
             File(
               Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-              "OTAForge",
+              "NextOS",
             ).apply { mkdirs() }
           val destFile = File(destDir, sourceFile.name)
           sourceFile.copyTo(destFile, overwrite = true)

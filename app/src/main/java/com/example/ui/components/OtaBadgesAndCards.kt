@@ -78,6 +78,7 @@ import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.StatusSlate
 import com.example.ui.theme.StatusViolet
 import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeAnimateSize
 import com.example.ui.theme.forgeCollapseExit
 import com.example.ui.theme.forgeExpandEnter
@@ -130,13 +131,25 @@ fun NextOsBrandMark(
           },
         ),
     shape = RoundedCornerShape(corner),
-    color = MaterialTheme.colorScheme.primary,
-    contentColor = MaterialTheme.colorScheme.onPrimary,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    color = Color(0xFF12141E),
+    contentColor = Color.White,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        brush =
+          Brush.linearGradient(
+            listOf(
+              Color.White.copy(alpha = 0.42f),
+              MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+              MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f),
+            ),
+          ),
+      ),
     tonalElevation = 0.dp,
   ) {
-    val markColor = MaterialTheme.colorScheme.onPrimary
-    Canvas(modifier = Modifier.size(size).padding(size * 0.22f)) {
+    val primaryTint = MaterialTheme.colorScheme.primary
+    val secondaryTint = MaterialTheme.colorScheme.secondary
+    Canvas(modifier = Modifier.size(size).padding(size * 0.21f)) {
       val w = this.size.width
       val h = this.size.height
       if (w <= 1f || h <= 1f) return@Canvas
@@ -146,22 +159,37 @@ fun NextOsBrandMark(
       val topY = h * 0.14f
       val bottomY = h * 0.86f
 
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(primaryTint.copy(alpha = 0.28f), Color.Transparent),
+            center = Offset(w * 0.5f, h * 0.5f),
+            radius = w * 0.56f,
+          ),
+        radius = w * 0.56f,
+        center = Offset(w * 0.5f, h * 0.5f),
+      )
       drawLine(
-        color = markColor,
+        brush =
+          Brush.linearGradient(
+            colors = listOf(primaryTint, Color.White, secondaryTint),
+            start = Offset(leftX, topY),
+            end = Offset(rightX, bottomY),
+          ),
         start = Offset(leftX, topY),
         end = Offset(rightX, bottomY),
         strokeWidth = strokePx * 0.90f,
         cap = StrokeCap.Round,
       )
       drawLine(
-        color = markColor,
+        color = Color.White,
         start = Offset(leftX, topY),
         end = Offset(leftX, bottomY),
         strokeWidth = strokePx,
         cap = StrokeCap.Round,
       )
       drawLine(
-        color = markColor,
+        color = secondaryTint,
         start = Offset(rightX, topY),
         end = Offset(rightX, bottomY),
         strokeWidth = strokePx,
@@ -177,11 +205,23 @@ fun StatusBadge(
   color: Color,
   modifier: Modifier = Modifier,
 ) {
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+  val inkColor = adaptiveSemanticInk(color, isDark)
   Surface(
     modifier = modifier,
     shape = ForgeShapeTokens.ExtraSmall,
-    color = color.copy(alpha = 0.12f),
-    border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
+    color = color.copy(alpha = if (isDark) 0.14f else 0.11f),
+    border =
+      BorderStroke(
+        width = 1.dp,
+        brush =
+          Brush.linearGradient(
+            listOf(
+              Color.White.copy(alpha = if (isDark) 0.34f else 0.85f),
+              inkColor.copy(alpha = 0.32f),
+            ),
+          ),
+      ),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -193,12 +233,12 @@ fun StatusBadge(
           Modifier
             .size(6.dp)
             .clip(CircleShape)
-            .background(color),
+            .background(inkColor),
       )
       Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = color,
+        color = inkColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -469,6 +509,8 @@ fun KpiMetricTile(
   accent: Color,
   modifier: Modifier = Modifier,
 ) {
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+  val inkAccent = adaptiveSemanticInk(accent, isDark)
   LiquidGlassSurface(
     modifier = modifier,
     shape = ForgeShapeTokens.Medium,
@@ -484,7 +526,7 @@ fun KpiMetricTile(
             .width(26.dp)
             .height(3.dp)
             .clip(CircleShape)
-            .background(accent),
+            .background(inkAccent),
       )
       Spacer(modifier = Modifier.height(6.dp))
       Text(
@@ -494,7 +536,7 @@ fun KpiMetricTile(
             fontWeight = FontWeight.Bold,
             fontFeatureSettings = TABULAR_NUMBERS,
           ),
-        color = accent,
+        color = inkAccent,
       )
       Spacer(modifier = Modifier.height(2.dp))
       Text(
@@ -601,17 +643,21 @@ fun KeyValueChip(
 
 @Composable
 fun TraceStepRow(step: com.example.domain.TraceStep) {
+  val isDark = MaterialTheme.colorScheme.background.red < 0.2f
   val isBlocked = step.reason.startsWith("Blocked", ignoreCase = true)
-  val color =
+  val rawColor =
     when {
       step.passed -> StatusEmerald
       isBlocked -> StatusCoral
       else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+  val color =
+    if (step.passed || isBlocked) adaptiveSemanticInk(rawColor, isDark)
+    else rawColor
   LiquidGlassSurface(
     shape = ForgeShapeTokens.Small,
     cornerRadius = ForgeCornerRadius.Small,
-    glowColor = color,
+    glowColor = rawColor,
     accentHighlighted = isBlocked || step.passed,
     contentPadding = 12.dp,
     modifier = Modifier.fillMaxWidth(),
@@ -629,8 +675,8 @@ fun TraceStepRow(step: com.example.domain.TraceStep) {
       )
       step.oemChecks.forEach { check ->
         val checkColor =
-          if (check.startsWith("Pass", ignoreCase = true)) StatusEmerald
-          else if (check.startsWith("Blocked", ignoreCase = true)) StatusCoral
+          if (check.startsWith("Pass", ignoreCase = true)) adaptiveSemanticInk(StatusEmerald, isDark)
+          else if (check.startsWith("Blocked", ignoreCase = true)) adaptiveSemanticInk(StatusCoral, isDark)
           else MaterialTheme.colorScheme.onSurfaceVariant
         Text(
           text = "• $check",
@@ -753,7 +799,7 @@ fun WorkflowStepBanner(
                   Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
-                    tint = StatusEmerald,
+                    tint = adaptiveSemanticInk(StatusEmerald, MaterialTheme.colorScheme.background.red < 0.2f),
                     modifier = Modifier.size(12.dp),
                   )
                 } else {

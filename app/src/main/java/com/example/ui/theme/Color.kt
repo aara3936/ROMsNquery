@@ -1,84 +1,69 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+
+// NextOS Prism Glass — Midnight Smoked Obsidian & Frosted Iris / Mineral Mint (Dark)
+val ForgeBgDark = Color(0xFF0A0B10)
+val ForgeSurfaceDark = Color(0xFF151821)
+val ForgeSurfaceVariantDark = Color(0xFF1E222E)
+val ForgeOutlineDark = Color(0xFF33394A)
+
+val CyanPrimaryDark = Color(0xFFA78BFA)      // Frosted Prism Iris
+val OnCyanDark = Color(0xFF110B24)
+val CyanContainerDark = Color(0xFF251F3D)
+val OnCyanContainerDark = Color(0xFFEDE9FE)
+
+val IndigoSecondaryDark = Color(0xFF2DD4BF)  // Seasonal Seafoam Mint
+val OnIndigoDark = Color(0xFF04221E)
+val IndigoContainerDark = Color(0xFF113330)
+val OnIndigoContainerDark = Color(0xFFCCFBF1)
+
+// NextOS Prism Glass — Crystal Porcelain Mist & Deep Plum / Sea-Teal (Light)
+val ForgeBgLight = Color(0xFFF3F4F8)
+val ForgeSurfaceLight = Color(0xFFFFFFFF)
+val ForgeSurfaceVariantLight = Color(0xFFE9ECF3)
+val ForgeOutlineLight = Color(0xFFD0D5E2)
+
+val CyanPrimaryLight = Color(0xFF5B21B6)     // Deep Crystal Violet
+val OnCyanLight = Color(0xFFFFFFFF)
+val CyanContainerLight = Color(0xFFEDE9FE)
+val OnCyanContainerLight = Color(0xFF2E1065)
+
+val IndigoSecondaryLight = Color(0xFF0F766E) // Deep Seafoam Teal
+val OnIndigoLight = Color(0xFFFFFFFF)
+val IndigoContainerLight = Color(0xFFCCFBF1)
+val OnIndigoContainerLight = Color(0xFF0A3633)
+
+// Seasonal atmosphere prism tints (subtle seasonal glass light)
+val PrismBloomIrisDark = Color(0xFF8B5CF6)
+val PrismBloomMintDark = Color(0xFF2DD4BF)
+val PrismBloomRoseDark = Color(0xFFF472B6)
+
+val PrismBloomIrisLight = Color(0xFF8B5CF6)
+val PrismBloomMintLight = Color(0xFF14B8A6)
+val PrismBloomRoseLight = Color(0xFFF43F5E)
+
+// Semantic Status Colors
+val StatusEmerald = Color(0xFF10B981)
+val StatusAmber = Color(0xFFF59E0B)
+val StatusCoral = Color(0xFFEF4444)
+val StatusViolet = Color(0xFF8B5CF6)
+val StatusSlate = Color(0xFF64748B)
 
 /**
- * Switchable NextOS visual design presets inspired by flagship OS updaters:
- * - [MONOCHROME]: Pure OLED black / crisp porcelain white with stark monochrome controls (default).
- * - [ONE_UI]: Deep graphite / cool off-white with refined royal accent.
- * - [HYPER]: Calm charcoal / gallery white with clean mineral emerald accent.
+ * Ensures semantic status colors (emerald, amber, coral, violet, slate, or custom accents)
+ * keep accessible contrast when rendered as text/icons on bright light frosted glass.
  */
-enum class NextOsUiStyle(val id: String, val label: String, val subtitle: String) {
-  MONOCHROME("monochrome", "Classic", "OLED & Porcelain"),
-  ONE_UI("one_ui", "One UI", "Graphite & Azure"),
-  HYPER("hyper", "Emerald", "Charcoal & Mint");
-
-  companion object {
-    fun fromId(raw: String?): NextOsUiStyle =
-      entries.firstOrNull { it.id.equals(raw, ignoreCase = true) } ?: MONOCHROME
+fun adaptiveSemanticInk(base: Color, isDark: Boolean): Color {
+  if (isDark) return base
+  return when (base) {
+    StatusEmerald -> Color(0xFF047857)
+    StatusAmber -> Color(0xFFB45309)
+    StatusCoral -> Color(0xFFDC2626)
+    StatusViolet -> Color(0xFF6D28D9)
+    StatusSlate -> Color(0xFF475569)
+    else -> if (base.luminance() > 0.32f) lerp(base, Color(0xFF0F172A), 0.38f) else base
   }
 }
-
-// Default neutral tokens (Classic — Pure OLED Black & Crisp Porcelain White)
-val ForgeBgDark = Color(0xFF000000)
-val ForgeSurfaceDark = Color(0xFF121214)
-val ForgeSurfaceVariantDark = Color(0xFF1C1C1F)
-val ForgeOutlineDark = Color(0xFF2B2B30)
-
-val CyanPrimaryDark = Color(0xFFFFFFFF)
-val OnCyanDark = Color(0xFF09090B)
-val CyanContainerDark = Color(0xFF27272A)
-val OnCyanContainerDark = Color(0xFFF4F4F5)
-
-val IndigoSecondaryDark = Color(0xFFA1A1AA)
-val OnIndigoDark = Color(0xFF09090B)
-val IndigoContainerDark = Color(0xFF222226)
-val OnIndigoContainerDark = Color(0xFFE4E4E7)
-
-val ForgeBgLight = Color(0xFFF5F5F7)
-val ForgeSurfaceLight = Color(0xFFFFFFFF)
-val ForgeSurfaceVariantLight = Color(0xFFEEEEF1)
-val ForgeOutlineLight = Color(0xFFDCDCE2)
-
-val CyanPrimaryLight = Color(0xFF111114)
-val OnCyanLight = Color(0xFFFFFFFF)
-val CyanContainerLight = Color(0xFFE8E8ED)
-val OnCyanContainerLight = Color(0xFF111114)
-
-val IndigoSecondaryLight = Color(0xFF52525B)
-val OnIndigoLight = Color(0xFFFFFFFF)
-val IndigoContainerLight = Color(0xFFECECF0)
-val OnIndigoContainerLight = Color(0xFF18181B)
-
-// One UI Style accents (Samsung One UI 7 restrained clarity)
-val OneUiBgDark = Color(0xFF0B0C0E)
-val OneUiSurfaceDark = Color(0xFF16181C)
-val OneUiSurfaceVariantDark = Color(0xFF202329)
-val OneUiOutlineDark = Color(0xFF2E323C)
-val OneUiPrimaryDark = Color(0xFF4E8BFF)
-val OneUiContainerDark = Color(0xFF1A2844)
-val OneUiBgLight = Color(0xFFF2F4F8)
-val OneUiSurfaceVariantLight = Color(0xFFE9EDF4)
-val OneUiOutlineLight = Color(0xFFD7DCE6)
-val OneUiPrimaryLight = Color(0xFF006CE6)
-val OneUiContainerLight = Color(0xFFE1EDFF)
-
-// Emerald Style accents (ColorOS / HyperOS calm hardware clarity)
-val HyperBgDark = Color(0xFF0A0C0B)
-val HyperSurfaceDark = Color(0xFF141816)
-val HyperSurfaceVariantDark = Color(0xFF1D2320)
-val HyperOutlineDark = Color(0xFF2B3430)
-val HyperPrimaryDark = Color(0xFF22C55E)
-val HyperContainerDark = Color(0xFF0F2D1C)
-val HyperBgLight = Color(0xFFF4F6F5)
-val HyperSurfaceVariantLight = Color(0xFFE9EEEB)
-val HyperOutlineLight = Color(0xFFD6DDD9)
-val HyperPrimaryLight = Color(0xFF0D8A4B)
-val HyperContainerLight = Color(0xFFDCF5E7)
-
-// Restrained WCAG-tuned semantic status colors
-val StatusEmerald = Color(0xFF10B981)
-val StatusAmber = Color(0xFFD97706)
-val StatusCoral = Color(0xFFEF4444)
-val StatusViolet = Color(0xFF71717A)
-val StatusSlate = Color(0xFF71717A)

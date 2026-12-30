@@ -70,6 +70,7 @@ import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.SystemFontCaption
 import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeItemMotion
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -319,12 +320,14 @@ fun DeveloperAdminHealthScreen(
 
     if (conflicts.isNotEmpty()) {
       item(key = "health_conflicts_card") {
+        val isDarkConflict = MaterialTheme.colorScheme.background.red < 0.2f
+        val coralInk = adaptiveSemanticInk(StatusCoral, isDarkConflict)
         Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
           SectionCard(
             title = "Problems to Fix (${conflicts.size})",
             subtitle = "Overlapping updates or reused download links found across your loaded files",
             trailing = {
-              Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusCoral)
+              Icon(Icons.Filled.Warning, contentDescription = null, tint = coralInk)
             },
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -332,7 +335,7 @@ fun DeveloperAdminHealthScreen(
                 Surface(
                   shape = ForgeShapeTokens.Small,
                   color = StatusCoral.copy(alpha = 0.08f),
-                  border = BorderStroke(1.dp, StatusCoral.copy(alpha = 0.35f)),
+                  border = BorderStroke(1.dp, coralInk.copy(alpha = 0.35f)),
                   modifier = Modifier.fillMaxWidth(),
                 ) {
                   Column(
@@ -342,7 +345,7 @@ fun DeveloperAdminHealthScreen(
                     Text(
                       text = conflict.title,
                       style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                      color = StatusCoral,
+                      color = coralInk,
                     )
                     Text(
                       text = conflict.detail,

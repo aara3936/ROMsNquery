@@ -107,11 +107,7 @@ class MainActivity : ComponentActivity() {
         } else {
           androidx.compose.ui.unit.LayoutDirection.Ltr
         }
-      NextOsTheme(
-        darkTheme = uiState.isDarkTheme,
-        uiStyle = uiState.uiStyle,
-        appLocale = activeLocale,
-      ) {
+      NextOsTheme(darkTheme = uiState.isDarkTheme, appLocale = activeLocale) {
         androidx.compose.runtime.CompositionLocalProvider(
           com.example.ui.i18n.LocalAppLocale provides activeLocale,
           com.example.ui.i18n.LocalOtaStrings provides activeStrings,
@@ -237,8 +233,6 @@ fun NextOsRootScreen(
                 regionCount = uiState.admin.regions.size,
                 hideDeveloperEntry = uiState.admin.hideDeveloperEntry,
                 isDarkTheme = isDarkTheme,
-                uiStyle = uiState.uiStyle,
-                onSelectUiStyle = viewModel::selectUiStyle,
                 onToggleTheme = viewModel::toggleDarkTheme,
                 onOpenAbout = { showAboutDialog = true },
                 onSelectPortal = viewModel::navigateToPortal,

@@ -102,31 +102,31 @@ private object EditorialReaderTokens {
   fun paletteFor(isDark: Boolean): EditorialReaderPalette =
     if (isDark) {
       EditorialReaderPalette(
-        paperBg = Color(0xFF000000),
-        mastheadBg = Color(0xFF0E0E10),
-        sheetSurface = Color(0xFF141416),
-        ruleLine = Color(0xFF26262A),
-        inkPrimary = Color(0xFFF5F5F7),
-        inkSecondary = Color(0xFF9A9AA2),
-        accent = Color(0xFFFFFFFF),
-        onAccent = Color(0xFF09090B),
-        chipSelectedBg = Color(0xFFFFFFFF).copy(alpha = 0.14f),
-        chipIdleBg = Color(0xFF1C1C1F),
-        progressTrack = Color(0xFF27272A),
+        paperBg = Color(0xFF0A0B10),
+        mastheadBg = Color(0xFF12151E),
+        sheetSurface = Color(0xFF181C27),
+        ruleLine = Color(0xFF2D3344),
+        inkPrimary = Color(0xFFF3F4F8),
+        inkSecondary = Color(0xFFA8B0C2),
+        accent = Color(0xFFA78BFA),
+        onAccent = Color(0xFF110B24),
+        chipSelectedBg = Color(0xFFA78BFA).copy(alpha = 0.16f),
+        chipIdleBg = Color(0xFF1F2433),
+        progressTrack = Color(0xFF2B3040),
       )
     } else {
       EditorialReaderPalette(
-        paperBg = Color(0xFFF5F5F7),
+        paperBg = Color(0xFFF3F4F8),
         mastheadBg = Color(0xFFFFFFFF),
         sheetSurface = Color(0xFFFFFFFF),
-        ruleLine = Color(0xFFE5E5EA),
-        inkPrimary = Color(0xFF111114),
-        inkSecondary = Color(0xFF63636B),
-        accent = Color(0xFF111114),
+        ruleLine = Color(0xFFDCE0EC),
+        inkPrimary = Color(0xFF11131C),
+        inkSecondary = Color(0xFF5A6275),
+        accent = Color(0xFF5B21B6),
         onAccent = Color(0xFFFFFFFF),
-        chipSelectedBg = Color(0xFF111114).copy(alpha = 0.10f),
-        chipIdleBg = Color(0xFFEEEEF1),
-        progressTrack = Color(0xFFDCDCE2),
+        chipSelectedBg = Color(0xFF5B21B6).copy(alpha = 0.12f),
+        chipIdleBg = Color(0xFFE9ECF3),
+        progressTrack = Color(0xFFD4D9E6),
       )
     }
 }

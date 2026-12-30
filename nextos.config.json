@@ -23,22 +23,20 @@
     "encrypted_local_store": "nextos_prefs"
   },
   "theme": {
-    "name": "NextOS Clean Matte",
-    "default_style": "monochrome",
-    "ui_styles": ["monochrome", "one_ui", "hyper"],
+    "name": "NextOS Prism Glass",
     "dark": {
-      "canvas": "#000000",
-      "surface": "#121214",
-      "surface_variant": "#1C1C1F",
-      "primary": "#FFFFFF",
-      "secondary": "#A1A1AA"
+      "canvas": "#0A0B10",
+      "surface": "#151821",
+      "surface_variant": "#1E222E",
+      "primary": "#A78BFA",
+      "secondary": "#2DD4BF"
     },
     "light": {
-      "canvas": "#F5F5F7",
+      "canvas": "#F3F4F8",
       "surface": "#FFFFFF",
-      "surface_variant": "#EEEEF1",
-      "primary": "#111114",
-      "secondary": "#52525B"
+      "surface_variant": "#E9ECF3",
+      "primary": "#5B21B6",
+      "secondary": "#0F766E"
     },
     "fonts": {
       "display": "Space Grotesk",

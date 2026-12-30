@@ -64,6 +64,7 @@ import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusEmerald
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeSnappySpring
 
 data class WhatsNewEntry(
@@ -74,40 +75,24 @@ data class WhatsNewEntry(
   val highlights: List<String>,
 )
 
-data class LegacyComparisonRow(
-  val area: String,
-  val nextOs: String,
-  val previous: String,
-)
-
 object AppChangelog {
   val entries: List<WhatsNewEntry> =
     listOf(
       WhatsNewEntry(
         version = OtaV5Version.RELEASE_LABEL,
-        title = "NextOS 1.1.0-canary.1 — Clean Launch",
-        badge = "NEXTOS",
-        accent = Color(0xFF10B981),
+        title = "NextOS GlassOS 1.1.0-canary.1",
+        badge = "GLASSOS",
+        accent = Color(0xFFA78BFA),
         highlights =
           listOf(
-            "Clean, calm NextOS interface inspired by flagship OS updaters with zero visual clutter and instant Day/Dark mode plus switchable UI styles (Classic, One UI, Emerald).",
-            "Clean slate registry: removed all legacy device and region JSON presets so you start strictly with your own targets.",
-            "Hardened security layer: AES-GCM Keystore encryption (nextos_pat_aes_key), updated backup exclusions (nextos_prefs), HTTPS-only + SHA-256 enforcement, and fail-closed JSON validation.",
+            "NextOS GlassOS interface: translucent frosted glass surfaces in Dark and Day modes with balanced depth and crisp readability.",
+            "Clean slate registry: removed preset device/region samples so your workspace starts strictly with your own targets.",
+            "Hardened security layer: AES-GCM Keystore encryption (nextos_pat_aes_key), updated backup exclusions (nextos_prefs), HTTPS-only + SHA-256 enforcement, and fail-closed validation.",
             "5-tab Developer Studio (Releases, Devices, Beta, Check, Hub) with phone bottom nav, collapsible tablet rail, and overflow menu.",
             "Smart AI Studio defaulting directly to the official Gemini endpoint with Gemini 3.5 Flashlight (default), Gemini 4 Hydrogen, and Gemini 4 Helium plus Auto/Manual routing.",
             "Added in-app About NextOS panel with verified signature, security architecture checklist, and one-tap summary copy.",
           ),
       ),
-    )
-
-  /** Minimal legacy comparison section (~0.5% reference) showing what changed from OTA Forge to NextOS. */
-  val legacyComparison: List<LegacyComparisonRow> =
-    listOf(
-      LegacyComparisonRow("Identity & UI", "Clean matte NextOS, switchable Classic/One UI/Emerald", "OTA Forge glass theme"),
-      LegacyComparisonRow("Security & Storage", "nextos_prefs, nextos_pat_aes_key, strict backup rules", "Legacy prefs & older rules"),
-      LegacyComparisonRow("Links & Schemas", "nextos://config & nextos.* schemas", "Legacy otaforge.* schemas"),
-      LegacyComparisonRow("Workspace", "5 clear tabs + About panel + clean device slate", "7 top pills + preloaded devices"),
-      LegacyComparisonRow("AI Studio", "Official endpoint default, 3 models, Auto/Manual", "Manual URL & forced fallback"),
     )
 }
 
@@ -281,6 +266,8 @@ fun WhatsNewDialog(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
+              val isDark = MaterialTheme.colorScheme.background.red < 0.2f
+              val emeraldInk = adaptiveSemanticInk(StatusEmerald, isDark)
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -288,13 +275,13 @@ fun WhatsNewDialog(
                 Icon(
                   imageVector = Icons.Filled.VerifiedUser,
                   contentDescription = null,
-                  tint = StatusEmerald,
+                  tint = emeraldInk,
                   modifier = Modifier.size(16.dp),
                 )
                 Text(
                   text = "Official SHA-256 Signature",
                   style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                  color = StatusEmerald,
+                  color = emeraldInk,
                 )
               }
               ForgeOutlinedButton(
@@ -389,7 +376,7 @@ fun WhatsNewDialog(
                     Text(
                       text = "•",
                       style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                      color = cardAccent,
+                      color = adaptiveSemanticInk(cardAccent, MaterialTheme.colorScheme.background.red < 0.2f),
                     )
                     Text(
                       text = line,
@@ -398,51 +385,6 @@ fun WhatsNewDialog(
                       modifier = Modifier.weight(1f),
                     )
                   }
-                }
-              }
-            }
-          }
-
-          // Compact Difference Section: NextOS vs. Legacy OTA Forge
-          Surface(
-            shape = ForgeShapeTokens.Medium,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
-            modifier = Modifier.fillMaxWidth().testTag("whats_new_legacy_diff_card"),
-          ) {
-            Column(
-              modifier = Modifier.padding(14.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = "NextOS vs. Legacy (OTA Forge)",
-                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                  color = MaterialTheme.colorScheme.onSurface,
-                )
-                StatusBadge(text = "DIFF", color = MaterialTheme.colorScheme.secondary)
-              }
-              AppChangelog.legacyComparison.forEach { row ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                  Text(
-                    text = row.area,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.primary,
-                  )
-                  Text(
-                    text = "NextOS: ${row.nextOs}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                  )
-                  Text(
-                    text = "Before: ${row.previous}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
                 }
               }
             }

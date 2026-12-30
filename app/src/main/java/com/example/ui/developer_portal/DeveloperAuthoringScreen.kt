@@ -83,6 +83,7 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
+import com.example.ui.theme.adaptiveSemanticInk
 import com.example.ui.theme.forgeItemMotion
 import com.example.util.Formatters
 
@@ -877,13 +878,14 @@ fun DeveloperAuthoringScreen(
             contentPadding = 12.dp,
             modifier = Modifier.fillMaxWidth().testTag("author_validation_checklist"),
           ) {
+            val isDarkChecklist = MaterialTheme.colorScheme.background.red < 0.2f
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
                 text =
                   if (canReleaseNow) "Ready to Release & Commit"
                   else "Release & Commit Checklist",
                 style = MaterialTheme.typography.labelLarge,
-                color = if (canReleaseNow) StatusEmerald else StatusAmber,
+                color = adaptiveSemanticInk(if (canReleaseNow) StatusEmerald else StatusAmber, isDarkChecklist),
               )
               if (unsavedManifests.isNotEmpty()) {
                 Text(
@@ -902,6 +904,7 @@ fun DeveloperAuthoringScreen(
                   "Full ROM (*) fallback present" to !hasMissingFallback,
                 )
               checkItems.forEach { (label, ok) ->
+                val itemColor = adaptiveSemanticInk(if (ok) StatusEmerald else StatusAmber, isDarkChecklist)
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -909,13 +912,13 @@ fun DeveloperAuthoringScreen(
                   Icon(
                     imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
                     contentDescription = null,
-                    tint = if (ok) StatusEmerald else StatusAmber,
+                    tint = itemColor,
                     modifier = Modifier.size(14.dp),
                   )
                   Text(
                     text = label,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (ok) MaterialTheme.colorScheme.onSurface else StatusAmber,
+                    color = if (ok) MaterialTheme.colorScheme.onSurface else itemColor,
                   )
                 }
               }

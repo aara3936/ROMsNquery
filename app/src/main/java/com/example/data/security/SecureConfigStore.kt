@@ -42,9 +42,11 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -65,7 +67,6 @@ class SecureConfigStore(private val context: Context) {
     val LAST_REGION = stringPreferencesKey("last_region")
     val LAST_INCREMENTAL = stringPreferencesKey("last_incremental")
     val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
-    val UI_STYLE_ID = stringPreferencesKey("ui_style_id")
     val BACKGROUND_ALERTS_ENABLED = booleanPreferencesKey("background_alerts_enabled")
     val MANUAL_TELEMETRY_OVERRIDE = booleanPreferencesKey("manual_telemetry_override")
     val HIDE_DEVELOPER_ENTRY = booleanPreferencesKey("hide_developer_entry")
@@ -116,6 +117,182 @@ class SecureConfigStore(private val context: Context) {
     val isBootloaderLocked: Boolean = true,
     val cacheBust: Boolean = true,
   )
+
+  data class StartupSnapshot(
+    val gitHubConfig: GitHubConfig,
+    val clientBucket: Int,
+    val lastDevice: String,
+    val lastRegion: String,
+    val lastIncremental: String,
+    val extendedContext: ExtendedUpdaterContext,
+    val savedToken: String,
+    val savedReadOnlyToken: String,
+    val isDarkTheme: Boolean,
+    val ambientLightEnabled: Boolean,
+    val wifiOnlyDownloads: Boolean,
+    val openDirectToUser: Boolean,
+    val backgroundCheckIntervalHours: Int,
+    val userLocaleCode: String,
+    val backgroundAlertsEnabled: Boolean,
+    val manualTelemetryOverride: Boolean,
+    val hideDeveloperEntry: Boolean,
+    val autoLockMinutes: Int,
+    val stagedDrafts: Map<String, StagedManifest>,
+    val telemetrySettings: RolloutTelemetrySettings,
+    val telemetryStats: RolloutTelemetryStats,
+    val betaApplications: List<BetaApplication>,
+    val trackControls: List<TrackControlState>,
+    val tombstones: List<TombstoneRecord>,
+    val purgeEpoch: Long,
+    val purgeReceipts: List<PurgeReceipt>,
+    val betaFormSchema: BetaFormSchema,
+    val applicantName: String,
+    val applicantEmail: String,
+    val applicantHandle: String,
+    val whatsNewDismissedVersion: String,
+    val customPinHash: String?,
+    val incrementalHistory: List<DownloadHistoryItem>,
+    val fullHistory: List<DownloadHistoryItem>,
+    val deviceRegistryJson: String?,
+    val regionRegistryJson: String?,
+    val aiGeminiApiKey: String,
+    val aiModel: String,
+    val aiModelSelectionMode: com.example.data.ai.AiModelSelectionMode,
+    val aiMemories: List<AiMemoryItem>,
+    val aiChatHistory: List<AiChatMessage>,
+  )
+
+  suspend fun loadStartupSnapshot(defaultAutoLockMinutes: Int): StartupSnapshot =
+    withContext(Dispatchers.IO) {
+      var prefs = context.otaDataStore.data.first()
+      if ((prefs[Keys.STORAGE_SCHEMA_VERSION] ?: 0) < com.example.data.model.OtaV5Version.CACHE_SCHEMA_VERSION) {
+        runCatching { runV5MigrationIfNeeded() }
+        prefs = context.otaDataStore.data.first()
+      }
+
+      val chRaw = prefs[Keys.LAST_CHANNEL_FILTER]
+      val channel =
+        if (chRaw.isNullOrBlank()) ReleaseChannel.STABLE else ReleaseChannel.fromWire(chRaw)
+      val extendedCtx =
+        ExtendedUpdaterContext(
+          channelFilter = channel,
+          carrierSku = prefs[Keys.LAST_CARRIER_SKU] ?: "",
+          hardwareRevision = prefs[Keys.LAST_HW_REV] ?: "",
+          nvId = prefs[Keys.LAST_NV_ID] ?: "",
+          isBootloaderLocked = prefs[Keys.LAST_BOOTLOADER_LOCKED] ?: true,
+          cacheBust = prefs[Keys.LAST_CACHE_BUST] ?: true,
+        )
+
+      val dlHistory =
+        prefs[Keys.DOWNLOAD_HISTORY_JSON]?.let { raw ->
+          runCatching { decodeDownloadHistory(raw) }.getOrNull()
+        } ?: (emptyList<DownloadHistoryItem>() to emptyList())
+
+      val stats =
+        prefs[Keys.TELEMETRY_STATS_JSON]?.let { raw ->
+          runCatching {
+            val o = JSONObject(raw)
+            RolloutTelemetryStats(
+              downloadsSucceeded = o.optInt("downloads_succeeded", 0),
+              downloadsFailed = o.optInt("downloads_failed", 0),
+              shaMismatches = o.optInt("sha_mismatches", 0),
+              webhookEventsSent = o.optInt("webhook_events_sent", 0),
+              lastEventSummary = o.optString("last_event_summary"),
+            )
+          }.getOrNull()
+        } ?: RolloutTelemetryStats()
+
+      val rawPin = prefs[Keys.ENCRYPTED_CUSTOM_PIN_HASH]
+      val decryptedPin =
+        if (!rawPin.isNullOrBlank()) {
+          decryptToken(rawPin).trim().lowercase().takeIf { it.length == 64 }
+        } else null
+
+      val storedAiModel = prefs[Keys.AI_SELECTED_MODEL]
+      val normalizedAiModel = AiAssistantUiState.normalizeModelId(storedAiModel)
+
+      StartupSnapshot(
+        gitHubConfig =
+          GitHubConfig(
+            owner = prefs[Keys.OWNER] ?: "aara3936",
+            repo = prefs[Keys.REPO] ?: "ROMsNquery",
+            branch = prefs[Keys.BRANCH] ?: "main",
+            dataRoot = prefs[Keys.DATA_ROOT] ?: "releases",
+          ),
+        clientBucket = prefs[Keys.CLIENT_BUCKET] ?: 12,
+        lastDevice = prefs[Keys.LAST_DEVICE] ?: "",
+        lastRegion = prefs[Keys.LAST_REGION] ?: "in",
+        lastIncremental = prefs[Keys.LAST_INCREMENTAL] ?: "100",
+        extendedContext = extendedCtx,
+        savedToken = prefs[Keys.ENCRYPTED_TOKEN]?.let { decryptToken(it) }.orEmpty(),
+        savedReadOnlyToken = prefs[Keys.ENCRYPTED_READ_ONLY_TOKEN]?.let { decryptToken(it) }.orEmpty(),
+        isDarkTheme = prefs[Keys.IS_DARK_THEME] ?: true,
+        ambientLightEnabled = prefs[Keys.AMBIENT_LIGHT_ENABLED] ?: false,
+        wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
+        openDirectToUser = prefs[Keys.OPEN_DIRECT_TO_USER] ?: false,
+        backgroundCheckIntervalHours =
+          com.example.data.background.OtaJobScheduler.normalizeIntervalHours(
+            prefs[Keys.BACKGROUND_CHECK_INTERVAL_HOURS] ?: 6
+          ),
+        userLocaleCode = prefs[Keys.USER_LOCALE_CODE] ?: "en",
+        backgroundAlertsEnabled = prefs[Keys.BACKGROUND_ALERTS_ENABLED] ?: false,
+        manualTelemetryOverride = prefs[Keys.MANUAL_TELEMETRY_OVERRIDE] ?: false,
+        hideDeveloperEntry = prefs[Keys.HIDE_DEVELOPER_ENTRY] ?: false,
+        autoLockMinutes = prefs[Keys.AUTO_LOCK_MINUTES] ?: defaultAutoLockMinutes,
+        stagedDrafts =
+          prefs[Keys.STAGED_DRAFTS_JSON]?.let { raw ->
+            runCatching { decodeStagedDrafts(raw) }.getOrNull()
+          } ?: emptyMap(),
+        telemetrySettings =
+          RolloutTelemetrySettings(
+            optInEnabled = prefs[Keys.TELEMETRY_OPT_IN] ?: false,
+            webhookUrl = prefs[Keys.TELEMETRY_WEBHOOK_URL] ?: "",
+          ),
+        telemetryStats = stats,
+        betaApplications =
+          prefs[Keys.BETA_APPLICATIONS_JSON]?.let { raw ->
+            OtaJsonCodec.parseBetaApplications(raw).getOrNull()
+          } ?: emptyList(),
+        trackControls =
+          prefs[Keys.TRACK_CONTROLS_JSON]?.let { raw ->
+            OtaJsonCodec.parseAccessControlBundle(raw).getOrNull()?.trackControls
+          } ?: emptyList(),
+        tombstones =
+          prefs[Keys.TOMBSTONES_JSON]?.let { raw ->
+            runCatching { OtaJsonCodec.parseTombstones(raw) }.getOrNull()
+          } ?: emptyList(),
+        purgeEpoch = prefs[Keys.PURGE_EPOCH] ?: 0L,
+        purgeReceipts =
+          prefs[Keys.PURGE_RECEIPTS_JSON]?.let { raw ->
+            runCatching { decodePurgeReceipts(raw) }.getOrNull()
+          } ?: emptyList(),
+        betaFormSchema =
+          prefs[Keys.BETA_FORM_SCHEMA_JSON]?.let { raw ->
+            runCatching { OtaJsonCodec.parseBetaFormSchema(raw) }.getOrNull()
+          } ?: BetaFormSchema(),
+        applicantName = prefs[Keys.LAST_APPLICANT_NAME] ?: "",
+        applicantEmail = prefs[Keys.LAST_APPLICANT_EMAIL] ?: "",
+        applicantHandle = prefs[Keys.LAST_APPLICANT_HANDLE] ?: "",
+        whatsNewDismissedVersion = prefs[Keys.WHATS_NEW_DISMISSED_VERSION] ?: "",
+        customPinHash = decryptedPin,
+        incrementalHistory = dlHistory.first,
+        fullHistory = dlHistory.second,
+        deviceRegistryJson = prefs[Keys.DEVICE_REGISTRY_JSON],
+        regionRegistryJson = prefs[Keys.REGION_REGISTRY_JSON],
+        aiGeminiApiKey = prefs[Keys.ENCRYPTED_GEMINI_API_KEY]?.let { decryptToken(it).trim() }.orEmpty(),
+        aiModel = normalizedAiModel,
+        aiModelSelectionMode =
+          com.example.data.ai.AiModelSelectionMode.fromWire(prefs[Keys.AI_MODEL_SELECTION_MODE]),
+        aiMemories =
+          prefs[Keys.AI_MEMORIES_JSON]?.let { raw ->
+            runCatching { decodeAiMemories(raw) }.getOrNull()
+          } ?: emptyList(),
+        aiChatHistory =
+          prefs[Keys.AI_CHAT_HISTORY_JSON]?.let { raw ->
+            runCatching { decodeAiChatHistory(raw) }.getOrNull()
+          } ?: emptyList(),
+      )
+    }
 
   val configFlow: Flow<GitHubConfig> =
     context.otaDataStore.data.map { prefs ->
@@ -168,13 +345,6 @@ class SecureConfigStore(private val context: Context) {
 
   suspend fun loadIsDarkTheme(): Boolean =
     context.otaDataStore.data.first()[Keys.IS_DARK_THEME] ?: true
-
-  suspend fun saveUiStyleId(styleId: String) {
-    context.otaDataStore.edit { prefs -> prefs[Keys.UI_STYLE_ID] = styleId }
-  }
-
-  suspend fun loadUiStyleId(): String =
-    context.otaDataStore.data.first()[Keys.UI_STYLE_ID] ?: "monochrome"
 
   suspend fun saveBackgroundAlertsEnabled(enabled: Boolean) {
     context.otaDataStore.edit { prefs -> prefs[Keys.BACKGROUND_ALERTS_ENABLED] = enabled }
