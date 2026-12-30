@@ -9,8 +9,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.i18n.AppLocale
 
-// Distinct modern bundled typography system across Latin, Urdu (Nastaliq RTL), and Chinese scripts.
-val DisplayFontFamily = FontFamily(Font(R.font.plus_jakarta_sans, FontWeight.Normal))
+// NextOS Clean OS typography across Latin (Space Grotesk + Inter), Urdu (Nastaliq RTL), and Chinese scripts.
+val DisplayFontFamily = FontFamily(Font(R.font.space_grotesk, FontWeight.Normal))
 val BodyFontFamily = FontFamily(Font(R.font.inter, FontWeight.Normal))
 val MonoFontFamily = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal))
 val UrduFontFamily = FontFamily(Font(R.font.noto_nastaliq_urdu, FontWeight.Normal))

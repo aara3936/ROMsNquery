@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.otaDataStore: DataStore<Preferences> by preferencesDataStore(name = "ota_forge_prefs")
+private val Context.otaDataStore: DataStore<Preferences> by preferencesDataStore(name = "nextos_prefs")
 
 class SecureConfigStore(private val context: Context) {
 
@@ -65,6 +65,7 @@ class SecureConfigStore(private val context: Context) {
     val LAST_REGION = stringPreferencesKey("last_region")
     val LAST_INCREMENTAL = stringPreferencesKey("last_incremental")
     val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
+    val UI_STYLE_ID = stringPreferencesKey("ui_style_id")
     val BACKGROUND_ALERTS_ENABLED = booleanPreferencesKey("background_alerts_enabled")
     val MANUAL_TELEMETRY_OVERRIDE = booleanPreferencesKey("manual_telemetry_override")
     val HIDE_DEVELOPER_ENTRY = booleanPreferencesKey("hide_developer_entry")
@@ -167,6 +168,13 @@ class SecureConfigStore(private val context: Context) {
 
   suspend fun loadIsDarkTheme(): Boolean =
     context.otaDataStore.data.first()[Keys.IS_DARK_THEME] ?: true
+
+  suspend fun saveUiStyleId(styleId: String) {
+    context.otaDataStore.edit { prefs -> prefs[Keys.UI_STYLE_ID] = styleId }
+  }
+
+  suspend fun loadUiStyleId(): String =
+    context.otaDataStore.data.first()[Keys.UI_STYLE_ID] ?: "monochrome"
 
   suspend fun saveBackgroundAlertsEnabled(enabled: Boolean) {
     context.otaDataStore.edit { prefs -> prefs[Keys.BACKGROUND_ALERTS_ENABLED] = enabled }
@@ -805,7 +813,7 @@ class SecureConfigStore(private val context: Context) {
 
   companion object {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-    private const val KEY_ALIAS = "ota_forge_pat_aes_key"
+    private const val KEY_ALIAS = "nextos_pat_aes_key"
     private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
 
     fun encodeDevices(devices: List<DeviceRegistryEntry>): String {

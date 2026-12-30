@@ -48,7 +48,7 @@ import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.RegionRegistryEntry
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.RegionBatchOverride
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
@@ -79,7 +79,7 @@ import com.example.ui.theme.forgeItemMotion
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperDevicesAndRegionsScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onUpsertDevice: (DeviceRegistryEntry) -> Unit,
   onRemoveDevice: (String) -> Unit,
   onPermanentlyDeleteDevice: (String, Boolean) -> Unit = { code, _ -> onRemoveDevice(code) },
@@ -112,6 +112,7 @@ fun DeveloperDevicesAndRegionsScreen(
 
   var isDeviceFormExpanded by remember { mutableStateOf(admin.devices.isEmpty()) }
   var isEditingDevice by remember { mutableStateOf(false) }
+  var showOnboardingWizard by remember { mutableStateOf(admin.devices.isEmpty() || admin.regions.isEmpty()) }
 
   var devCodename by remember { mutableStateOf("") }
   var devName by remember { mutableStateOf("") }
@@ -200,6 +201,42 @@ fun DeveloperDevicesAndRegionsScreen(
           hasStagedManifests = admin.stagedManifests.isNotEmpty(),
           onSelectSection = onNavigateSection,
         )
+      }
+    }
+
+    item(key = "devices_onboarding_wizard") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        if (showOnboardingWizard) {
+          DeviceOnboardingWizardCard(
+            existingDeviceCount = admin.devices.size,
+            existingRegionCount = admin.regions.size,
+            isSyncing = admin.isSyncingGitHub,
+            onSaveDevice = onUpsertDevice,
+            onSaveRegion = onUpsertRegion,
+            onSelectBuilderDevice = onSelectBuilderDevice,
+            onSelectBuilderRegion = { regCodeToAdd ->
+              if (regCodeToAdd !in b.selectedRegions) onToggleBuilderRegion(regCodeToAdd)
+            },
+            onPushRegistry = onPushRegistry,
+            onNavigateSection = onNavigateSection,
+            onDismiss = { showOnboardingWizard = false },
+          )
+        } else {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+          ) {
+            ForgeOutlinedButton(
+              onClick = { showOnboardingWizard = true },
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("open_onboarding_wizard_button"),
+            ) {
+              Icon(Icons.Filled.Devices, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Onboarding Wizard")
+            }
+          }
+        }
       }
     }
 

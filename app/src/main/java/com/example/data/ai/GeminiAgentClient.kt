@@ -66,7 +66,7 @@ class GeminiAgentClient(
           .url(url)
           .get()
           .header("x-goog-api-key", cleanKey)
-          .header("User-Agent", "OTA-Forge-Android/${OtaV5Version.APP_VERSION_NAME}")
+          .header("User-Agent", "NextOS-Android/${OtaV5Version.APP_VERSION_NAME}")
           .build()
 
       try {
@@ -232,7 +232,7 @@ class GeminiAgentClient(
                   .url(endpoint)
                   .header("Content-Type", "application/json; charset=utf-8")
                   .header("x-goog-api-key", cleanKey)
-                  .header("User-Agent", "OTA-Forge-Android/${OtaV5Version.APP_VERSION_NAME}")
+                  .header("User-Agent", "NextOS-Android/${OtaV5Version.APP_VERSION_NAME}")
                   .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                   .build()
 
@@ -409,7 +409,7 @@ class GeminiAgentClient(
         fn(
           name = "get_workspace_overview",
           description =
-            "Get a complete snapshot of OTA Forge Developer Mode: repo config, GitHub connection & push permissions, devices (with partition/dynamic/SKU/HW/NV/bootloader metadata), regions, staged manifests, schema issues, active release builder draft, telemetry stats, GitHub release assets, and saved memories.",
+            "Get a complete snapshot of NextOS Developer Studio: repo config, GitHub connection & push permissions, devices (with partition/dynamic/SKU/HW/NV/bootloader metadata), regions, staged manifests, schema issues, active release builder draft, telemetry stats, GitHub release assets, and saved memories.",
         )
       )
       put(
@@ -479,7 +479,7 @@ class GeminiAgentClient(
           description = "Create or update a device profile in the local device registry.",
           properties =
             JSONObject()
-              .put("codename", prop("string", "Lowercase device codename, e.g. 'lava'"))
+              .put("codename", prop("string", "Lowercase device codename, e.g. 'device1'"))
               .put("display_name", prop("string", "Human readable device name"))
               .put("soc", prop("string", "SoC chipset name"))
               .put("partition_notes", prop("string", "Partition scheme such as 'A/B Virtual' or 'A-only'"))
@@ -521,7 +521,7 @@ class GeminiAgentClient(
               .put("from_incremental", prop("string", "Source incremental or '*' for Full ROM"))
               .put("to_incremental", prop("string", "Target incremental build number"))
               .put("build_id", prop("string", "Android build ID, e.g. AP3A.261205.001"))
-              .put("rom_version", prop("string", "ROM version string, e.g. ForgeOS 3.3"))
+              .put("rom_version", prop("string", "ROM version string, e.g. NextOS 1.0"))
               .put("android_version", prop("string", "Android OS version, e.g. 15"))
               .put("security_patch", prop("string", "Security patch YYYY-MM-DD"))
               .put("channel", prop("string", "Release channel", listOf("canary", "beta", "staged", "stable", "hotfix")))
@@ -560,7 +560,7 @@ class GeminiAgentClient(
             "Update rollout slab percentages (e.g. next preset wave or custom start/end) on a local staged release draft.",
           properties =
             JSONObject()
-              .put("path", prop("string", "Manifest path like 'releases/lava/in.json'"))
+              .put("path", prop("string", "Manifest path like 'releases/<device>/<region>.json'"))
               .put("release_id", prop("string", "Release ID inside the manifest"))
               .put("use_next_wave", prop("boolean", "If true, advance to next preset rollout slab"))
               .put("slab_start", prop("integer", "Custom rollout start percent (0-100)"))
@@ -588,7 +588,7 @@ class GeminiAgentClient(
           description = "Fetch recent GitHub commits for the repository or a specific manifest path.",
           properties =
             JSONObject()
-              .put("path_filter", prop("string", "Optional file path like 'releases/lava/in.json'")),
+              .put("path_filter", prop("string", "Optional file path like 'releases/<device>/<region>.json'")),
         )
       )
       put(
@@ -669,7 +669,7 @@ class GeminiAgentClient(
             "REQUIRES USER CONFIRMATION: Queues an approval card to commit a single staged manifest file to GitHub.",
           properties =
             JSONObject()
-              .put("path", prop("string", "Staged manifest path like 'releases/lava/in.json'"))
+              .put("path", prop("string", "Staged manifest path like 'releases/<device>/<region>.json'"))
               .put("commit_message", prop("string", "Optional custom commit message")),
           required = listOf("path"),
         )
@@ -708,7 +708,7 @@ class GeminiAgentClient(
               .put("from_incremental", prop("string", "Source incremental or '*' for Full ROM"))
               .put("to_incremental", prop("string", "Target incremental build number"))
               .put("build_id", prop("string", "Android build ID, e.g. AP3A.261205.001"))
-              .put("rom_version", prop("string", "ROM version string, e.g. ForgeOS 3.3"))
+              .put("rom_version", prop("string", "ROM version string, e.g. NextOS 1.0"))
               .put("android_version", prop("string", "Android OS version, e.g. 15"))
               .put("security_patch", prop("string", "Security patch YYYY-MM-DD"))
               .put("channel", prop("string", "Release channel", listOf("canary", "beta", "staged", "stable", "hotfix")))

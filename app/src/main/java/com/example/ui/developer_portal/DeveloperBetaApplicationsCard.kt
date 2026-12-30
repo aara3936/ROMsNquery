@@ -86,7 +86,7 @@ internal fun DeveloperBetaApplicationsCard(
   devices: List<DeviceRegistryEntry> = emptyList(),
   regions: List<RegionRegistryEntry> = emptyList(),
   betaFormSchema: BetaFormSchema = BetaFormSchema(),
-  defaultDevice: String = "x10",
+  defaultDevice: String = "",
   defaultRegion: String = "gl",
   applicationsFilePath: String,
   isSyncingApplications: Boolean,
@@ -104,7 +104,7 @@ internal fun DeveloperBetaApplicationsCard(
 
   var selectedDevice by remember(defaultDevice, devices) {
     mutableStateOf(
-      defaultDevice.ifBlank { devices.firstOrNull()?.codename ?: "x10" }.trim().lowercase()
+      defaultDevice.ifBlank { devices.firstOrNull()?.codename.orEmpty() }.trim().lowercase()
     )
   }
   var selectedRegion by remember(defaultRegion, regions) {

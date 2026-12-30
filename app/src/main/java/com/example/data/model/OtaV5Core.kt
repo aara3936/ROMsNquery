@@ -8,12 +8,14 @@ import java.util.concurrent.ConcurrentHashMap
  * cache migration versioning, and external release labels.
  */
 object OtaV5Version {
-  // Configurable Service Pack schema: internal build 110, external display version V5(SP10).
-  const val MAJOR_VERSION: Int = 5
-  const val SERVICE_PACK: Int = 10
-  const val SERVICE_PACK_LABEL: String = "SP10"
-  const val APP_VERSION_NAME: String = "V$MAJOR_VERSION($SERVICE_PACK_LABEL)"
-  const val APP_VERSION_CODE: Int = 110
+  // NextOS clean external version scheme: SemVer 1.1.0-canary.1, internal build 112.
+  const val MAJOR_VERSION: Int = 1
+  const val SERVICE_PACK: Int = 1
+  const val SERVICE_PACK_LABEL: String = "SP1"
+  const val APP_VERSION_NAME: String = "1.1.0-canary.1"
+  const val SHORT_DISPLAY_VERSION: String = "1.1 Canary 1"
+  const val CHANNEL_LABEL: String = "Canary"
+  const val APP_VERSION_CODE: Int = 112
   const val DISPLAY_VERSION: String = APP_VERSION_NAME
   const val RELEASE_LABEL: String = DISPLAY_VERSION
   const val OFFICIAL_RELEASE_SHA256: String =
@@ -22,14 +24,32 @@ object OtaV5Version {
   const val CACHE_SCHEMA_VERSION: Int = 5
   const val LEGACY_MAX_CACHE_VERSION: Int = 4
 
-  const val SCHEMA_ID_MANIFEST: String = "otaforge.manifest.v5"
-  const val SCHEMA_ID_REGISTRY: String = "otaforge.registry.v5"
-  const val SCHEMA_ID_ACCESS: String = "otaforge.access.v5"
-  const val SCHEMA_ID_HISTORY: String = "otaforge.history.v5"
+  const val SCHEMA_ID_MANIFEST: String = "nextos.manifest.v5"
+  const val SCHEMA_ID_REGISTRY: String = "nextos.registry.v5"
+  const val SCHEMA_ID_ACCESS: String = "nextos.access.v5"
+  const val SCHEMA_ID_HISTORY: String = "nextos.history.v5"
 
   const val MAX_DIAGNOSTIC_LOG_ENTRIES: Int = 150
   const val MAX_ETAG_CACHE_ENTRIES: Int = 64
   const val MAX_DOWNLOAD_HISTORY_PER_CHANNEL: Int = 20
+
+  fun formatReleaseVersion(
+    major: Int = MAJOR_VERSION,
+    minor: Int = SERVICE_PACK,
+    patch: Int = 0,
+    channel: String = "canary",
+    preBuild: Int? = 1,
+  ): String {
+    val base = "${major.coerceAtLeast(0)}.${minor.coerceAtLeast(0)}.${patch.coerceAtLeast(0)}"
+    val cleanChannel = channel.trim().lowercase(Locale.ROOT)
+    return if (cleanChannel.isBlank() || cleanChannel == "stable") {
+      base
+    } else if (preBuild != null && preBuild > 0) {
+      "$base-$cleanChannel.$preBuild"
+    } else {
+      "$base-$cleanChannel"
+    }
+  }
 
   fun formatServicePackVersion(major: Int = MAJOR_VERSION, servicePack: Int = SERVICE_PACK): String {
     val safeMajor = major.coerceAtLeast(1)

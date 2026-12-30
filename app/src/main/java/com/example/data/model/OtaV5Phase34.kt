@@ -80,13 +80,13 @@ data class OtaV5RuntimeConfig(
         add("maxRetryAttempts out of range [0..4]")
       }
       if (allowPatInUserReads) {
-        add("allowPatInUserReads must remain false in locked v5 builds (PAT-free /user policy)")
+        add("allowPatInUserReads must remain false in locked builds (PAT-free /user policy)")
       }
       if (!enforceHttpsForDownloads) {
-        add("enforceHttpsForDownloads must remain true in locked v5 builds")
+        add("enforceHttpsForDownloads must remain true in locked builds")
       }
       if (!blockSecretsOnPublish) {
-        add("blockSecretsOnPublish must remain true in locked v5 builds")
+        add("blockSecretsOnPublish must remain true in locked builds")
       }
     }
     return if (errors.isEmpty()) {
@@ -236,7 +236,7 @@ object SafeJsonGuard {
     if (byteLength > maxBytes) {
       return PayloadCheckResult(
         isSafe = false,
-        reason = "Payload exceeds v5 safety cap (${byteLength} > ${maxBytes} bytes).",
+        reason = "Payload exceeds safety cap (${byteLength} > ${maxBytes} bytes).",
       )
     }
     val trimmed = rawJson.trimStart('\uFEFF').trim()
@@ -348,7 +348,7 @@ object FailClosedIntegrityGate {
     val summary: String
       get() =
         if (allowed) "Integrity & leak gate passed."
-        else "Blocked by v5 gate: ${blockers.joinToString("; ")}"
+        else "Blocked by integrity gate: ${blockers.joinToString("; ")}"
   }
 
   fun checkReleasePublish(
@@ -481,7 +481,7 @@ object RedactedDiagnosticBundle {
     }
     val root =
       JSONObject().apply {
-        put("bundle_schema", "otaforge.diagnostic_bundle.v5")
+        put("bundle_schema", "nextos.diagnostic_bundle.v5")
         put("app_version", OtaV5Version.APP_VERSION_NAME)
         put("schema_version", OtaV5Version.SCHEMA_VERSION)
         put("release_label", OtaV5Version.RELEASE_LABEL)

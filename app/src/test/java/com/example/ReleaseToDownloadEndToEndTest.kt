@@ -39,7 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * End-to-end autonomous verification of the OTA Forge release-to-download pipeline:
+ * End-to-end autonomous verification of the NextOS release-to-download pipeline:
  * 1. Dual-write atomic commit of management manifest, user download feed, and registry.json
  *    with exact post-commit per-file Git blob SHAs (distinct from commit SHA).
  * 2. Strict schema & downloadability gating (HTTPS URL, size > 0, 64-hex SHA-256, active/non-halted).
@@ -143,7 +143,7 @@ class ReleaseToDownloadEndToEndTest {
           packageType = PackageType.FULL,
           androidVersion = "15",
           securityPatch = "2026-12-05",
-          romVersion = "ForgeOS 3.3",
+          romVersion = "NextOS 1.0",
           rolloutSlab = RolloutSlab(0, 100),
           minOsVersion = "14",
           regionLock = "IN",

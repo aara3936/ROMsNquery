@@ -45,7 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.UpdateResolution
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeOutlinedButton
@@ -70,7 +70,7 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SystemUpdateHeroCard(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onCheckUpdates: () -> Unit,
   onToggleSettings: () -> Unit,
   isSettingsOpen: Boolean,

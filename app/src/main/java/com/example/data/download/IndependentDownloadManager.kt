@@ -379,7 +379,7 @@ class IndependentDownloadManager(
                 val requestBuilder =
                   Request.Builder()
                     .url(targetUrl)
-                    .header("User-Agent", "OTA-Forge-Android/1.0")
+                    .header("User-Agent", "NextOS-Android/${com.example.data.model.OtaV5Version.APP_VERSION_NAME}")
                     .header("Accept", "*/*")
                 if (existingOffset > 0L) {
                   requestBuilder.header("Range", "bytes=$existingOffset-")
@@ -856,7 +856,7 @@ class IndependentDownloadManager(
         val request =
           Request.Builder()
             .url(url.trim())
-            .header("User-Agent", "OTA-Forge-Android/1.0")
+            .header("User-Agent", "NextOS-Android/${com.example.data.model.OtaV5Version.APP_VERSION_NAME}")
             .header("Accept", "*/*")
             .build()
         downloadClient.newCall(request).execute().use { response ->

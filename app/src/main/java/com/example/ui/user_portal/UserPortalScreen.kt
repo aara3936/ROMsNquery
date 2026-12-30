@@ -61,7 +61,7 @@ import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
 import com.example.domain.BetaProgramManager
 import com.example.domain.UpdateResolution
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ForgeButton
@@ -91,7 +91,7 @@ import com.example.util.Formatters
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UserPortalScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onUpdateContext: (String, String, ReleaseChannel?, Boolean) -> Unit,
   onSyncLiveTelemetry: () -> Unit,
   onToggleBackgroundAlerts: (Boolean) -> Unit,
@@ -759,7 +759,7 @@ fun UserPortalScreen(
                   }
                 val summary =
                   buildString {
-                    appendLine("OTA Forge Status Summary (${com.example.data.model.OtaV5Version.RELEASE_LABEL})")
+                    appendLine("NextOS Status Summary (${com.example.data.model.OtaV5Version.RELEASE_LABEL})")
                     appendLine("Device: ${updater.device.ifBlank { "unset" }} | Region: ${updater.region.ifBlank { "unset" }.uppercase()}")
                     appendLine("Current Build: ${updater.currentIncremental.ifBlank { "unknown" }}")
                     appendLine("Track: $trackLabel | Result: $resolutionName")
@@ -1178,7 +1178,7 @@ fun UserPortalScreen(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UserFeedAndDeviceSettingsCard(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onToggleAmbientLight: (Boolean) -> Unit,
   onToggleWifiOnlyDownloads: (Boolean) -> Unit,
   onToggleOpenDirectToUser: (Boolean) -> Unit,

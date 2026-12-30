@@ -60,7 +60,7 @@ import com.example.data.diagnostics.DiagnosticClassification
 import com.example.data.diagnostics.RootCauseVerdict
 import com.example.data.security.DeveloperAccessConfig
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeFilterChip
@@ -93,7 +93,7 @@ import java.util.TimeZone
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperSetupScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onUpdateConfig: (String, String, String, String) -> Unit,
   onTokenChange: (String) -> Unit,
   onToggleShowToken: () -> Unit,
@@ -477,7 +477,7 @@ fun DeveloperSetupScreen(
                 style = MaterialTheme.typography.bodyMedium,
               )
               Text(
-                text = "Hides the Developer Mode card on launch; long-press the OTA Forge emblem to unlock.",
+                text = "Hides the Developer Studio card on launch; long-press the NextOS emblem to unlock.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -589,13 +589,13 @@ fun DeveloperSetupScreen(
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
           title = "3. App Updates & Config Sharing",
-          subtitle = "Check OTA Forge self-updates (latest-apk) and export or import sanitized feed links",
+          subtitle = "Check NextOS self-updates (latest-apk) and export or import sanitized feed links",
         ) {
           CollapsibleSection(
-            title = "OTA Forge App Updates (latest-apk)",
+            title = "NextOS App Updates (latest-apk)",
             subtitle =
               admin.selfUpdateInfo?.statusSummary
-                ?: "Checks GitHub Releases for a newer OTA Forge APK without hidden installers",
+                ?: "Checks GitHub Releases for a newer NextOS APK without hidden installers",
             badgeText =
               if (admin.selfUpdateInfo?.hasNewerBuild == true) "UPDATE READY" else "PLAY SAFE",
             badgeColor =
@@ -656,7 +656,7 @@ fun DeveloperSetupScreen(
           var shareImportInput by remember { mutableStateOf("") }
           CollapsibleSection(
             title = "Share Feed Config (Export / Import)",
-            subtitle = "Zero-secret JSON snippet or otaforge:// deep link (never includes PAT or PIN)",
+            subtitle = "Zero-secret JSON snippet or nextos:// deep link (never includes PAT or PIN)",
             initiallyExpanded = false,
             testTag = "setup_share_config_toggle",
           ) {
@@ -679,7 +679,7 @@ fun DeveloperSetupScreen(
               ForgeOutlinedButton(
                 onClick = {
                   clipboard.setText(AnnotatedString(onExportShareLink()))
-                  onCopied("Copied otaforge:// deep link")
+                  onCopied("Copied nextos:// deep link")
                 },
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 modifier = Modifier.weight(1f).testTag("copy_share_link_button"),
@@ -693,7 +693,7 @@ fun DeveloperSetupScreen(
             ForgeTextField(
               value = shareImportInput,
               onValueChange = { shareImportInput = it },
-              label = { Text("Paste Shared JSON or otaforge://config?... Link") },
+              label = { Text("Paste Shared JSON or nextos://config?... Link") },
               minLines = 2,
               maxLines = 4,
               textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
@@ -875,7 +875,7 @@ fun DeveloperSetupScreen(
                 val sendIntent =
                   Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "OTA Forge Admin Diagnostic Report")
+                    putExtra(Intent.EXTRA_SUBJECT, "NextOS Admin Diagnostic Report")
                     putExtra(Intent.EXTRA_TEXT, report)
                   }
                 context.startActivity(Intent.createChooser(sendIntent, "Export Diagnostic Report"))
@@ -890,13 +890,13 @@ fun DeveloperSetupScreen(
               onClick = {
                 val bundle = onBuildDiagnosticBundle()
                 clipboard.setText(AnnotatedString(bundle))
-                onCopied("Redacted v5 Diagnostic Bundle copied.")
+                onCopied("Redacted Diagnostic Bundle copied.")
               },
               modifier = Modifier.testTag("setup_export_bundle_v5_button"),
             ) {
               Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Diagnostic Bundle (v5)")
+              Text("Diagnostic Bundle")
             }
             ForgeOutlinedButton(
               onClick = {
@@ -912,6 +912,15 @@ fun DeveloperSetupScreen(
             }
           }
         }
+      }
+    }
+
+    item(key = "setup_security_network_profile") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        SecurityNetworkConfigCard(
+          uiState = uiState,
+          onCopied = onCopied,
+        )
       }
     }
 

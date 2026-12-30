@@ -51,7 +51,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("OTA Forge", appName)
+    assertEquals("NextOS", appName)
   }
 
   @Test
@@ -250,7 +250,7 @@ class ExampleRobolectricTest {
     assertEquals(input, fromJson)
 
     val link = ConfigShareCodec.encodeToDeepLink(input)
-    assertTrue(link.startsWith("otaforge://config?"))
+    assertTrue(link.startsWith("nextos://config?"))
     val fromLink = ConfigShareCodec.parse(link).getOrThrow()
     assertEquals(input, fromLink)
 
@@ -386,7 +386,7 @@ class ExampleRobolectricTest {
         updatedAtIso = "2026-12-13T12:00:00Z",
       )
     val parsedFeed = OtaJsonCodec.parseUserDownloadFeed(userFeedJson).getOrThrow()
-    assertEquals("otaforge.user_downloads.v1", parsedFeed.schema)
+    assertEquals("nextos.user_downloads.v1", parsedFeed.schema)
     assertEquals("lava", parsedFeed.device)
     assertEquals("in", parsedFeed.region)
     assertEquals(1, parsedFeed.packages.size)
@@ -719,10 +719,10 @@ class ExampleRobolectricTest {
       store.clearGeminiApiKey()
       store.clearGeminiBaseUrl()
 
-      var state = com.example.ui.OtaForgeUiState()
+      var state = com.example.ui.NextOsUiState()
       val emitted = mutableListOf<String>()
       val handler =
-        com.example.ui.OtaForgeAiAgentHandler(
+        com.example.ui.NextOsAiAgentHandler(
           scope = this,
           configStore = store,
           gitHubClient = com.example.data.OtaServiceLocator.gitHubClient(),

@@ -4,7 +4,7 @@ import com.example.data.model.BetaFormSchema
 import com.example.data.model.OtaV5Version
 import com.example.data.model.ReleaseChannel
 import com.example.data.network.GitHubReleasesClient
-import com.example.data.network.OTA_FORGE_USER_AGENT
+import com.example.data.network.NEXTOS_USER_AGENT
 import com.example.ui.BetaValidationResult
 import com.example.ui.OtaBetaApplicationValidator
 import org.junit.Assert.assertEquals
@@ -15,7 +15,7 @@ class ModularHelpersTest {
 
   @Test
   fun userAgentMatchesAppVersion() {
-    assertEquals("OTA-Forge-Android/${OtaV5Version.APP_VERSION_NAME}", OTA_FORGE_USER_AGENT)
+    assertEquals("NextOS-Android/${OtaV5Version.APP_VERSION_NAME}", NEXTOS_USER_AGENT)
   }
 
   @Test

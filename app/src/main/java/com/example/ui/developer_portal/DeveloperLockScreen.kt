@@ -58,7 +58,7 @@ import com.example.ui.components.ForgeOutlinedButton
 import com.example.ui.components.ForgeTextField
 import com.example.ui.components.GlowingRippleOrb
 import com.example.ui.components.LiquidGlassSurface
-import com.example.ui.components.OtaForgeBrandMark
+import com.example.ui.components.NextOsBrandMark
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
@@ -164,7 +164,7 @@ fun DeveloperLockScreen(
               isActivePulse = !isLockedOut,
               size = 54.dp,
             ) {
-              OtaForgeBrandMark(size = 36.dp)
+              NextOsBrandMark(size = 36.dp)
             }
             Column(modifier = Modifier.weight(1f)) {
               Text(

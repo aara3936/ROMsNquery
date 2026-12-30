@@ -163,7 +163,7 @@ fun OtaDiagnosticsSheet(
             val sendIntent =
               Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "OTA Forge Diagnostic Report")
+                putExtra(Intent.EXTRA_SUBJECT, "NextOS Diagnostic Report")
                 putExtra(Intent.EXTRA_TEXT, report)
               }
             context.startActivity(Intent.createChooser(sendIntent, "Share Diagnostic Report"))

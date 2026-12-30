@@ -72,36 +72,23 @@ object DevWorkspaceTokens {
   val BadgeCorner = RoundedCornerShape(6.dp)
   val PanelCorner = RoundedCornerShape(14.dp)
 
-  fun palette(isDark: Boolean): DevWorkspacePalette =
-    if (isDark) {
-      DevWorkspacePalette(
-        canvas = Color(0xFF070C16),
-        rail = Color(0xFF0C1423),
-        topBar = Color(0xFF0B1220),
-        surface = Color(0xFF10192B),
-        surfaceMuted = Color(0xFF162238),
-        hairline = Color(0xFF22314A),
-        activeTint = Color(0xFF152946),
-        activeBorder = Color(0xFF38BDF8),
-        accent = Color(0xFF38BDF8),
-        onSurface = Color(0xFFF1F5F9),
-        onSurfaceMuted = Color(0xFF94A3B8),
-      )
-    } else {
-      DevWorkspacePalette(
-        canvas = Color(0xFFF2F5FA),
-        rail = Color(0xFFFFFFFF),
-        topBar = Color(0xFFFFFFFF),
-        surface = Color(0xFFFFFFFF),
-        surfaceMuted = Color(0xFFEBF0F7),
-        hairline = Color(0xFFD2DCEB),
-        activeTint = Color(0xFFE0F2FE),
-        activeBorder = Color(0xFF0284C7),
-        accent = Color(0xFF0284C7),
-        onSurface = Color(0xFF0F172A),
-        onSurfaceMuted = Color(0xFF475569),
-      )
-    }
+  @androidx.compose.runtime.Composable
+  fun palette(isDark: Boolean): DevWorkspacePalette {
+    val cs = androidx.compose.material3.MaterialTheme.colorScheme
+    return DevWorkspacePalette(
+      canvas = cs.background,
+      rail = cs.surface,
+      topBar = cs.surface,
+      surface = cs.surface,
+      surfaceMuted = cs.surfaceVariant,
+      hairline = cs.outlineVariant,
+      activeTint = cs.primaryContainer,
+      activeBorder = cs.primary,
+      accent = cs.primary,
+      onSurface = cs.onSurface,
+      onSurfaceMuted = cs.onSurfaceVariant,
+    )
+  }
 }
 
 internal data class DevNavItemSpec(
@@ -283,7 +270,7 @@ internal fun DevWorkspaceBottomNavBar(
                         fontFamily = MonoFontFamily,
                         fontWeight = FontWeight.Bold,
                       ),
-                    color = Color(0xFF0F172A),
+                    color = Color(0xFF09090B),
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp),
                   )
                 }

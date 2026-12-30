@@ -13,7 +13,7 @@ import com.example.data.model.TrackControlState
 import com.example.data.model.OtaIndexedQueryEngine
 import com.example.data.security.SecretAndPathLeakGuard
 import com.example.domain.ManifestSyncMerger
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.i18n.AppLocale
 import com.example.ui.i18n.OtaLocalization
 import org.junit.Assert.assertEquals
@@ -47,13 +47,16 @@ class OtaV5InfrastructureTest {
 
   @Test
   fun unifiedV5VersionConstantsMatchAcrossAppAndSchema() {
-    assertEquals(5, OtaV5Version.MAJOR_VERSION)
-    assertEquals(10, OtaV5Version.SERVICE_PACK)
-    assertEquals("SP10", OtaV5Version.SERVICE_PACK_LABEL)
-    assertEquals(110, OtaV5Version.APP_VERSION_CODE)
-    assertEquals("V5(SP10)", OtaV5Version.APP_VERSION_NAME)
-    assertEquals("V5(SP10)", OtaV5Version.DISPLAY_VERSION)
-    assertEquals("V5(SP10)", OtaV5Version.RELEASE_LABEL)
+    assertEquals(1, OtaV5Version.MAJOR_VERSION)
+    assertEquals(1, OtaV5Version.SERVICE_PACK)
+    assertEquals("SP1", OtaV5Version.SERVICE_PACK_LABEL)
+    assertEquals(112, OtaV5Version.APP_VERSION_CODE)
+    assertEquals("1.1.0-canary.1", OtaV5Version.APP_VERSION_NAME)
+    assertEquals("1.1 Canary 1", OtaV5Version.SHORT_DISPLAY_VERSION)
+    assertEquals("1.1.0-canary.1", OtaV5Version.DISPLAY_VERSION)
+    assertEquals("1.1.0-canary.1", OtaV5Version.RELEASE_LABEL)
+    assertEquals("1.1.0-canary.1", OtaV5Version.formatReleaseVersion(1, 1, 0, "canary", 1))
+    assertEquals("1.1.0", OtaV5Version.formatReleaseVersion(1, 1, 0, "stable", null))
     assertEquals(
       "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
       OtaV5Version.OFFICIAL_RELEASE_SHA256,
@@ -62,7 +65,7 @@ class OtaV5InfrastructureTest {
     assertEquals(5, OtaV5Version.SCHEMA_VERSION)
     assertEquals("5.SP06", OtaV5Version.formatServicePackVersion(5, 6))
     assertEquals(506, OtaV5Version.computeVersionCode(5, 6))
-    assertEquals(OtaV5Version.DISPLAY_VERSION, OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
+    assertEquals(OtaV5Version.DISPLAY_VERSION, NextOsUiState.CURRENT_APP_UPDATE_VERSION)
   }
 
   @Test

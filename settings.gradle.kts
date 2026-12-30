@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "OTA Forge"
+rootProject.name = "NextOS"
 
 include(":app")

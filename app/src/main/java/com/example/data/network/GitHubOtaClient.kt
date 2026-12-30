@@ -1242,7 +1242,7 @@ class GitHubOtaClient(
       Request.Builder()
         .url(url)
         .header("Accept", "application/json")
-        .header("User-Agent", OTA_FORGE_USER_AGENT)
+        .header("User-Agent", NEXTOS_USER_AGENT)
     if (cacheBust) {
       requestBuilder
         .cacheControl(CacheControl.FORCE_NETWORK)
@@ -1710,7 +1710,7 @@ class GitHubOtaClient(
           Request.Builder()
             .url(url.trim())
             .head()
-            .header("User-Agent", OTA_FORGE_USER_AGENT)
+            .header("User-Agent", NEXTOS_USER_AGENT)
             .build()
         val headLength =
           runCatching {
@@ -1730,7 +1730,7 @@ class GitHubOtaClient(
         val sidecarReq =
           Request.Builder()
             .url(sidecarUrl)
-            .header("User-Agent", OTA_FORGE_USER_AGENT)
+            .header("User-Agent", NEXTOS_USER_AGENT)
             .build()
         val sidecarSha =
           runCatching {
@@ -1763,7 +1763,7 @@ class GitHubOtaClient(
         val getReq =
           Request.Builder()
             .url(url.trim())
-            .header("User-Agent", OTA_FORGE_USER_AGENT)
+            .header("User-Agent", NEXTOS_USER_AGENT)
             .build()
         probeClient.newCall(getReq).execute().use { response ->
           if (!response.isSuccessful) {
@@ -1863,7 +1863,7 @@ class GitHubOtaClient(
       Request.Builder()
         .url(url)
         .header("Accept", "application/json")
-        .header("User-Agent", OTA_FORGE_USER_AGENT)
+        .header("User-Agent", NEXTOS_USER_AGENT)
     if (authToken.isNotBlank()) {
       requestBuilder.header("Authorization", "Bearer ${authToken.trim()}")
     }
@@ -1930,7 +1930,7 @@ class GitHubOtaClient(
       .url(url)
       .header("Accept", "application/vnd.github+json")
       .header("X-GitHub-Api-Version", "2022-11-28")
-      .header("User-Agent", OTA_FORGE_USER_AGENT)
+      .header("User-Agent", NEXTOS_USER_AGENT)
       .apply {
         if (forceNetwork) {
           cacheControl(CacheControl.FORCE_NETWORK)

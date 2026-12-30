@@ -20,7 +20,7 @@ import com.example.data.model.SafeJsonGuard
 import com.example.data.network.GitHubOtaClient
 import com.example.data.security.SecureConfigStore
 import com.example.domain.ManifestSyncMerger
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -177,7 +177,7 @@ class OtaV5Phase34HardeningTest {
     val cleanGate = FailClosedIntegrityGate.checkReleasePublish(cleanJson, listOf(sampleRelease()))
     assertTrue(cleanGate.allowed)
 
-    val leakedJson = cleanJson.replace("ForgeOS", "ghp_1234567890abcdefghijklmnop")
+    val leakedJson = cleanJson.replace("NextOS", "ghp_1234567890abcdefghijklmnop")
     val secretGate = FailClosedIntegrityGate.checkReleasePublish(leakedJson, listOf(sampleRelease()))
     assertFalse(secretGate.allowed)
     assertTrue(secretGate.blockers.any { it.contains("Secret", ignoreCase = true) })
@@ -257,10 +257,10 @@ class OtaV5Phase34HardeningTest {
         explicitSecrets = listOf("ghp_1234567890abcdefghijklmnop"),
       )
     assertNotNull(bundle)
-    assertTrue(bundle.contains("otaforge.diagnostic_bundle.v5"))
+    assertTrue(bundle.contains("nextos.diagnostic_bundle.v5"))
     assertFalse(bundle.contains("ghp_1234567890"))
     assertFalse(bundle.contains("user@example.com"))
     assertFalse(bundle.contains("releases/x10"))
-    assertEquals(false, OtaForgeUiState().buildSyncContract().userDownloadsRequirePat)
+    assertEquals(false, NextOsUiState().buildSyncContract().userDownloadsRequirePat)
   }
 }

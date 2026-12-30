@@ -1100,7 +1100,7 @@ object OtaJsonCodec {
         .sorted()
     val root =
       JSONObject().apply {
-        put("schema", "otaforge.beta_applications.v2")
+        put("schema", "nextos.beta_applications.v2")
         if (updatedAtIso.isNotBlank()) put("updated_at", updatedAtIso)
         put("track_controls", ctrlArr)
         put("beta_form_schema", betaFormSchemaToJson(bundle.betaFormSchema))

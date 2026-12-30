@@ -149,7 +149,7 @@ class AutomatedOtaReleaseCheckTest {
           packageType = PackageType.FULL,
           androidVersion = "15",
           securityPatch = "2026-12-05",
-          romVersion = "ForgeOS 3.3 (Auto Test)",
+          romVersion = "NextOS 1.0 (Auto Test)",
           rolloutSlab = RolloutSlab(0, 100),
           batteryMinPercent = 10,
           networkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
@@ -171,7 +171,7 @@ class AutomatedOtaReleaseCheckTest {
           packageType = PackageType.INCREMENTAL,
           androidVersion = "15",
           securityPatch = "2026-12-05",
-          romVersion = "ForgeOS 3.3 (Auto Test)",
+          romVersion = "NextOS 1.0 (Auto Test)",
           rolloutSlab = RolloutSlab(0, 100),
           batteryMinPercent = 10,
           networkPolicy = NetworkPolicy.WIFI_AND_CELLULAR,
@@ -289,29 +289,34 @@ class AutomatedOtaReleaseCheckTest {
       if (File(it, "releases").exists()) it else it.parentFile!!
     }
     val regFile = File(root, "releases/registry.json")
-    val (_, regRegions) = OtaJsonCodec.parseRegistry(regFile.readText()).getOrThrow()
-    val regRegionCodes = regRegions.map { it.code }.toSet()
+    val (regDevices, regRegions) = OtaJsonCodec.parseRegistry(regFile.readText()).getOrThrow()
+    // Clean slate registry may intentionally be empty; when populated, verify manifest/feed sync.
 
-    val regionsToCheck = listOf("in", "pk", "global", "eu", "apac", "mea")
-    for (region in regionsToCheck) {
-      assertTrue("Region '$region' must be registered in releases/registry.json", region in regRegionCodes)
+    for (device in regDevices) {
+      for (region in regRegions.filter { it.isActive }) {
+        val mgmtFile = File(root, "releases/${device.codename}/${region.code}.json")
+        val feedFile = File(root, "releases/downloads/${device.codename}/${region.code}.json")
+        if (!mgmtFile.exists() && !feedFile.exists()) continue
+        assertTrue("Manifest missing for ${device.codename}/${region.code}", mgmtFile.exists())
+        assertTrue("Download feed missing for ${device.codename}/${region.code}", feedFile.exists())
 
-      val mgmt = OtaJsonCodec.parseReleases(File(root, "releases/lava/$region.json").readText()).getOrThrow()
-      val feedRaw = File(root, "releases/downloads/lava/$region.json").readText()
-      val feed = OtaJsonCodec.parseUserDownloadFeed(feedRaw).getOrThrow()
-      val downloadableInMgmt = mgmt.filter { OtaJsonCodec.isUserDownloadAvailable(it) }.map { it.releaseId }.toSet()
-      val inFeed = feed.packages.map { it.releaseId }.toSet()
+        val mgmt = OtaJsonCodec.parseReleases(mgmtFile.readText()).getOrThrow()
+        val feedRaw = feedFile.readText()
+        val feed = OtaJsonCodec.parseUserDownloadFeed(feedRaw).getOrThrow()
+        val downloadableInMgmt = mgmt.filter { OtaJsonCodec.isUserDownloadAvailable(it) }.map { it.releaseId }.toSet()
+        val inFeed = feed.packages.map { it.releaseId }.toSet()
 
-      assertEquals("Manifest and user download feed must be in sync for lava/$region", downloadableInMgmt, inFeed)
-      assertTrue("Quarantined placeholder/non-ROM entries must not be downloadable for lava/$region", downloadableInMgmt.isEmpty())
-      assertEquals(
-        "Feed package_count must match packages size for lava/$region",
-        feed.packages.size,
-        org.json.JSONObject(feedRaw).getInt("package_count"),
-      )
-
-      val res = OtaResolver.resolve(mgmt, device = "lava", region = region, currentIncremental = "100", clientBucket = 50)
-      assertTrue("Quarantined lava/$region must resolve to BuildHalted, got $res", res is UpdateResolution.BuildHalted)
+        assertEquals(
+          "Manifest and user download feed must be in sync for ${device.codename}/${region.code}",
+          downloadableInMgmt,
+          inFeed,
+        )
+        assertEquals(
+          "Feed package_count must match packages size for ${device.codename}/${region.code}",
+          feed.packages.size,
+          org.json.JSONObject(feedRaw).getInt("package_count"),
+        )
+      }
     }
   }
 

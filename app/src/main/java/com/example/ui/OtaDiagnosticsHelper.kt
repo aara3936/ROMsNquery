@@ -10,13 +10,13 @@ import com.example.domain.UpdateResolution
 import java.util.Locale
 
 /**
- * Pure helper extracted from OtaForgeViewModel for secret/PII-masked diagnostic report generation
+ * Pure helper extracted from NextOsViewModel for secret/PII-masked diagnostic report generation
  * and Admin Phone Test diagnostic logging.
  */
 internal object OtaDiagnosticsHelper {
 
   fun buildRedactedReport(
-    state: OtaForgeUiState,
+    state: NextOsUiState,
     logger: OtaDiagnosticLogger,
   ): String =
     logger.formatReport(
@@ -40,7 +40,7 @@ internal object OtaDiagnosticsHelper {
     )
 
   fun recordAdminPhoneTest(
-    state: OtaForgeUiState,
+    state: NextOsUiState,
     logger: OtaDiagnosticLogger,
     rawDevice: String,
     resolvedDevice: String,

@@ -1,0 +1,62 @@
+{
+  "schema_version": 5,
+  "product": {
+    "name": "NextOS",
+    "tagline": "Clean OS System Updater & Release Studio",
+    "version_name": "1.1.0-canary.1",
+    "version_code": 112,
+    "service_pack": 1,
+    "official_release_sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076"
+  },
+  "repository": {
+    "default_branch": "main",
+    "registry_path": "releases/registry.json",
+    "applications_path": "releases/applications.json",
+    "manifests_pattern": "releases/{device}/{region}.json",
+    "downloads_pattern": "releases/downloads/{device}/{region}.json"
+  },
+  "security": {
+    "https_only_downloads": true,
+    "sha256_required": true,
+    "battery_floor_percent": 30,
+    "fail_closed_publish_gate": true,
+    "encrypted_local_store": "nextos_prefs"
+  },
+  "theme": {
+    "name": "NextOS Clean Matte",
+    "default_style": "monochrome",
+    "ui_styles": ["monochrome", "one_ui", "hyper"],
+    "dark": {
+      "canvas": "#000000",
+      "surface": "#121214",
+      "surface_variant": "#1C1C1F",
+      "primary": "#FFFFFF",
+      "secondary": "#A1A1AA"
+    },
+    "light": {
+      "canvas": "#F5F5F7",
+      "surface": "#FFFFFF",
+      "surface_variant": "#EEEEF1",
+      "primary": "#111114",
+      "secondary": "#52525B"
+    },
+    "fonts": {
+      "display": "Space Grotesk",
+      "body": "Inter",
+      "mono": "JetBrains Mono",
+      "urdu": "Noto Nastaliq Urdu",
+      "chinese": "Noto Sans SC"
+    }
+  },
+  "ai": {
+    "endpoint": "https://generativelanguage.googleapis.com",
+    "default_mode": "AUTO",
+    "default_model": "gemini-3.5-flash-lite",
+    "models": [
+      { "id": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flashlight", "role": "default_fast" },
+      { "id": "gemini-4-hydrogen", "label": "Gemini 4 Hydrogen", "role": "balanced_reasoning" },
+      { "id": "gemini-4-helium", "label": "Gemini 4 Helium", "role": "deep_analysis" }
+    ]
+  },
+  "locales": ["en", "ur", "zh"]
+}

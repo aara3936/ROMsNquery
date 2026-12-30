@@ -8,10 +8,13 @@ import org.json.JSONObject
 
 object ConfigShareCodec {
 
+  const val DEEP_LINK_SCHEME = "nextos"
+  private const val LEGACY_DEEP_LINK_SCHEME = "otaforge"
+
   fun encodeToJson(config: ShareableOtaConfig): String {
     val obj =
       JSONObject().apply {
-        put("format", "otaforge-share-v1")
+        put("format", "nextos-share-v1")
         put("owner", config.owner.trim())
         put("repo", config.repo.trim())
         put("branch", config.branch.trim().ifEmpty { "main" })
@@ -28,7 +31,7 @@ object ConfigShareCodec {
   fun encodeToDeepLink(config: ShareableOtaConfig): String {
     fun enc(v: String): String = URLEncoder.encode(v.trim(), "UTF-8")
     val base =
-      "otaforge://config?owner=${enc(config.owner)}&repo=${enc(config.repo)}" +
+      "$DEEP_LINK_SCHEME://config?owner=${enc(config.owner)}&repo=${enc(config.repo)}" +
         "&branch=${enc(config.branch.ifBlank { "main" })}" +
         "&root=${enc(config.dataRoot.ifBlank { "releases" })}" +
         "&device=${enc(config.device.lowercase())}" +
@@ -40,12 +43,16 @@ object ConfigShareCodec {
     }
   }
 
+  private fun isSupportedDeepLink(value: String): Boolean =
+    value.startsWith("$DEEP_LINK_SCHEME://", ignoreCase = true) ||
+      value.startsWith("$LEGACY_DEEP_LINK_SCHEME://", ignoreCase = true)
+
   fun parse(rawInput: String): Result<ShareableOtaConfig> = runCatching {
     val trimmed = rawInput.trim()
-    require(trimmed.isNotEmpty()) { "Paste an otaforge://config link or JSON share snippet." }
-    if (trimmed.startsWith("otaforge://", ignoreCase = true)) {
+    require(trimmed.isNotEmpty()) { "Paste a nextos://config link or JSON share snippet." }
+    if (isSupportedDeepLink(trimmed)) {
       val query = trimmed.substringAfter("?", "")
-      require(query.isNotEmpty()) { "Missing query parameters in otaforge:// link." }
+      require(query.isNotEmpty()) { "Missing query parameters in NextOS share link." }
       val params =
         query.split("&").mapNotNull { part ->
           val idx = part.indexOf('=')
@@ -94,7 +101,7 @@ object ConfigShareCodec {
 
   fun parseAndroidUri(uri: Uri?): Result<ShareableOtaConfig>? {
     val raw = uri?.toString() ?: return null
-    if (!raw.startsWith("otaforge://", ignoreCase = true)) return null
+    if (!isSupportedDeepLink(raw)) return null
     return parse(raw)
   }
 }

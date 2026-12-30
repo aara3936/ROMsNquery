@@ -102,31 +102,31 @@ private object EditorialReaderTokens {
   fun paletteFor(isDark: Boolean): EditorialReaderPalette =
     if (isDark) {
       EditorialReaderPalette(
-        paperBg = Color(0xFF0B111E),
-        mastheadBg = Color(0xFF0F172A),
-        sheetSurface = Color(0xFF131C31),
-        ruleLine = Color(0xFF25324C),
-        inkPrimary = Color(0xFFF1F5F9),
-        inkSecondary = Color(0xFFB4C2D6),
-        accent = Color(0xFF38BDF8),
-        onAccent = Color(0xFF061321),
-        chipSelectedBg = Color(0xFF38BDF8).copy(alpha = 0.18f),
-        chipIdleBg = Color(0xFF162038),
-        progressTrack = Color(0xFF1E293B),
+        paperBg = Color(0xFF000000),
+        mastheadBg = Color(0xFF0E0E10),
+        sheetSurface = Color(0xFF141416),
+        ruleLine = Color(0xFF26262A),
+        inkPrimary = Color(0xFFF5F5F7),
+        inkSecondary = Color(0xFF9A9AA2),
+        accent = Color(0xFFFFFFFF),
+        onAccent = Color(0xFF09090B),
+        chipSelectedBg = Color(0xFFFFFFFF).copy(alpha = 0.14f),
+        chipIdleBg = Color(0xFF1C1C1F),
+        progressTrack = Color(0xFF27272A),
       )
     } else {
       EditorialReaderPalette(
-        paperBg = Color(0xFFFAFBFD),
+        paperBg = Color(0xFFF5F5F7),
         mastheadBg = Color(0xFFFFFFFF),
-        sheetSurface = Color(0xFFF3F6FA),
-        ruleLine = Color(0xFFD5DFEC),
-        inkPrimary = Color(0xFF0F172A),
-        inkSecondary = Color(0xFF475569),
-        accent = Color(0xFF0284C7),
+        sheetSurface = Color(0xFFFFFFFF),
+        ruleLine = Color(0xFFE5E5EA),
+        inkPrimary = Color(0xFF111114),
+        inkSecondary = Color(0xFF63636B),
+        accent = Color(0xFF111114),
         onAccent = Color(0xFFFFFFFF),
-        chipSelectedBg = Color(0xFF0284C7).copy(alpha = 0.12f),
-        chipIdleBg = Color(0xFFEEF2F7),
-        progressTrack = Color(0xFFDCE5F0),
+        chipSelectedBg = Color(0xFF111114).copy(alpha = 0.10f),
+        chipIdleBg = Color(0xFFEEEEF1),
+        progressTrack = Color(0xFFDCDCE2),
       )
     }
 }
@@ -223,7 +223,7 @@ fun OtaGuideDialog(
         number = "04",
         topic = EditorialChapterTopic.WORKFLOW,
         kicker = "BUILD • WORKSPACE 3",
-        accent = Color(0xFF818CF8),
+        accent = palette.accent,
         title = "Authoring Release Packages",
         summary = "Prepare Incremental or Full packages with verified HTTPS links and SHA-256 checksums.",
         points = listOf(
@@ -275,7 +275,7 @@ fun OtaGuideDialog(
         number = "08",
         topic = EditorialChapterTopic.WORKFLOW,
         kicker = "LOGS & ASSISTANT • WORKSPACE 7",
-        accent = Color(0xFF818CF8),
+        accent = palette.accent,
         title = "Masked Diagnostics & Release Assistant",
         summary = "Review root-cause verdicts inside Developer Workspace while keeping secrets redacted.",
         points = listOf(

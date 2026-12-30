@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,12 +59,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.OtaV5Version
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusEmerald
-import com.example.ui.theme.StatusViolet
 import com.example.ui.theme.forgeSnappySpring
 
 data class WhatsNewEntry(
@@ -73,101 +74,40 @@ data class WhatsNewEntry(
   val highlights: List<String>,
 )
 
+data class LegacyComparisonRow(
+  val area: String,
+  val nextOs: String,
+  val previous: String,
+)
+
 object AppChangelog {
   val entries: List<WhatsNewEntry> =
     listOf(
       WhatsNewEntry(
         version = OtaV5Version.RELEASE_LABEL,
-        title = "Build 110 — 5-Tab Developer Redesign & Smart AI Routing",
-        badge = "LATEST",
+        title = "NextOS 1.1.0-canary.1 — Clean Launch",
+        badge = "NEXTOS",
         accent = Color(0xFF10B981),
         highlights =
           listOf(
-            "Updated internal versionCode to 110 and external release label to V5(SP10) across the app, changelogs, and feeds.",
-            "Redesigned Developer Mode into 5 clear tabs (Releases, Devices, Beta, Check, Hub) with a thumb-friendly bottom bar on phones, collapsible side rail with tap ripples on tablets, and EN / Urdu (RTL) / Chinese labels.",
-            "Grouped Build & Rollout under Releases and Sync, Logs & AI Helper under Hub, with a clean phone top-bar overflow menu so actions never crowd.",
-            "Fixed AI Mode to use the official Gemini API endpoint by default (no backend URL needed) and removed unexpected model switching.",
-            "Added Gemini 3.5 Flashlight (default), Gemini 4 Hydrogen, and Gemini 4 Helium with Auto / Manual routing and live working-model status badges.",
+            "Clean, calm NextOS interface inspired by flagship OS updaters with zero visual clutter and instant Day/Dark mode plus switchable UI styles (Classic, One UI, Emerald).",
+            "Clean slate registry: removed all legacy device and region JSON presets so you start strictly with your own targets.",
+            "Hardened security layer: AES-GCM Keystore encryption (nextos_pat_aes_key), updated backup exclusions (nextos_prefs), HTTPS-only + SHA-256 enforcement, and fail-closed JSON validation.",
+            "5-tab Developer Studio (Releases, Devices, Beta, Check, Hub) with phone bottom nav, collapsible tablet rail, and overflow menu.",
+            "Smart AI Studio defaulting directly to the official Gemini endpoint with Gemini 3.5 Flashlight (default), Gemini 4 Hydrogen, and Gemini 4 Helium plus Auto/Manual routing.",
+            "Added in-app About NextOS panel with verified signature, security architecture checklist, and one-tap summary copy.",
           ),
       ),
-      WhatsNewEntry(
-        version = "v5(SP6)",
-        title = "Build 109 — Safety Checks, Lightweight Scheduling & Modular Core",
-        badge = "PRIOR",
-        accent = Color(0xFF22D3EE),
-        highlights =
-          listOf(
-            "Updated internal versionCode to 109 and external release label to 5(SP6) across the app, dialogs, and feeds.",
-            "Added Wi-Fi-only download toggle, direct-to-System-Update startup option, and battery-aware 6h / 12h / 24h background check scheduler.",
-            "Added User Portal Free Storage check, Current → Target build diff hero strip, privacy-safe Status Summary copy, and full EN / Urdu (RTL) / Chinese dialogs.",
-            "Added Developer Workspace KPI & GitHub Sync status bar, Pending Beta rail badge, Pre-Publish Readiness Gate, and human-readable Pending Push diff summary.",
-            "Modularized GitHub Releases/Telemetry, redacted diagnostics, and Beta Type A validation (now enforcing allowedRegionsCsv).",
-          ),
-      ),
-      WhatsNewEntry(
-        version = "v5.SP05",
-        title = "Total Rebuild — Built-In Beta Service & Verified Signature",
-        badge = "PRIOR",
-        accent = Color(0xFF38BDF8),
-        highlights =
-          listOf(
-            "Service Pack v5.SP05 (versionCode 505) with embedded verified SHA-256 build signature.",
-            "Instant Developer-to-/user live toggles: opening Early Access or Closed Beta takes effect immediately without waiting for manual GitHub push.",
-            "Two-mode Closed Beta: Type A (Application-Gated with visual custom-field Form Builder & zero raw JSON) and Type B (Direct Release Gate).",
-            "Rebuilt full-width Developer workspace rail covering Sync/Publish, Devices & Regions, Beta Service, Releases, Query & Checker, and embedded masked Logs.",
-            "Reflowed /user into 4 crisp blocks with unified 30% Battery + SHA-256 integrity panel, copyable signature, and right-aligned toggle columns.",
-            "Rebuilt Required Reading editorial reader with live scroll reading progress bar and full EN / Urdu (RTL) / Chinese typography.",
-          ),
-      ),
-      WhatsNewEntry(
-        version = "v5.SP3",
-        title = "Workspace Shell & Editorial Reader",
-        badge = "PRIOR",
-        accent = Color(0xFF56CCF2),
-        highlights =
-          listOf(
-            "Replaced legacy floating Developer bars with a dedicated full-width workspace shell and fixed navigation rail.",
-            "Rebuilt Required Reading from scratch as an editorial reader with scroll-driven progress tracking.",
-            "Consolidated User Portal layout into four responsive sections with zero duplicate language selectors.",
-          ),
-      ),
-      WhatsNewEntry(
-        version = "v5.SP2",
-        title = "Service Pack 2 — Polish, Coherence & Clarity",
-        badge = "PRIOR",
-        accent = Color(0xFF56CCF2),
-        highlights =
-          listOf(
-            "Track mismatch banner in User Portal offers a one-tap switch when Closed Beta or Early Access has active builds.",
-            "Read-Only mode clarity: when no token is saved, top-bar Push switches to Export Patch (JSON clipboard).",
-            "Opaque modal & menu surfaces eliminate bleed-through; pinned header/footer prevents bottom clipping on compact screens.",
-            "Authoritative Upgrade Path checks flag missing Full ROM (*) fallbacks with unified commit validation.",
-          ),
-      ),
-      WhatsNewEntry(
-        version = "v5.0",
-        title = "Unified v5 Architecture & Hardened Lock",
-        badge = "PRIOR",
-        accent = StatusViolet,
-        highlights =
-          listOf(
-            "Unified v5 versioning and frozen runtime configuration across app, schemas, cache migration, and release feeds.",
-            "PAT-free public downloads: User Portal checks and downloads work with zero token.",
-            "True permanent purge for devices, regions, and manifests with persistent tombstones and zero zombie resurrection.",
-            "Localization & RTL support for English, Urdu (RTL), and Simplified Chinese.",
-          ),
-      ),
-      WhatsNewEntry(
-        version = "v1.4",
-        title = "Privacy & Diagnostic Isolation",
-        badge = "PRIOR",
-        accent = StatusEmerald,
-        highlights =
-          listOf(
-            "Developer-only masked Live Logs & Root Cause diagnostics kept strictly out of the User Portal.",
-            "SHA-256 verification and 30% battery floor enforced before every package export or install.",
-          ),
-      ),
+    )
+
+  /** Minimal legacy comparison section (~0.5% reference) showing what changed from OTA Forge to NextOS. */
+  val legacyComparison: List<LegacyComparisonRow> =
+    listOf(
+      LegacyComparisonRow("Identity & UI", "Clean matte NextOS, switchable Classic/One UI/Emerald", "OTA Forge glass theme"),
+      LegacyComparisonRow("Security & Storage", "nextos_prefs, nextos_pat_aes_key, strict backup rules", "Legacy prefs & older rules"),
+      LegacyComparisonRow("Links & Schemas", "nextos://config & nextos.* schemas", "Legacy otaforge.* schemas"),
+      LegacyComparisonRow("Workspace", "5 clear tabs + About panel + clean device slate", "7 top pills + preloaded devices"),
+      LegacyComparisonRow("AI Studio", "Official endpoint default, 3 models, Auto/Manual", "Manual URL & forced fallback"),
     )
 }
 
@@ -229,6 +169,7 @@ fun WhatsNewSideButton(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WhatsNewDialog(
   onDismiss: (dontShowAgain: Boolean) -> Unit,
@@ -254,13 +195,8 @@ fun WhatsNewDialog(
       label = "whats_new_alpha",
     )
 
-  val isDarkBackdrop = MaterialTheme.colorScheme.surface.luminance() < 0.45f
-  val modalSurfaceColor =
-    if (isDarkBackdrop) Color(0xFF0B1324).copy(alpha = 0.98f)
-    else Color(0xFFF8FAFF).copy(alpha = 0.99f)
-  val modalBorderColor =
-    if (isDarkBackdrop) Color.White.copy(alpha = 0.16f)
-    else Color(0xFF0F172A).copy(alpha = 0.14f)
+  val modalSurfaceColor = MaterialTheme.colorScheme.surface
+  val modalBorderColor = MaterialTheme.colorScheme.outline
 
   Dialog(
     onDismissRequest = { onDismiss(dontShowAgain) },
@@ -389,11 +325,38 @@ fun WhatsNewDialog(
           }
         }
 
+        var activeFilter by remember { mutableStateOf("All") }
+        val filters = listOf("All", "Security", "UI", "Workspace", "AI")
+
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth().testTag("whats_new_filter_row"),
+        ) {
+          filters.forEach { f ->
+            ForgeFilterChip(
+              selected = activeFilter == f,
+              onClick = { activeFilter = f },
+              label = { Text(f) },
+            )
+          }
+        }
+
         Column(
           modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           AppChangelog.entries.forEach { entry ->
+            val filteredHighlights =
+              remember(entry, activeFilter) {
+                when (activeFilter) {
+                  "Security" -> entry.highlights.filter { it.contains("security", true) || it.contains("SHA-256", true) || it.contains("Keystore", true) || it.contains("backup", true) || it.contains("signature", true) }
+                  "UI" -> entry.highlights.filter { it.contains("Clean OS", true) || it.contains("icon", true) || it.contains("theme", true) || it.contains("typography", true) || it.contains("About", true) }
+                  "Workspace" -> entry.highlights.filter { it.contains("tab", true) || it.contains("registry", true) || it.contains("Device", true) || it.contains("Developer", true) }
+                  "AI" -> entry.highlights.filter { it.contains("AI", true) || it.contains("Gemini", true) }
+                  else -> entry.highlights
+                }.ifEmpty { entry.highlights }
+              }
             val cardAccent = if (entry.badge == "LATEST") MaterialTheme.colorScheme.primary else entry.accent
             Surface(
               shape = ForgeShapeTokens.Medium,
@@ -418,7 +381,7 @@ fun WhatsNewDialog(
                   )
                   StatusBadge(text = entry.badge, color = cardAccent)
                 }
-                entry.highlights.forEach { line ->
+                filteredHighlights.forEach { line ->
                   Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top,
@@ -435,6 +398,51 @@ fun WhatsNewDialog(
                       modifier = Modifier.weight(1f),
                     )
                   }
+                }
+              }
+            }
+          }
+
+          // Compact Difference Section: NextOS vs. Legacy OTA Forge
+          Surface(
+            shape = ForgeShapeTokens.Medium,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+            modifier = Modifier.fillMaxWidth().testTag("whats_new_legacy_diff_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = "NextOS vs. Legacy (OTA Forge)",
+                  style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                StatusBadge(text = "DIFF", color = MaterialTheme.colorScheme.secondary)
+              }
+              AppChangelog.legacyComparison.forEach { row ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = row.area,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                  )
+                  Text(
+                    text = "NextOS: ${row.nextOs}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = "Before: ${row.previous}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
                 }
               }
             }

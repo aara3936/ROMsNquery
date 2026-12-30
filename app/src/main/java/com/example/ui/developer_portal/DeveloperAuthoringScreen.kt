@@ -62,7 +62,7 @@ import com.example.domain.OtaResolver
 import com.example.domain.UpdateResolution
 import com.example.ui.DeltaChainValidation
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.EmptyStatePanel
@@ -89,7 +89,7 @@ import com.example.util.Formatters
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperAuthoringScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   pathMatrices: List<DeviceRegionPathMatrix>,
   chainValidations: List<DeltaChainValidation>,
   onSelectBuilderDevice: (String) -> Unit = {},

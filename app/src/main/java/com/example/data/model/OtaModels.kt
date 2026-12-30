@@ -171,7 +171,7 @@ data class OtaRelease(
   val packageType: PackageType,
   val androidVersion: String = "15",
   val securityPatch: String = "2026-12-05",
-  val romVersion: String = "ForgeOS 3.2",
+  val romVersion: String = "NextOS 1.0",
   val buildType: BuildType = BuildType.USER,
   val rolloutSlab: RolloutSlab = RolloutSlab(),
   val scheduleMode: ScheduleMode = ScheduleMode.IMMEDIATE,
@@ -545,7 +545,7 @@ data class UserDownloadFeed(
   val packages: List<UserDownloadPackage> = emptyList(),
 ) {
   companion object {
-    const val USER_DOWNLOAD_SCHEMA_V1 = "otaforge.user_downloads.v1"
+    const val USER_DOWNLOAD_SCHEMA_V1 = "nextos.user_downloads.v1"
   }
 }
 

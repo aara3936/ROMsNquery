@@ -1,122 +1,12 @@
 {
-  "schema": "otaforge.beta_applications.v2",
-  "updated_at": "2026-12-29T12:37:37Z",
-  "track_controls": [
-    {
-      "device": "clx1",
-      "region": "global",
-      "early_access": {
-        "enabled": true,
-        "published": true,
-        "locked": false
-      },
-      "closed_beta": {
-        "enabled": false,
-        "published": true,
-        "locked": true,
-        "open_mode": true,
-        "allowlist": []
-      },
-      "updated_at": "2026-12-29T12:35:58Z"
-    },
-    {
-      "device": "clx1",
-      "region": "in",
-      "early_access": {
-        "enabled": true,
-        "published": true,
-        "locked": false
-      },
-      "closed_beta": {
-        "enabled": true,
-        "published": true,
-        "locked": false,
-        "open_mode": false,
-        "allowlist": []
-      },
-      "updated_at": "2026-12-29T12:34:33Z"
-    },
-    {
-      "device": "hnnic-m1",
-      "region": "in",
-      "early_access": {
-        "enabled": true,
-        "published": true,
-        "locked": false
-      },
-      "closed_beta": {
-        "enabled": false,
-        "published": false,
-        "locked": true,
-        "open_mode": false,
-        "allowlist": []
-      },
-      "updated_at": "2026-12-28T12:03:06Z"
-    },
-    {
-      "device": "x10",
-      "region": "gl",
-      "early_access": {
-        "enabled": true,
-        "published": true,
-        "locked": false
-      },
-      "closed_beta": {
-        "enabled": true,
-        "published": false,
-        "locked": true,
-        "open_mode": false,
-        "allowlist": []
-      },
-      "updated_at": "2026-12-22T12:36:44Z"
-    }
-  ],
+  "schema": "nextos.beta_applications.v2",
+  "updated_at": "2026-12-30T00:00:00Z",
+  "track_controls": [],
   "beta_form_schema": {
     "title": "Closed Beta Application",
-    "subtitle": "Complete this short form to request Closed Beta access.",
-    "require_device": true,
-    "require_region": true,
-    "show_current_build": true,
-    "require_current_build": true,
-    "show_name": true,
-    "require_name": true,
-    "show_contact": true,
-    "require_contact": true,
-    "contact_label": "Email or Tester Handle (Optional if either provided)",
-    "show_note": true,
-    "require_note": true,
-    "note_label": "Must assume",
-    "consent_text": "I understand Closed Beta software is pre-release and downloads follow track access rules.",
-    "require_consent": true,
-    "updated_at": "2026-12-29T12:36:10Z"
+    "subtitle": "Complete this short form to request NextOS Closed Beta access.",
+    "consent_text": "I agree to install pre-release software at my own risk and report bugs responsibly.",
+    "fields": []
   },
-  "deleted_ids": [
-    "a6x",
-    "in",
-    "poco_c71"
-  ],
-  "tombstones": [
-    {
-      "id": "in",
-      "type": "region",
-      "label": "IN",
-      "deleted_at": "2026-12-28T07:26:55Z",
-      "synced_to_repo": true
-    },
-    {
-      "id": "poco_c71",
-      "type": "device",
-      "label": "POCO C71 (poco_c71)",
-      "deleted_at": "2026-12-23T15:12:10Z",
-      "synced_to_repo": true
-    },
-    {
-      "id": "a6x",
-      "type": "device",
-      "label": "A6X (a6x)",
-      "deleted_at": "2026-12-23T15:12:08Z",
-      "synced_to_repo": true
-    }
-  ],
   "applications": []
 }

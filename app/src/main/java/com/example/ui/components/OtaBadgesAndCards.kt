@@ -84,16 +84,15 @@ import com.example.ui.theme.forgeExpandEnter
 import com.example.ui.theme.forgeSnappySpring
 
 /**
- * Crisp geometric brand mark matching ROMsNquery's standalone SVG emblem:
- * layered dark-glass tile containing concentric OTA signal rings and a precision signal spark.
+ * Crisp minimal NextOS geometric mark matching flagship OS updater restraint.
  */
 @Composable
-fun OtaForgeBrandMark(
+fun NextOsBrandMark(
   modifier: Modifier = Modifier,
   size: Dp = 40.dp,
   onClick: (() -> Unit)? = null,
 ) {
-  val corner = size * 0.30f
+  val corner = size * 0.28f
   val reducedMotion = LocalPrefersReducedMotion.current
   val interactionSource = remember { MutableInteractionSource() }
   val isPressed by interactionSource.collectIsPressedAsState()
@@ -131,113 +130,42 @@ fun OtaForgeBrandMark(
           },
         ),
     shape = RoundedCornerShape(corner),
-    color = Color(0xFF0A1324),
-    border =
-      BorderStroke(
-        width = 1.dp,
-        brush =
-          Brush.linearGradient(
-            colors =
-              listOf(
-                Color.White.copy(alpha = 0.52f),
-                Color(0xFF56CCF2).copy(alpha = 0.65f),
-                Color(0xFF8F9BFA).copy(alpha = 0.55f),
-              ),
-          ),
-      ),
+    color = MaterialTheme.colorScheme.primary,
+    contentColor = MaterialTheme.colorScheme.onPrimary,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     tonalElevation = 0.dp,
   ) {
-    Canvas(modifier = Modifier.size(size).padding(size * 0.14f)) {
+    val markColor = MaterialTheme.colorScheme.onPrimary
+    Canvas(modifier = Modifier.size(size).padding(size * 0.22f)) {
       val w = this.size.width
       val h = this.size.height
       if (w <= 1f || h <= 1f) return@Canvas
-      val cx = w / 2f
-      val cy = h / 2f
-      val strokePx = (w * 0.085f).coerceAtLeast(1.5f)
+      val strokePx = (w * 0.20f).coerceAtLeast(2f)
+      val leftX = w * 0.18f
+      val rightX = w * 0.82f
+      val topY = h * 0.14f
+      val bottomY = h * 0.86f
 
-      // Upper specular glass catch-light
-      drawRoundRect(
-        brush =
-          Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),
-          ),
-        topLeft = Offset.Zero,
-        size = Size(w, h * 0.45f),
-        cornerRadius = CornerRadius(w * 0.22f, w * 0.22f),
+      drawLine(
+        color = markColor,
+        start = Offset(leftX, topY),
+        end = Offset(rightX, bottomY),
+        strokeWidth = strokePx * 0.90f,
+        cap = StrokeCap.Round,
       )
-
-      // Subtle atmospheric center glow
-      drawCircle(
-        brush =
-          Brush.radialGradient(
-            colors = listOf(Color(0xFF56CCF2).copy(alpha = 0.28f), Color.Transparent),
-            center = Offset(cx, cy),
-            radius = w * 0.52f,
-          ),
-        radius = w * 0.52f,
-        center = Offset(cx, cy),
+      drawLine(
+        color = markColor,
+        start = Offset(leftX, topY),
+        end = Offset(leftX, bottomY),
+        strokeWidth = strokePx,
+        cap = StrokeCap.Round,
       )
-
-      // Outer layered OTA ring (two opposing orbital arcs for modern geometric balance)
-      val outerPad = w * 0.06f
-      val outerSize = Size(w - outerPad * 2f, h - outerPad * 2f)
-      drawArc(
-        brush =
-          Brush.linearGradient(
-            colors = listOf(Color(0xFF56CCF2), Color(0xFF8F9BFA)),
-          ),
-        startAngle = -142f,
-        sweepAngle = 212f,
-        useCenter = false,
-        topLeft = Offset(outerPad, outerPad),
-        size = outerSize,
-        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-      )
-      drawArc(
-        color = Color(0xFF8F9BFA).copy(alpha = 0.48f),
-        startAngle = 92f,
-        sweepAngle = 104f,
-        useCenter = false,
-        topLeft = Offset(outerPad, outerPad),
-        size = outerSize,
-        style = Stroke(width = strokePx * 0.78f, cap = StrokeCap.Round),
-      )
-
-      // Inner crisp signal arc
-      val innerPad = w * 0.23f
-      val innerSize = Size(w - innerPad * 2f, h - innerPad * 2f)
-      drawArc(
-        color = Color(0xFFF8FAFC).copy(alpha = 0.30f),
-        startAngle = -55f,
-        sweepAngle = 190f,
-        useCenter = false,
-        topLeft = Offset(innerPad, innerPad),
-        size = innerSize,
-        style = Stroke(width = strokePx * 0.65f, cap = StrokeCap.Round),
-      )
-
-      // Center precision signal spark (4-point geometric star)
-      val outerR = w * 0.23f
-      val innerR = w * 0.08f
-      val spark =
-        Path().apply {
-          moveTo(cx, cy - outerR)
-          lineTo(cx + innerR, cy - innerR)
-          lineTo(cx + outerR, cy)
-          lineTo(cx + innerR, cy + innerR)
-          lineTo(cx, cy + outerR)
-          lineTo(cx - innerR, cy + innerR)
-          lineTo(cx - outerR, cy)
-          lineTo(cx - innerR, cy - innerR)
-          close()
-        }
-      drawPath(path = spark, color = Color(0xFFF8FAFC))
-
-      // Luminous emerald signal beacon dot at upper-right orbit gap
-      drawCircle(
-        color = Color(0xFF34D399),
-        radius = (w * 0.07f).coerceAtLeast(1.6f),
-        center = Offset(w * 0.80f, h * 0.22f),
+      drawLine(
+        color = markColor,
+        start = Offset(rightX, topY),
+        end = Offset(rightX, bottomY),
+        strokeWidth = strokePx,
+        cap = StrokeCap.Round,
       )
     }
   }
@@ -252,15 +180,8 @@ fun StatusBadge(
   Surface(
     modifier = modifier,
     shape = ForgeShapeTokens.ExtraSmall,
-    color = color.copy(alpha = 0.15f),
-    border =
-      BorderStroke(
-        width = 1.dp,
-        brush =
-          Brush.linearGradient(
-            colors = listOf(Color.White.copy(alpha = 0.30f), color.copy(alpha = 0.36f)),
-          ),
-      ),
+    color = color.copy(alpha = 0.12f),
+    border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -873,7 +794,7 @@ fun WorkflowStepBanner(
 }
 
 /**
- * Clean geometric footer CTA guiding the user to the next step in the OTA Forge workflow.
+ * Clean geometric footer CTA guiding the user to the next step in the NextOS workflow.
  */
 @Composable
 fun NextStepActionBar(

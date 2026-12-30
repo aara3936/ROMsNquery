@@ -604,7 +604,7 @@ class OtaResolverTest {
         channel = "beta",
       )
     val link = ConfigShareCodec.encodeToDeepLink(input)
-    assertTrue(link.startsWith("otaforge://config?"))
+    assertTrue(link.startsWith("nextos://config?"))
     assertFalse(link.contains("token", ignoreCase = true))
     assertFalse(link.contains("pin", ignoreCase = true))
     val fromLink = ConfigShareCodec.parse(link).getOrThrow()

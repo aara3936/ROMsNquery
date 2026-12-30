@@ -63,7 +63,7 @@ import com.example.data.ai.AiKeyStatus
 import com.example.data.ai.AiMemoryCategory
 import com.example.data.ai.AiModelSelectionMode
 import com.example.data.ai.AiPendingConfirmation
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.components.CollapsibleSection
 import com.example.ui.components.ForgeAssistChip
 import com.example.ui.components.ForgeButton
@@ -91,7 +91,7 @@ import com.example.ui.theme.forgeItemMotion
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperAiAssistantScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onApiKeyChange: (String) -> Unit,
   onApiBaseUrlChange: (String) -> Unit,
   onToggleShowApiKey: () -> Unit,
@@ -171,7 +171,7 @@ fun DeveloperAiAssistantScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                   Text(
-                    text = "OTA Forge AI Agent",
+                    text = "NextOS AI Studio",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -827,7 +827,7 @@ private fun AiChatBubbleRow(
               when {
                 isUser -> "Developer"
                 message.isLocalFallback -> "Local Audit Fallback"
-                else -> "OTA Forge AI Agent"
+                else -> "NextOS AI Studio"
               },
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             color = glow,

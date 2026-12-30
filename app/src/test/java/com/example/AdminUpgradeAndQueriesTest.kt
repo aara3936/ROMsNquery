@@ -631,7 +631,7 @@ class AdminUpgradeAndQueriesTest {
       )
 
     val serialized = OtaJsonCodec.serializeAccessControlBundle(bundle)
-    assertTrue(serialized.contains("otaforge.beta_applications.v2"))
+    assertTrue(serialized.contains("nextos.beta_applications.v2"))
     val parsed = OtaJsonCodec.parseAccessControlBundle(serialized).getOrThrow()
     assertEquals(1, parsed.trackControls.size)
     assertEquals("x10-gl-ea-1", parsed.trackControls.first().earlyAccessReleaseId)
@@ -1023,8 +1023,8 @@ class AdminUpgradeAndQueriesTest {
     val parsedLegacy = OtaJsonCodec.parseAccessControlBundle(legacyJson).getOrThrow()
     assertTrue(parsedLegacy.trackControls.first().acceptingApplications)
 
-    // What's New V5(SP10) metadata & side button presence
-    assertEquals("V5(SP10)", com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION)
+    // What's New metadata & side button presence
+    assertEquals("1.1.0-canary.1", com.example.ui.NextOsUiState.CURRENT_APP_UPDATE_VERSION)
     val mainActivity = File("src/main/java/com/example/MainActivity.kt").readText()
     assertTrue(mainActivity.contains("WhatsNewDialog"))
     assertTrue(mainActivity.contains("WhatsNewSideButton"))
@@ -1040,7 +1040,7 @@ class AdminUpgradeAndQueriesTest {
     val controls = File("src/main/java/com/example/ui/components/ForgeGlassControls.kt").readText()
     assertTrue(controls.contains("contentColor = MaterialTheme.colorScheme.onSurface"))
 
-    val vm = File("src/main/java/com/example/ui/OtaForgeViewModel.kt").readText()
+    val vm = File("src/main/java/com/example/ui/NextOsViewModel.kt").readText()
     assertFalse("Noisy unlock snackbar must be removed", vm.contains("emitMessage(\"Developer Portal unlocked\")"))
   }
 }

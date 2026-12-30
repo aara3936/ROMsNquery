@@ -1,6 +1,6 @@
 {
-  "name": "OTA Forge",
-  "description": "Custom ROM OTA updater, staged rollout inspector, and GitHub release engineering console.",
+  "name": "NextOS",
+  "description": "NextOS system updater, staged rollout studio, and GitHub release engineering suite.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

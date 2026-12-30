@@ -21,8 +21,8 @@ import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Single source of truth for the outbound HTTP User-Agent header across OTA Forge clients. */
-internal val OTA_FORGE_USER_AGENT: String = "OTA-Forge-Android/${OtaV5Version.APP_VERSION_NAME}"
+/** Single source of truth for the outbound HTTP User-Agent header across NextOS clients. */
+internal val NEXTOS_USER_AGENT: String = "NextOS-Android/${OtaV5Version.APP_VERSION_NAME}"
 
 /**
  * Focused client for GitHub Releases management, asset uploads, APK self-update checks,
@@ -161,7 +161,7 @@ internal class GitHubReleasesClient(
             .url(targetUrl)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", OTA_FORGE_USER_AGENT)
+            .header("User-Agent", NEXTOS_USER_AGENT)
             .header("Authorization", "Bearer ${token.trim()}")
             .post(streamBody)
             .build()
@@ -213,7 +213,10 @@ internal class GitHubReleasesClient(
             summary.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
               ?: summary.assets.firstOrNull()
           val tagVersionMatch =
-            Regex("v?(\\d+(?:\\.\\d+)+)").find("${summary.name} ${summary.body}")?.groupValues?.getOrNull(1)
+            Regex("v?(\\d+\\.\\d+(?:\\.\\d+)?(?:-[0-9A-Za-z.-]+)?)")
+              .find("${summary.name} ${summary.body}")
+              ?.groupValues
+              ?.getOrNull(1)
           val remoteCodeMatch =
             Regex("(?:versionCode|build)\\s*[:=#]?\\s*(\\d+)", RegexOption.IGNORE_CASE)
               .find("${summary.name} ${summary.body}")
@@ -230,7 +233,7 @@ internal class GitHubReleasesClient(
               hasNewer ->
                 "Newer release ${tagVersionMatch ?: "build $remoteCodeMatch"} found on GitHub Releases (installed: $currentVersionName)."
               apkAsset != null ->
-                "Latest CI build '${apkAsset.name}' published ${summary.publishedAt.ifBlank { "recently" }}. Installed app: v$currentVersionName ($currentVersionCode)."
+                "Latest CI build '${apkAsset.name}' published ${summary.publishedAt.ifBlank { "recently" }}. Installed: NextOS $currentVersionName ($currentVersionCode)."
               else ->
                 "Release 'latest-apk' found (${summary.tagName}), but no APK asset is attached."
             }
@@ -275,7 +278,7 @@ internal class GitHubReleasesClient(
           Request.Builder()
             .url(cleanUrl)
             .header("Content-Type", "application/json; charset=utf-8")
-            .header("User-Agent", OTA_FORGE_USER_AGENT)
+            .header("User-Agent", NEXTOS_USER_AGENT)
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
         telemetryClient.newCall(req).execute().use { resp ->
@@ -324,14 +327,45 @@ internal class GitHubReleasesClient(
       runCatching { JSONObject(body).optString("message") }.getOrNull()?.ifBlank { null } ?: fallback
 
     internal fun compareVersionStrings(left: String, right: String): Int {
-      val lParts = Regex("\\d+").findAll(left).map { it.value.toInt() }.toList()
-      val rParts = Regex("\\d+").findAll(right).map { it.value.toInt() }.toList()
-      if (lParts.isEmpty() || rParts.isEmpty()) return left.compareTo(right, ignoreCase = true)
-      val maxLen = maxOf(lParts.size, rParts.size)
-      for (i in 0 until maxLen) {
+      val cleanLeft = left.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+      val cleanRight = right.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+      val (leftCore, leftPre) = cleanLeft.split('-', limit = 2).let { it[0] to it.getOrNull(1) }
+      val (rightCore, rightPre) = cleanRight.split('-', limit = 2).let { it[0] to it.getOrNull(1) }
+
+      val lParts = Regex("\\d+").findAll(leftCore).map { it.value.toIntOrNull() ?: 0 }.toList()
+      val rParts = Regex("\\d+").findAll(rightCore).map { it.value.toIntOrNull() ?: 0 }.toList()
+      if (lParts.isEmpty() || rParts.isEmpty()) return cleanLeft.compareTo(cleanRight, ignoreCase = true)
+
+      val maxCoreLen = maxOf(lParts.size, rParts.size)
+      for (i in 0 until maxCoreLen) {
         val lv = lParts.getOrElse(i) { 0 }
         val rv = rParts.getOrElse(i) { 0 }
         if (lv != rv) return lv.compareTo(rv)
+      }
+
+      // SemVer 2.0 pre-release precedence: stable (no suffix) > pre-release.
+      if (leftPre == null && rightPre == null) return 0
+      if (leftPre == null) return 1
+      if (rightPre == null) return -1
+
+      val lIds = leftPre.split('.')
+      val rIds = rightPre.split('.')
+      val maxPreLen = maxOf(lIds.size, rIds.size)
+      for (i in 0 until maxPreLen) {
+        if (i >= lIds.size) return -1
+        if (i >= rIds.size) return 1
+        val li = lIds[i]
+        val ri = rIds[i]
+        val lNum = li.toIntOrNull()
+        val rNum = ri.toIntOrNull()
+        val cmp =
+          when {
+            lNum != null && rNum != null -> lNum.compareTo(rNum)
+            lNum != null -> -1
+            rNum != null -> 1
+            else -> li.compareTo(ri, ignoreCase = true)
+          }
+        if (cmp != 0) return cmp
       }
       return 0
     }

@@ -70,7 +70,7 @@ import com.example.domain.BetaProgramManager
 import com.example.domain.UpdateResolution
 import com.example.ui.DeveloperSection
 import com.example.ui.InspectorSimulatorState
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.ReleaseBuilderState
 import com.example.ui.ReleaseFilterState
 import com.example.ui.components.ChannelBadge
@@ -109,7 +109,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperRolloutAndPublishScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onUpdateBuilder: ((ReleaseBuilderState) -> ReleaseBuilderState) -> Unit,
   onApplySlabPreset: (RolloutSlab) -> Unit,
   onStageRelease: (DeveloperSection) -> Unit,
@@ -243,7 +243,7 @@ fun DeveloperRolloutAndPublishScreen(
 
         StagedChangesSummaryCard(stagedManifests = stagedList)
 
-        val ctrlDevice = fetchDevice.ifBlank { admin.devices.firstOrNull()?.codename ?: "x10" }.trim().lowercase()
+        val ctrlDevice = fetchDevice.ifBlank { admin.devices.firstOrNull()?.codename.orEmpty() }.trim().lowercase()
         val ctrlRegion = fetchRegion.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" }.trim().lowercase()
         val ctrl =
           BetaProgramManager.findTrackControl(admin.trackControls, ctrlDevice, ctrlRegion)
@@ -1394,6 +1394,25 @@ fun DeveloperRolloutAndPublishScreen(
             onStageRevertFromSnapshot = onStageRevertFromSnapshot,
           )
         }
+      }
+    }
+
+    // 7. Rollout Wave Planner & Template Cloning
+    item {
+      val stagedPairs =
+        remember(admin.stagedManifests) {
+          admin.stagedManifests.entries.flatMap { (path, manifest) ->
+            manifest.releases.map { rel -> path to rel }
+          }
+        }
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        RolloutWavePlannerCard(
+          stagedEntries = stagedPairs,
+          onApplySlabPreset = onApplySlabPreset,
+          onPromoteSlab = onPromoteSlab,
+          onPromoteAllWaves = onPromoteAllWaves,
+          onCloneRelease = onCloneRelease,
+        )
       }
     }
   }

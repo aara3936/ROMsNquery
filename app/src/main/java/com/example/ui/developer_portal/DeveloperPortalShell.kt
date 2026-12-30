@@ -102,13 +102,13 @@ import com.example.data.diagnostics.RootCauseVerdict
 import com.example.data.model.OtaV5Version
 import com.example.data.model.PackageType
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeUiState
-import com.example.ui.OtaForgeViewModel
+import com.example.ui.NextOsUiState
+import com.example.ui.NextOsViewModel
 import com.example.ui.PortalRoute
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.ForgeOutlinedButton
-import com.example.ui.components.OtaForgeBrandMark
+import com.example.ui.components.NextOsBrandMark
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusAmber
@@ -142,8 +142,8 @@ private enum class DevPrimaryTab(
  */
 @Composable
 fun DeveloperPortalShell(
-  uiState: OtaForgeUiState,
-  viewModel: OtaForgeViewModel,
+  uiState: NextOsUiState,
+  viewModel: NextOsViewModel,
   isDarkTheme: Boolean,
   onToggleTheme: () -> Unit,
   onOpenGuide: () -> Unit = {},
@@ -153,7 +153,7 @@ fun DeveloperPortalShell(
   val scope = rememberCoroutineScope()
   val admin = uiState.admin
   val reducedMotion = LocalPrefersReducedMotion.current
-  val palette = remember(isDarkTheme) { DevWorkspaceTokens.palette(isDarkTheme) }
+  val palette = DevWorkspaceTokens.palette(isDarkTheme)
 
   AnimatedContent(
     targetState = admin.isDeveloperUnlocked,
@@ -379,7 +379,7 @@ fun DeveloperPortalShell(
                     )
                   }
                 } else {
-                  OtaForgeBrandMark(size = 32.dp)
+                  NextOsBrandMark(size = 32.dp)
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -662,7 +662,7 @@ fun DeveloperPortalShell(
                       verticalAlignment = Alignment.CenterVertically,
                       horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                      OtaForgeBrandMark(size = 30.dp)
+                      NextOsBrandMark(size = 30.dp)
                       Column {
                         Text(
                           text = "DEV WORKSPACE",
@@ -1096,7 +1096,7 @@ private fun EmbeddedWorkspaceLogsPane(
                 val sendIntent =
                   Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "OTA Forge Diagnostic Report")
+                    putExtra(Intent.EXTRA_SUBJECT, "NextOS Diagnostic Report")
                     putExtra(Intent.EXTRA_TEXT, report)
                   }
                 context.startActivity(Intent.createChooser(sendIntent, "Export Diagnostic Report"))

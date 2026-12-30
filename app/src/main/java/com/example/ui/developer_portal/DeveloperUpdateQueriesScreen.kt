@@ -57,12 +57,13 @@ import com.example.domain.IntegrityCheckResult
 import com.example.domain.OtaAdminOperations
 import com.example.domain.OtaIntegrityGuard
 import com.example.domain.OtaResolver
+import com.example.domain.TraceStep
 import com.example.domain.UpdateQueryFilter
 import com.example.domain.UpdateQueryPreset
 import com.example.domain.UpdateQuerySort
 import com.example.domain.UpdateResolution
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.components.ChannelBadge
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ForgeButton
@@ -87,7 +88,7 @@ import com.example.util.Formatters
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperUpdateQueriesScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   onUpdateQueryFilter: ((UpdateQueryFilter) -> UpdateQueryFilter) -> Unit,
   onEditRelease: (OtaRelease) -> Unit,
   onCloneRelease: (OtaRelease) -> Unit,
@@ -137,10 +138,11 @@ fun DeveloperUpdateQueriesScreen(
     }
 
   var testDevice by remember(coverageDevice) { mutableStateOf(coverageDevice) }
-  var testRegion by remember { mutableStateOf(admin.regions.firstOrNull { it.isActive }?.code ?: "in") }
+  var testRegion by remember { mutableStateOf(admin.regions.firstOrNull { it.isActive }?.code.orEmpty()) }
   var testBuild by remember { mutableStateOf("100") }
   var testBucketInput by remember { mutableStateOf("12") }
   var compatibilityResult by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+  var compatibilityTrace by remember { mutableStateOf<List<TraceStep>>(emptyList()) }
 
   fun shareExport(title: String, mimeType: String, body: String) {
     val intent =
@@ -592,6 +594,15 @@ fun DeveloperUpdateQueriesScreen(
                     "No update found: ${guarded.reason}" to false
                 }
               compatibilityResult = outcome
+              compatibilityTrace =
+                when (guarded) {
+                  is UpdateResolution.UpdateAvailable -> guarded.trace
+                  is UpdateResolution.BuildHalted -> guarded.trace
+                  is UpdateResolution.ScheduledComingSoon -> guarded.trace
+                  is UpdateResolution.StagedNotInSlab -> guarded.trace
+                  is UpdateResolution.UpToDate -> guarded.trace
+                  is UpdateResolution.NoUpdateAvailable -> guarded.trace
+                }
               onRunPhoneTestDiagnostics(
                 testDevice.trim(),
                 testRegion.trim(),
@@ -625,6 +636,51 @@ fun DeveloperUpdateQueriesScreen(
                   color = MaterialTheme.colorScheme.onSurface,
                 )
               }
+              if (compatibilityTrace.isNotEmpty()) {
+                Surface(
+                  shape = ForgeShapeTokens.Small,
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)),
+                  modifier = Modifier.fillMaxWidth().testTag("compat_decision_trace_box"),
+                ) {
+                  Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(
+                      text = "Step-by-Step Decision Trace (${compatibilityTrace.size})",
+                      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                    compatibilityTrace.take(10).forEachIndexed { idx, step ->
+                      Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          Text(
+                            text = step.routeLabel,
+                            style = SystemFontCaption.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                          )
+                          StatusBadge(
+                            text = if (step.passed) "MATCH" else "SKIP",
+                            color = if (step.passed) StatusEmerald else StatusAmber,
+                          )
+                        }
+                        Text(
+                          text = step.reason,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                      }
+                      if (idx < compatibilityTrace.take(10).lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
+                      }
+                    }
+                  }
+                }
+              }
               ForgeOutlinedButton(
                 onClick = onOpenDiagnostics,
                 modifier = Modifier.fillMaxWidth().testTag("compat_open_diagnostics_button"),
@@ -640,6 +696,24 @@ fun DeveloperUpdateQueriesScreen(
             }
           }
         }
+      }
+    }
+
+    item(key = "queries_preflight_inspector") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        PreFlightInspectorCard(
+          releases = allReleases,
+          onMessage = onMessage,
+        )
+      }
+    }
+
+    item(key = "queries_structured_json_preview") {
+      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+        StructuredJsonPreviewCard(
+          releases = filtered.ifEmpty { allReleases },
+          onMessage = onMessage,
+        )
       }
     }
   }

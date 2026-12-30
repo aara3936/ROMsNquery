@@ -298,7 +298,7 @@ class OtaDiagnosticLogger(
         addAll(runCatching { activeSecretsProvider() }.getOrDefault(emptyList()))
       }
     val sb = StringBuilder()
-    sb.appendLine("## OTA Forge Diagnostic Report")
+    sb.appendLine("## NextOS Diagnostic Report")
     sb.appendLine("- **Generated (UTC):** ${nowUtcIso()}")
     if (classification != null) {
       sb.appendLine("- **Source:** ${classification.source.label}")

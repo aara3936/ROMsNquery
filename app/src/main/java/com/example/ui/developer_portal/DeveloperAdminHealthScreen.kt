@@ -55,7 +55,7 @@ import com.example.domain.BulkAdminAction
 import com.example.domain.OtaAdminOperations
 import com.example.domain.ScheduleWatchCategory
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeUiState
+import com.example.ui.NextOsUiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.ForgeButton
 import com.example.ui.components.ForgeGlassAlertDialog
@@ -75,7 +75,7 @@ import com.example.ui.theme.forgeItemMotion
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeveloperAdminHealthScreen(
-  uiState: OtaForgeUiState,
+  uiState: NextOsUiState,
   isStaleFallbackActive: Boolean,
   onRunBulkAction: (BulkAdminAction) -> Unit,
   onCaptureSnapshot: (String) -> Unit,
@@ -240,7 +240,7 @@ fun DeveloperAdminHealthScreen(
           devices = admin.devices,
           regions = admin.regions,
           betaFormSchema = admin.betaFormSchema,
-          defaultDevice = uiState.updater.device.ifBlank { admin.devices.firstOrNull()?.codename ?: "x10" },
+          defaultDevice = uiState.updater.device.ifBlank { admin.devices.firstOrNull()?.codename.orEmpty() },
           defaultRegion = uiState.updater.region.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" },
           applicationsFilePath = uiState.gitHubConfig.applicationsPath(),
           isSyncingApplications = admin.isSyncingApplications,

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -60,13 +61,14 @@ import com.example.data.model.BetaApplicationStatus
 import com.example.data.model.ReleaseChannel
 import com.example.domain.BetaProgramManager
 import com.example.ui.DeveloperSection
-import com.example.ui.OtaForgeViewModel
+import com.example.ui.NextOsViewModel
 import com.example.ui.PortalRoute
 import com.example.ui.components.FloatingGlassBarSurface
 import com.example.ui.components.ForgeIconButton
 import com.example.ui.components.LiquidGlassBackdrop
 import com.example.ui.components.OtaDiagnosticsSheet
-import com.example.ui.components.OtaForgeBrandMark
+import com.example.ui.components.NextOsAboutDialog
+import com.example.ui.components.NextOsBrandMark
 import com.example.ui.components.OtaGuideDialog
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.components.WhatsNewSideButton
@@ -74,7 +76,7 @@ import com.example.ui.developer_portal.DeveloperPortalShell
 import com.example.ui.entry.PortalEntryScreen
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
-import com.example.ui.theme.OtaForgeTheme
+import com.example.ui.theme.NextOsTheme
 import com.example.ui.theme.forgeScreenTransition
 import com.example.ui.user_portal.UserPortalScreen
 import kotlinx.coroutines.launch
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     setContent {
-      val appViewModel: OtaForgeViewModel = viewModel()
+      val appViewModel: NextOsViewModel = viewModel()
       LaunchedEffect(intent?.data) {
         appViewModel.handleIncomingDeepLink(intent?.data)
       }
@@ -105,14 +107,18 @@ class MainActivity : ComponentActivity() {
         } else {
           androidx.compose.ui.unit.LayoutDirection.Ltr
         }
-      OtaForgeTheme(darkTheme = uiState.isDarkTheme, appLocale = activeLocale) {
+      NextOsTheme(
+        darkTheme = uiState.isDarkTheme,
+        uiStyle = uiState.uiStyle,
+        appLocale = activeLocale,
+      ) {
         androidx.compose.runtime.CompositionLocalProvider(
           com.example.ui.i18n.LocalAppLocale provides activeLocale,
           com.example.ui.i18n.LocalOtaStrings provides activeStrings,
           androidx.compose.ui.platform.LocalLayoutDirection provides activeDirection,
           com.example.ui.components.LocalAmbientLightEnabled provides uiState.ambientLightEnabled,
         ) {
-          OtaForgeRootScreen(viewModel = appViewModel)
+          NextOsRootScreen(viewModel = appViewModel)
         }
       }
     }
@@ -120,8 +126,8 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun OtaForgeRootScreen(
-  viewModel: OtaForgeViewModel = viewModel(),
+fun NextOsRootScreen(
+  viewModel: NextOsViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
@@ -187,11 +193,23 @@ fun OtaForgeRootScreen(
     )
   }
 
+  var showAboutDialog by remember { mutableStateOf(false) }
+
   if (uiState.showWhatsNewDialog) {
     WhatsNewDialog(
       initiallyDontShowAgain =
-        uiState.whatsNewDismissedVersion == com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION,
+        uiState.whatsNewDismissedVersion == com.example.ui.NextOsUiState.CURRENT_APP_UPDATE_VERSION,
       onDismiss = viewModel::dismissWhatsNew,
+    )
+  }
+
+  if (showAboutDialog) {
+    NextOsAboutDialog(
+      deviceCount = uiState.admin.devices.size,
+      regionCount = uiState.admin.regions.size,
+      onOpenChangelogs = viewModel::openWhatsNew,
+      onCheckAppUpdate = viewModel::checkSelfAppUpdate,
+      onDismiss = { showAboutDialog = false },
     )
   }
 
@@ -219,7 +237,10 @@ fun OtaForgeRootScreen(
                 regionCount = uiState.admin.regions.size,
                 hideDeveloperEntry = uiState.admin.hideDeveloperEntry,
                 isDarkTheme = isDarkTheme,
+                uiStyle = uiState.uiStyle,
+                onSelectUiStyle = viewModel::selectUiStyle,
                 onToggleTheme = viewModel::toggleDarkTheme,
+                onOpenAbout = { showAboutDialog = true },
                 onSelectPortal = viewModel::navigateToPortal,
                 modifier = Modifier.fillMaxSize(),
               )
@@ -355,7 +376,7 @@ fun OtaForgeRootScreen(
                       horizontalArrangement = Arrangement.spacedBy(10.dp),
                       modifier = Modifier.weight(1f),
                     ) {
-                      OtaForgeBrandMark(size = 34.dp)
+                      NextOsBrandMark(size = 34.dp)
                       Column(
                         modifier = Modifier.weight(1f).padding(vertical = 2.dp),
                       ) {
@@ -414,11 +435,8 @@ fun OtaForgeRootScreen(
                             contentDescription = s.moreOptions,
                           )
                         }
-                        val menuContainerColor =
-                          if (isDarkTheme) Color(0xFF0E1729) else Color(0xFFF8FAFF)
-                        val menuBorderColor =
-                          if (isDarkTheme) Color.White.copy(alpha = 0.16f)
-                          else Color(0xFF0F172A).copy(alpha = 0.12f)
+                        val menuContainerColor = MaterialTheme.colorScheme.surface
+                        val menuBorderColor = MaterialTheme.colorScheme.outlineVariant
                         DropdownMenu(
                           expanded = showUserOverflowMenu,
                           onDismissRequest = { showUserOverflowMenu = false },
@@ -561,7 +579,7 @@ fun OtaForgeRootScreen(
                           DropdownMenuItem(
                             text = {
                               Text(
-                                text = "${menuStrings.whatsNew} (v${com.example.ui.OtaForgeUiState.CURRENT_APP_UPDATE_VERSION})",
+                                text = "${menuStrings.whatsNew} (v${com.example.ui.NextOsUiState.CURRENT_APP_UPDATE_VERSION})",
                                 style = MaterialTheme.typography.bodyMedium,
                               )
                             },
@@ -576,6 +594,25 @@ fun OtaForgeRootScreen(
                               viewModel.openWhatsNew()
                             },
                             modifier = Modifier.testTag("user_whats_new_button"),
+                          )
+                          DropdownMenuItem(
+                            text = {
+                              Text(
+                                text = "About NextOS",
+                                style = MaterialTheme.typography.bodyMedium,
+                              )
+                            },
+                            leadingIcon = {
+                              Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = null,
+                              )
+                            },
+                            onClick = {
+                              showUserOverflowMenu = false
+                              showAboutDialog = true
+                            },
+                            modifier = Modifier.testTag("user_about_nextos_button"),
                           )
                         }
                       }
