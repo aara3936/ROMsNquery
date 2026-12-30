@@ -77,8 +77,8 @@
       "active": true
     },
     {
-      "code": "vn",
-      "carrier_tag": "VN-MIC",
+      "code": "pk",
+      "carrier_tag": "PK-PTA",
       "active": true
     },
     {
@@ -88,6 +88,6 @@
     }
   ],
   "deleted_ids": [
-    "pk"
+    "vn"
   ]
 }
