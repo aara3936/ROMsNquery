@@ -42,11 +42,6 @@
       "active": true
     },
     {
-      "code": "tw",
-      "carrier_tag": "TW-NCC",
-      "active": true
-    },
-    {
       "code": "kr",
       "carrier_tag": "KR-KCC",
       "active": true
@@ -84,6 +79,7 @@
   ],
   "deleted_ids": [
     "br",
+    "tw",
     "vn"
   ]
 }
