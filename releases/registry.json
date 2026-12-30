@@ -27,11 +27,6 @@
       "active": true
     },
     {
-      "code": "tr",
-      "carrier_tag": "TR-BTK",
-      "active": true
-    },
-    {
       "code": "ru",
       "carrier_tag": "RU-EAC",
       "active": true
@@ -39,6 +34,11 @@
     {
       "code": "mea",
       "carrier_tag": "MEA-DUAL",
+      "active": true
+    },
+    {
+      "code": "tw",
+      "carrier_tag": "TW-NCC",
       "active": true
     },
     {
@@ -79,7 +79,7 @@
   ],
   "deleted_ids": [
     "br",
-    "tw",
+    "tr",
     "vn"
   ]
 }
