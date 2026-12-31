@@ -47,11 +47,6 @@
       "active": true
     },
     {
-      "code": "mx",
-      "carrier_tag": "MX-IFT",
-      "active": true
-    },
-    {
       "code": "ph",
       "carrier_tag": "PH-NTC",
       "active": true
@@ -62,19 +57,24 @@
       "active": true
     },
     {
+      "code": "pk",
+      "carrier_tag": "PK-PTA",
+      "active": true
+    },
+    {
       "code": "global",
       "carrier_tag": "ROW-GLOBAL",
       "notes": "Primary global rollout region",
       "active": true
     },
     {
-      "code": "glbal",
-      "carrier_tag": "GLBAL",
+      "code": "in",
+      "carrier_tag": "IN",
       "active": true
     }
   ],
   "deleted_ids": [
-    "in",
-    "pk"
+    "glbal",
+    "mx"
   ]
 }
