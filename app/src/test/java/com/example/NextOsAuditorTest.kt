@@ -17,7 +17,7 @@ class NextOsAuditorTest {
   private val validSha = "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076"
 
   @Test
-  fun `nextOsConfig exposes V5 SP10 build 110 and official endpoint`() {
+  fun `nextOsConfig exposes V5 SP2 build 120 and official endpoint`() {
     assertEquals("NextOS", NextOsConfig.APP_NAME)
     assertEquals("1.2.0-canary.1", NextOsConfig.DISPLAY_VERSION)
     assertEquals(120, NextOsConfig.VERSION_CODE)

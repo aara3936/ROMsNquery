@@ -1,0 +1,22 @@
+name = "nextos-ota-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Public non-secret configuration only:
+GITHUB_OWNER = "your-github-username"
+GITHUB_REPO = "your-ota-repo"
+GITHUB_BRANCH = "main"
+OTA_WORKFLOW_FILE = "ota-write-proxy.yml"
+ALLOWED_ORIGIN = "https://your-github-username.github.io"
+
+# Optional KV namespace for distributed sliding-window rate limiting:
+# [[kv_namespaces]]
+# binding = "RL_KV"
+# id = "<KV_NAMESPACE_ID>"
+
+# NEVER put real secrets here. Set secrets using `wrangler secret put`:
+#   wrangler secret put DEV_PASSCODE_HASH
+#   wrangler secret put SESSION_SECRET
+#   wrangler secret put GITHUB_PAT
+#   wrangler secret put TURNSTILE_SECRET_KEY

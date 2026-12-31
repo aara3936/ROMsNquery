@@ -1,0 +1,12 @@
+# Local Wrangler development variables ONLY. Never commit real `.dev.vars` to git!
+# Generate DEV_PASSCODE_HASH locally with:
+#   node -e "import('./src/index.js').then(async m => console.log(await m.hashPasscodePbkdf2('YOUR_PRIVATE_PASSCODE')))"
+DEV_PASSCODE_HASH=pbkdf2_sha256$100000$replace_with_32_hex_salt$replace_with_64_hex_derived_key
+SESSION_SECRET=replace_with_64_char_random_hex_secret_for_hmac_signing
+GITHUB_PAT=github_pat_replace_with_fine_grained_actions_write_token
+TURNSTILE_SECRET_KEY=replace_with_cloudflare_turnstile_secret_key
+ALLOWED_ORIGIN=https://your-github-username.github.io
+GITHUB_OWNER=your-github-username
+GITHUB_REPO=your-ota-repo
+GITHUB_BRANCH=main
+OTA_WORKFLOW_FILE=ota-write-proxy.yml

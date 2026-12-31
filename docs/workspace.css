@@ -168,3 +168,117 @@ html[data-theme="light"] .rnq-editorial-chapter p {
     transform: none;
   }
 }
+
+/* Scoped Zero-Secret Proxy Forms & Developer Studio Gate */
+.rnq-access-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+
+.rnq-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.rnq-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .rnq-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rnq-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.rnq-field label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+html[data-theme="light"] .rnq-field label {
+  color: #334155;
+}
+
+.rnq-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.78rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.62);
+  color: #f8fafc;
+  font: inherit;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}
+
+html[data-theme="light"] .rnq-input {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.rnq-input:focus {
+  outline: 2px solid #38bdf8;
+  outline-offset: 1px;
+}
+
+.rnq-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  min-height: 44px;
+  padding-top: 0.25rem;
+}
+
+.rnq-checkbox-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.rnq-status-box {
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.45);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+html[data-theme="light"] .rnq-status-box {
+  background: #f1f5f9;
+}
+
+.rnq-status-box[data-tone="ok"] {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+.rnq-status-box[data-tone="error"] {
+  border-color: rgba(244, 63, 94, 0.6);
+}
+
+.rnq-turnstile-slot {
+  min-height: 16px;
+}
+
+.rnq-hidden {
+  display: none !important;
+}
+

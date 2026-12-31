@@ -297,6 +297,21 @@ class AutomatedOtaReleaseCheckTest {
         val mgmtFile = File(root, "releases/${device.codename}/${region.code}.json")
         val feedFile = File(root, "releases/downloads/${device.codename}/${region.code}.json")
         if (!mgmtFile.exists() && !feedFile.exists()) continue
+        if (!mgmtFile.exists() && feedFile.exists()) {
+          val feedRaw = feedFile.readText()
+          val feed = OtaJsonCodec.parseUserDownloadFeed(feedRaw).getOrThrow()
+          assertEquals(
+            "Download feed without manifest must be empty for ${device.codename}/${region.code}",
+            0,
+            feed.packages.size,
+          )
+          assertEquals(
+            "Feed package_count must match packages size for ${device.codename}/${region.code}",
+            feed.packages.size,
+            org.json.JSONObject(feedRaw).getInt("package_count"),
+          )
+          continue
+        }
         assertTrue("Manifest missing for ${device.codename}/${region.code}", mgmtFile.exists())
         assertTrue("Download feed missing for ${device.codename}/${region.code}", feedFile.exists())
 

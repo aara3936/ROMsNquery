@@ -3,24 +3,28 @@
   "product": {
     "name": "NextOS",
     "tagline": "Clean OS System Updater & Release Studio",
-    "version_name": "1.1.0-canary.1",
-    "version_code": 112,
-    "service_pack": 1,
+    "version_name": "1.2.0-canary.1",
+    "version_code": 120,
+    "service_pack": 2,
     "official_release_sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076"
   },
   "repository": {
     "default_branch": "main",
-    "registry_path": "releases/registry.json",
-    "applications_path": "releases/applications.json",
-    "manifests_pattern": "releases/{device}/{region}.json",
-    "downloads_pattern": "releases/downloads/{device}/{region}.json"
+    "public_latest_path": "docs/data/latest.json",
+    "workflows": {
+      "ota_write_proxy": "ota-write-proxy.yml"
+    }
   },
   "security": {
     "https_only_downloads": true,
     "sha256_required": true,
     "battery_floor_percent": 30,
     "fail_closed_publish_gate": true,
-    "encrypted_local_store": "nextos_prefs"
+    "encrypted_local_store": "nextos_prefs",
+    "client_secrets_prohibited": true,
+    "public_read_write_separated": true,
+    "proxy_auth_required_for_writes": true,
+    "bot_protection": "cloudflare_turnstile"
   },
   "theme": {
     "name": "NextOS Prism Glass",

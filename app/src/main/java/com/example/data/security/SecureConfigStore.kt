@@ -205,7 +205,7 @@ class SecureConfigStore(private val context: Context) {
       val rawPin = prefs[Keys.ENCRYPTED_CUSTOM_PIN_HASH]
       val decryptedPin =
         if (!rawPin.isNullOrBlank()) {
-          decryptToken(rawPin).trim().lowercase().takeIf { it.length == 64 }
+          decryptToken(rawPin).trim().takeIf { DeveloperAccessConfig.isValidStoredHash(it) }
         } else null
 
       val storedAiModel = prefs[Keys.AI_SELECTED_MODEL]
@@ -367,10 +367,10 @@ class SecureConfigStore(private val context: Context) {
   suspend fun loadHideDeveloperEntry(): Boolean =
     context.otaDataStore.data.first()[Keys.HIDE_DEVELOPER_ENTRY] ?: false
 
-  suspend fun saveCustomPinHash(sha256Hex: String?) {
-    val clean = sha256Hex?.trim()?.lowercase().orEmpty()
+  suspend fun saveCustomPinHash(storedHash: String?) {
+    val clean = storedHash?.trim().orEmpty()
     context.otaDataStore.edit { prefs ->
-      if (clean.length == 64) {
+      if (DeveloperAccessConfig.isValidStoredHash(clean)) {
         prefs[Keys.ENCRYPTED_CUSTOM_PIN_HASH] = encryptToken(clean)
       } else {
         prefs.remove(Keys.ENCRYPTED_CUSTOM_PIN_HASH)
@@ -380,8 +380,8 @@ class SecureConfigStore(private val context: Context) {
 
   suspend fun loadCustomPinHash(): String? {
     val stored = context.otaDataStore.data.first()[Keys.ENCRYPTED_CUSTOM_PIN_HASH] ?: return null
-    val decrypted = decryptToken(stored).trim().lowercase()
-    return decrypted.takeIf { it.length == 64 }
+    val decrypted = decryptToken(stored).trim()
+    return decrypted.takeIf { DeveloperAccessConfig.isValidStoredHash(it) }
   }
 
   suspend fun saveDownloadHistory(

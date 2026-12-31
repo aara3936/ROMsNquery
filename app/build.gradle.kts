@@ -1,4 +1,53 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
+import java.security.SecureRandom
+import java.util.Properties
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+fun resolveDevAccessHash(rootDir: File): String {
+  val envHash = System.getenv("NEXTOS_DEV_CODE_HASH")?.trim().orEmpty()
+  val envRaw = System.getenv("NEXTOS_DEV_PASSCODE")?.trim().orEmpty()
+  var candidateHash = envHash
+  var candidateRaw = envRaw
+  val dotEnvFile = File(rootDir, ".env")
+  if (candidateHash.isEmpty() && candidateRaw.isEmpty() && dotEnvFile.isFile) {
+    val props = Properties()
+    runCatching { dotEnvFile.inputStream().use { props.load(it) } }
+    candidateHash = props.getProperty("NEXTOS_DEV_CODE_HASH", "").trim()
+    candidateRaw = props.getProperty("NEXTOS_DEV_PASSCODE", "").trim()
+  }
+  val hex64 = Regex("^[0-9a-f]{64}$")
+  val normalizedHash = candidateHash.lowercase()
+  if (hex64.matches(normalizedHash)) {
+    return normalizedHash
+  }
+  val pbkdf2Parts = candidateHash.split('$')
+  if (
+    pbkdf2Parts.size == 4 &&
+      pbkdf2Parts[0] == "pbkdf2_sha256" &&
+      (pbkdf2Parts[1].toIntOrNull() ?: 0) in 10_000..1_000_000 &&
+      pbkdf2Parts[2].length in 16..128 &&
+      hex64.matches(pbkdf2Parts[3].lowercase())
+  ) {
+    return "${pbkdf2Parts[0]}$${pbkdf2Parts[1]}$${pbkdf2Parts[2].lowercase()}$${pbkdf2Parts[3].lowercase()}"
+  }
+  if (candidateRaw.isNotEmpty()) {
+    val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+    val saltHex = salt.joinToString("") { "%02x".format(it) }
+    val iterations = 100_000
+    val spec = PBEKeySpec(candidateRaw.toCharArray(), salt, iterations, 256)
+    val derived =
+      try {
+        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+      } finally {
+        spec.clearPassword()
+      }
+    val digestHex = derived.joinToString("") { "%02x".format(it) }
+    return "pbkdf2_sha256$$iterations$$saltHex$$digestHex"
+  }
+  return ""
+}
 
 plugins {
   alias(libs.plugins.android.application)
@@ -18,6 +67,8 @@ android {
     targetSdk = 36
     versionCode = 120
     versionName = "1.2.0-canary.1"
+
+    buildConfigField("String", "DEV_ACCESS_HASH", "\"${resolveDevAccessHash(rootDir)}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -42,6 +93,7 @@ android {
 
   buildTypes {
     release {
+      isDebuggable = false
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

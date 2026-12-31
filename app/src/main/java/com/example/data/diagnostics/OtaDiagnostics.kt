@@ -95,6 +95,10 @@ object SecretMasker {
     Regex(
       pattern = """(?<!\w)(?:\+?\d[\d\s\-()]{8,16}\d)(?!\w)""",
     )
+  private val ipv4Regex =
+    Regex(
+      pattern = """(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])""",
+    )
   private val rawGithubUrlRegex =
     Regex(
       pattern = """(https?://raw\.githubusercontent\.com/)([^/\s]+)/([^/\s]+)/""",
@@ -136,6 +140,7 @@ object SecretMasker {
           Regex("""^\d{1,3}\.\d{1,3}\.\d{1,3}""").containsMatchIn(match.value)
       if (digitsOnly in 10..15 && !looksLikeTimestampOrDate) REDACTED else match.value
     }
+    out = ipv4Regex.replace(out, REDACTED)
     return out
   }
 

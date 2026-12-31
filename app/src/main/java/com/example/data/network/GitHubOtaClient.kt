@@ -231,6 +231,12 @@ class GitHubOtaClient(
             errorPrefix = "Checking update feed ($manifestPath)",
             stepLabel = "MANIFEST",
             bodyValidator = { raw ->
+              val schemaCheck = com.example.data.json.OtaJsonSchemaValidator.validateManifest(raw)
+              if (!schemaCheck.isValid) {
+                throw IOException(
+                  "Rejected malformed OTA manifest at '$manifestPath': ${schemaCheck.errors.firstOrNull() ?: "Schema error"}"
+                )
+              }
               OtaJsonCodec.parseReleases(raw).getOrElse { parseErr ->
                 throw IOException(
                   "Invalid OTA manifest JSON at '$manifestPath': ${parseErr.message ?: "Syntax error"}"
@@ -1702,7 +1708,11 @@ class GitHubOtaClient(
   ): Result<RemoteDigestProbeResult> =
     withContext(Dispatchers.IO) {
       runCatching {
-        require(Formatters.isValidHttpUrl(url)) { "URL must start with https:// or http://" }
+        require(
+          com.example.data.model.SafeJsonGuard.isSafeHttpsUrl(url, allowLocalhostForTests = true)
+        ) {
+          "URL must use HTTPS."
+        }
         coroutineContext.ensureActive()
 
         // 1. Lightweight HEAD for Content-Length

@@ -11,6 +11,8 @@ import com.example.data.background.OtaNotificationHelper
 import com.example.data.model.LocalPackageFileInfo
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
+import com.example.data.model.ReleaseStatus
+import com.example.data.model.SafeJsonGuard
 import com.example.util.Formatters
 import org.json.JSONObject
 import java.io.File
@@ -295,9 +297,31 @@ class IndependentDownloadManager(
 
   fun startOrResume(release: OtaRelease) {
     val type = release.packageType
+    if (release.halted || release.status != ReleaseStatus.ACTIVE) {
+      updateSlot(type) {
+        it.copy(
+          release = release,
+          status = DownloadStatus.FAILED,
+          statusMessage =
+            release.haltReason.ifBlank { "Blocked: release is halted or not active." },
+        )
+      }
+      return
+    }
+    if (!Formatters.isValidSha256(release.sha256) || Formatters.isEmptyFileSha256(release.sha256)) {
+      updateSlot(type) {
+        it.copy(
+          release = release,
+          status = DownloadStatus.FAILED,
+          statusMessage = "Blocked: manifest is missing a valid SHA-256 package checksum.",
+        )
+      }
+      return
+    }
+
     val candidateUrls =
       (listOf(release.url.trim()) + release.mirrorUrls.map { it.trim() })
-        .filter { Formatters.isValidHttpUrl(it) }
+        .filter { SafeJsonGuard.isSafeHttpsUrl(it, allowLocalhostForTests = true) }
         .distinct()
 
     if (candidateUrls.isEmpty()) {
@@ -305,7 +329,7 @@ class IndependentDownloadManager(
         it.copy(
           release = release,
           status = DownloadStatus.FAILED,
-          statusMessage = "Invalid download URL: must begin with https:// or http://",
+          statusMessage = "Blocked insecure download URL: ROM packages must use HTTPS.",
         )
       }
       return
@@ -682,9 +706,14 @@ class IndependentDownloadManager(
       runCatching {
         val slot =
           if (type == PackageType.INCREMENTAL) _state.value.incrementalSlot else _state.value.fullSlot
-        if (slot.status == DownloadStatus.VERIFIED_MISMATCH && !allowMismatchExport) {
+        if (slot.status == DownloadStatus.VERIFIED_MISMATCH) {
           throw MismatchExportBlockedException(
             "SHA-256 verification FAILED for this file. Exporting a corrupted ROM risks bootloop or flashing failure."
+          )
+        }
+        if (slot.status != DownloadStatus.VERIFIED_OK) {
+          throw IllegalStateException(
+            "SHA-256 verification must pass (VERIFIED_OK) before exporting or installing a ROM."
           )
         }
         val path = slot.localFilePath ?: throw IllegalStateException("No downloaded package found.")
@@ -850,8 +879,8 @@ class IndependentDownloadManager(
   suspend fun computeRemoteDigest(url: String): Result<Pair<Long, String>> =
     withContext(Dispatchers.IO) {
       runCatching {
-        require(Formatters.isValidHttpUrl(url)) {
-          "Artifact URL must begin with https:// or http://"
+        require(SafeJsonGuard.isSafeHttpsUrl(url, allowLocalhostForTests = true)) {
+          "Artifact URL must use HTTPS."
         }
         val request =
           Request.Builder()

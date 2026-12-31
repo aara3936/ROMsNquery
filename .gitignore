@@ -17,3 +17,7 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+worker/.dev.vars
+worker/wrangler.toml
+worker/node_modules/
+

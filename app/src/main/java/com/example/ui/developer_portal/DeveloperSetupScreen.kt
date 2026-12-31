@@ -188,7 +188,7 @@ fun DeveloperSetupScreen(
               ) {
                 Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(18.dp))
                 Text(
-                  text = "Read-Only / Token Not Set: Admin writes (publish, push, remote purge) require a PAT. Public User Portal checks and downloads keep working with zero token.",
+                  text = "Read-Only Mode (UI Unlock Decoupled): Unlocking Developer Mode does not embed write credentials. Use GitHub Actions workflow_dispatch or an authorized maintainer PAT stored strictly in Android Keystore for writes; public /user checks stay PAT-free.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -506,9 +506,9 @@ fun DeveloperSetupScreen(
           CollapsibleSection(
             title = "Custom PIN Rotation",
             subtitle =
-              if (admin.hasCustomPin) "Custom Keystore-encrypted SHA-256 PIN active"
-              else "Using build default PIN hash (rotate in-app anytime)",
-            badgeText = if (admin.hasCustomPin) "CUSTOM PIN" else "DEFAULT PIN",
+              if (admin.hasCustomPin) "Custom Keystore-encrypted PBKDF2-SHA256 PIN active"
+              else "Using private build-time secret PIN hash (rotate in-app anytime)",
+            badgeText = if (admin.hasCustomPin) "CUSTOM PIN" else "BUILD SECRET",
             initiallyExpanded = false,
             testTag = "setup_pin_rotation_toggle",
           ) {
@@ -560,7 +560,7 @@ fun DeveloperSetupScreen(
               ) {
                 Text("Save Custom PIN", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              if (admin.hasCustomPin) {
+              if (admin.hasCustomPin && DeveloperAccessConfig.hasBuildDefaultPin()) {
                 ForgeOutlinedButton(
                   onClick = {
                     if (onResetPin(currentPinInput)) {

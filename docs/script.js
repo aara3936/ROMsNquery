@@ -351,7 +351,7 @@
     const isLive = payload.data_source === "github_releases_live";
     const isCachedStorage = payload.data_source === "browser_cache";
 
-    const tag = latest.tag_name || "1.1.0-canary.1";
+    const tag = latest.tag_name || "1.2.0-canary.1";
     const channel = latest.channel || "Stable";
     const publishedText = formatDate(latest.published_at);
     const totalDownloads = typeof latest.total_downloads === "number" ? latest.total_downloads : null;
@@ -545,7 +545,7 @@
           const card = makeEl("article", "glass-panel interactive-glass history-item");
           const top = makeEl("div", "history-row");
           const head = makeEl("div", "history-head");
-          head.appendChild(makeEl("h3", "mono", item.tag_name || "1.1.0-canary.1"));
+          head.appendChild(makeEl("h3", "mono", item.tag_name || "1.2.0-canary.1"));
           head.appendChild(makeEl("span", channelBadgeClass(item.channel), item.channel || "Stable"));
           if (item.name && item.name !== item.tag_name) {
             head.appendChild(makeEl("span", "history-meta", item.name));
@@ -684,7 +684,7 @@
       is_estimated: true,
       history_total_downloads: historyTotalDownloads,
       latest: {
-        tag_name: latestRaw.tag_name || "1.1.0-canary.1",
+        tag_name: latestRaw.tag_name || "1.2.0-canary.1",
         name: latestRaw.name || latestRaw.tag_name || "Latest Release",
         channel: inferChannel(latestRaw),
         published_at: latestRaw.published_at || "",
@@ -818,4 +818,421 @@
   loadFallback().finally(function () {
     loadLiveReleases();
   });
+
+  // Server-Proxied Closed Beta & Developer Studio (zero secrets, zero localStorage tokens)
+  let memoryProxyOrigin = "";
+  let memoryTurnstileSiteKey = "";
+  let memoryDevSessionToken = "";
+  let betaTurnstileWidgetId = null;
+  let devTurnstileWidgetId = null;
+  let betaTurnstileToken = "";
+  let devTurnstileToken = "";
+  let turnstileLoadPromise = null;
+
+  const proxyBadge = document.getElementById("proxyConnectionBadge");
+  const proxyOriginInput = document.getElementById("proxyOriginInput");
+  const turnstileSiteKeyInput = document.getElementById("turnstileSiteKeyInput");
+  const connectProxyBtn = document.getElementById("connectProxyBtn");
+  const clearProxyBtn = document.getElementById("clearProxyBtn");
+  const proxyConfigStatus = document.getElementById("proxyConfigStatus");
+
+  const betaForm = document.getElementById("betaApplyForm");
+  const betaSubmitBtn = document.getElementById("betaSubmitBtn");
+  const betaStatusBanner = document.getElementById("betaStatusBanner");
+
+  const devLoginForm = document.getElementById("devLoginForm");
+  const devPasscodeInput = document.getElementById("devPasscodeInput");
+  const devLoginBtn = document.getElementById("devLoginBtn");
+  const devLockBtn = document.getElementById("devLockBtn");
+  const devSessionBadge = document.getElementById("devSessionBadge");
+  const devStatusBanner = document.getElementById("devStatusBanner");
+  const devDispatchForm = document.getElementById("devDispatchForm");
+
+  function setStatusBanner(bannerEl, tone, message) {
+    if (!bannerEl) return;
+    if (!message) {
+      bannerEl.classList.add("rnq-hidden");
+      bannerEl.textContent = "";
+      bannerEl.removeAttribute("data-tone");
+      return;
+    }
+    bannerEl.classList.remove("rnq-hidden");
+    bannerEl.setAttribute("data-tone", tone);
+    bannerEl.textContent = String(message);
+  }
+
+  function cleanClientText(raw, maxLen) {
+    return String(raw || "").replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, maxLen);
+  }
+
+  function refreshDevSessionUi(message) {
+    const unlocked = Boolean(memoryDevSessionToken);
+    if (devSessionBadge) {
+      devSessionBadge.textContent = unlocked ? "Authenticated" : "Locked";
+      devSessionBadge.className = unlocked ? "badge badge-cyan" : "badge badge-emerald";
+    }
+    if (devLockBtn) devLockBtn.classList.toggle("rnq-hidden", !unlocked);
+    if (devDispatchForm) devDispatchForm.classList.toggle("rnq-hidden", !unlocked);
+    if (message) {
+      setStatusBanner(devStatusBanner, unlocked ? "ok" : "error", message);
+    }
+  }
+
+  function ensureTurnstileLoaded() {
+    if (window.turnstile && typeof window.turnstile.render === "function") {
+      return Promise.resolve(window.turnstile);
+    }
+    if (turnstileLoadPromise) return turnstileLoadPromise;
+    turnstileLoadPromise = new Promise(function (resolve, reject) {
+      const existing = document.querySelector('script[src^="https://challenges.cloudflare.com/turnstile/"]');
+      if (existing) {
+        existing.addEventListener("load", function () {
+          resolve(window.turnstile);
+        }, { once: true });
+        existing.addEventListener("error", reject, { once: true });
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.onload = function () {
+        if (window.turnstile) resolve(window.turnstile);
+        else reject(new Error("Turnstile unavailable"));
+      };
+      script.onerror = function () {
+        reject(new Error("Turnstile failed to load"));
+      };
+      document.head.appendChild(script);
+    });
+    return turnstileLoadPromise;
+  }
+
+  function mountTurnstileWidgets(siteKey) {
+    const betaMount = document.getElementById("betaTurnstileMount");
+    const devMount = document.getElementById("devTurnstileMount");
+    clearNode(betaMount);
+    clearNode(devMount);
+    betaTurnstileToken = "";
+    devTurnstileToken = "";
+    betaTurnstileWidgetId = null;
+    devTurnstileWidgetId = null;
+    if (!siteKey) return Promise.resolve();
+
+    return ensureTurnstileLoaded().then(function (ts) {
+      if (betaMount) {
+        betaTurnstileWidgetId = ts.render(betaMount, {
+          sitekey: siteKey,
+          callback: function (token) { betaTurnstileToken = token; },
+          "expired-callback": function () { betaTurnstileToken = ""; },
+        });
+      }
+      if (devMount) {
+        devTurnstileWidgetId = ts.render(devMount, {
+          sitekey: siteKey,
+          callback: function (token) { devTurnstileToken = token; },
+          "expired-callback": function () { devTurnstileToken = ""; },
+        });
+      }
+    });
+  }
+
+  function resetTurnstileWidget(widgetId, target) {
+    if (target === "beta") betaTurnstileToken = "";
+    if (target === "dev") devTurnstileToken = "";
+    if (window.turnstile && widgetId !== null && typeof window.turnstile.reset === "function") {
+      try {
+        window.turnstile.reset(widgetId);
+      } catch (_) {
+        // Ignore widget reset errors.
+      }
+    }
+  }
+
+  if (connectProxyBtn) {
+    connectProxyBtn.addEventListener("click", function () {
+      const originRaw = cleanClientText(proxyOriginInput ? proxyOriginInput.value : "", 200).replace(/\/+$/, "");
+      const siteKeyRaw = cleanClientText(turnstileSiteKeyInput ? turnstileSiteKeyInput.value : "", 120);
+      if (!isSafeHttpsUrl(originRaw)) {
+        if (proxyConfigStatus) proxyConfigStatus.textContent = "Enter a valid HTTPS Worker proxy URL.";
+        return;
+      }
+      if (!/^[A-Za-z0-9_-]{12,100}$/.test(siteKeyRaw)) {
+        if (proxyConfigStatus) proxyConfigStatus.textContent = "Enter your public Cloudflare Turnstile site key.";
+        return;
+      }
+      connectProxyBtn.disabled = true;
+      if (proxyConfigStatus) proxyConfigStatus.textContent = "Checking Worker proxy health\u2026";
+      fetchWithTimeout(originRaw + "/api/health", { method: "GET" }, 5000)
+        .then(function (res) {
+          if (!res.ok) throw new Error("Health check failed");
+          return res.json();
+        })
+        .then(function (health) {
+          if (!health || health.ok !== true || hasUnsafeJsonKeys(health, 0)) {
+            throw new Error("Invalid proxy health response");
+          }
+          memoryProxyOrigin = originRaw;
+          memoryTurnstileSiteKey = siteKeyRaw;
+          if (proxyBadge) {
+            proxyBadge.textContent = health.configured ? "Proxy Ready \u00B7 Protected" : "Proxy Connected \u00B7 Unconfigured";
+            proxyBadge.className = health.configured ? "badge badge-emerald" : "badge badge-amber";
+          }
+          if (proxyConfigStatus) {
+            proxyConfigStatus.textContent = health.configured
+              ? "Server proxy connected cleanly. Zero secrets stored in browser."
+              : "Worker reachable, but server secrets are not provisioned yet.";
+          }
+          return mountTurnstileWidgets(siteKeyRaw);
+        })
+        .catch(function () {
+          memoryProxyOrigin = "";
+          memoryTurnstileSiteKey = "";
+          if (proxyBadge) {
+            proxyBadge.textContent = "Read-Only \u00B7 Proxy Unset";
+            proxyBadge.className = "badge badge-amber";
+          }
+          if (proxyConfigStatus) {
+            proxyConfigStatus.textContent = "Could not connect to Worker proxy or bot check.";
+          }
+        })
+        .finally(function () {
+          connectProxyBtn.disabled = false;
+        });
+    });
+  }
+
+  if (clearProxyBtn) {
+    clearProxyBtn.addEventListener("click", function () {
+      memoryProxyOrigin = "";
+      memoryTurnstileSiteKey = "";
+      memoryDevSessionToken = "";
+      if (proxyOriginInput) proxyOriginInput.value = "";
+      if (turnstileSiteKeyInput) turnstileSiteKeyInput.value = "";
+      if (devPasscodeInput) devPasscodeInput.value = "";
+      mountTurnstileWidgets("");
+      if (proxyBadge) {
+        proxyBadge.textContent = "Read-Only \u00B7 Proxy Unset";
+        proxyBadge.className = "badge badge-amber";
+      }
+      if (proxyConfigStatus) proxyConfigStatus.textContent = "Disconnected. Public portal remains read-only.";
+      refreshDevSessionUi("");
+      setStatusBanner(betaStatusBanner, "", "");
+      setStatusBanner(devStatusBanner, "", "");
+    });
+  }
+
+  if (betaForm) {
+    betaForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!memoryProxyOrigin) {
+        setStatusBanner(betaStatusBanner, "error", "Connect your HTTPS Worker proxy above before submitting Closed Beta requests.");
+        return;
+      }
+      const device = cleanClientText(document.getElementById("betaDeviceInput")?.value, 32).toLowerCase();
+      const region = cleanClientText(document.getElementById("betaRegionInput")?.value, 16).toLowerCase();
+      const currentBuild = cleanClientText(document.getElementById("betaBuildInput")?.value, 32);
+      const handle = cleanClientText(document.getElementById("betaHandleInput")?.value, 40).replace(/^@+/, "");
+      const email = cleanClientText(document.getElementById("betaEmailInput")?.value, 160).toLowerCase();
+      const note = cleanClientText(document.getElementById("betaNoteInput")?.value, 400);
+      const consent = Boolean(document.getElementById("betaConsentCheck")?.checked);
+
+      if (!/^[a-z0-9_-]{2,32}$/.test(device)) {
+        setStatusBanner(betaStatusBanner, "error", "Device codename must be 2\u201332 lowercase letters, numbers, dashes, or underscores.");
+        return;
+      }
+      if (!/^[a-z0-9_-]{2,16}$/.test(region)) {
+        setStatusBanner(betaStatusBanner, "error", "Region code must be 2\u201316 lowercase letters or numbers.");
+        return;
+      }
+      if (!handle && !email) {
+        setStatusBanner(betaStatusBanner, "error", "Provide either a tester handle or email address.");
+        return;
+      }
+      if (email && !/^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,120}\.[A-Za-z]{2,24}$/.test(email)) {
+        setStatusBanner(betaStatusBanner, "error", "Enter a valid email address or leave blank.");
+        return;
+      }
+      if (!consent) {
+        setStatusBanner(betaStatusBanner, "error", "Please accept the pre-release testing acknowledgment.");
+        return;
+      }
+      if (!betaTurnstileToken) {
+        setStatusBanner(betaStatusBanner, "error", "Complete the bot verification challenge first.");
+        return;
+      }
+
+      if (betaSubmitBtn) betaSubmitBtn.disabled = true;
+      setStatusBanner(betaStatusBanner, "ok", "Verifying and submitting request\u2026");
+      fetchWithTimeout(
+        memoryProxyOrigin + "/api/beta/apply",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            device: device,
+            region: region,
+            currentBuild: currentBuild,
+            handle: handle,
+            email: email,
+            note: note,
+            consent: consent,
+            turnstileToken: betaTurnstileToken,
+          }),
+        },
+        8000
+      )
+        .then(function (res) {
+          return res.json().catch(function () { return { ok: false, message: "Request failed." }; }).then(function (body) {
+            if (!res.ok || !body.ok || hasUnsafeJsonKeys(body, 0)) {
+              throw new Error(body.message || "Submission rejected.");
+            }
+            betaForm.reset();
+            setStatusBanner(
+              betaStatusBanner,
+              "ok",
+              (body.message || "Submitted.") + (body.referenceId ? " Reference: " + body.referenceId : "")
+            );
+          });
+        })
+        .catch(function (err) {
+          setStatusBanner(betaStatusBanner, "error", err && err.message ? err.message : "Could not submit request.");
+        })
+        .finally(function () {
+          resetTurnstileWidget(betaTurnstileWidgetId, "beta");
+          if (betaSubmitBtn) betaSubmitBtn.disabled = false;
+        });
+    });
+  }
+
+  if (devLoginForm) {
+    devLoginForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!memoryProxyOrigin) {
+        setStatusBanner(devStatusBanner, "error", "Connect your HTTPS Worker proxy above to authenticate Developer Mode.");
+        return;
+      }
+      const passcode = cleanClientText(devPasscodeInput ? devPasscodeInput.value : "", 128);
+      if (!passcode) {
+        setStatusBanner(devStatusBanner, "error", "Enter your private developer passcode.");
+        return;
+      }
+      if (!devTurnstileToken) {
+        setStatusBanner(devStatusBanner, "error", "Complete the bot verification challenge first.");
+        return;
+      }
+      if (devLoginBtn) devLoginBtn.disabled = true;
+      setStatusBanner(devStatusBanner, "ok", "Verifying passcode on server\u2026");
+
+      fetchWithTimeout(
+        memoryProxyOrigin + "/api/dev/login",
+        {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            passcode: passcode,
+            turnstileToken: devTurnstileToken,
+          }),
+        },
+        8000
+      )
+        .then(function (res) {
+          return res.json().catch(function () { return { ok: false, message: "Authentication failed." }; }).then(function (body) {
+            if (!res.ok || !body.ok || !body.token || hasUnsafeJsonKeys(body, 0)) {
+              throw new Error(body.message || "Authentication rejected.");
+            }
+            memoryDevSessionToken = String(body.token);
+            if (devPasscodeInput) devPasscodeInput.value = "";
+            refreshDevSessionUi("Server session active for " + Math.round((body.expiresInSeconds || 900) / 60) + " min.");
+          });
+        })
+        .catch(function (err) {
+          memoryDevSessionToken = "";
+          refreshDevSessionUi(err && err.message ? err.message : "Authentication failed.");
+        })
+        .finally(function () {
+          resetTurnstileWidget(devTurnstileWidgetId, "dev");
+          if (devLoginBtn) devLoginBtn.disabled = false;
+        });
+    });
+  }
+
+  if (devLockBtn) {
+    devLockBtn.addEventListener("click", function () {
+      const originSnapshot = memoryProxyOrigin;
+      memoryDevSessionToken = "";
+      if (devPasscodeInput) devPasscodeInput.value = "";
+      refreshDevSessionUi("Developer session locked.");
+      if (originSnapshot) {
+        fetchWithTimeout(originSnapshot + "/api/dev/logout", { method: "POST", credentials: "include" }, 3000)
+          .catch(function () { /* Ignore network cleanup errors. */ });
+      }
+    });
+  }
+
+  if (devDispatchForm) {
+    devDispatchForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      if (!memoryProxyOrigin || !memoryDevSessionToken) {
+        refreshDevSessionUi("Session expired. Verify your passcode again.");
+        return;
+      }
+      const action = cleanClientText(document.getElementById("devActionSelect")?.value, 32);
+      const device = cleanClientText(document.getElementById("devDispatchDeviceInput")?.value, 32).toLowerCase();
+      const region = cleanClientText(document.getElementById("devDispatchRegionInput")?.value, 16).toLowerCase();
+      const releaseId = cleanClientText(document.getElementById("devDispatchReleaseInput")?.value, 64);
+      const expectedSha = cleanClientText(document.getElementById("devDispatchShaInput")?.value, 48).toLowerCase();
+
+      if (!/^[a-z0-9_-]{2,32}$/.test(device) || !/^[a-z0-9_-]{2,16}$/.test(region)) {
+        setStatusBanner(devStatusBanner, "error", "Valid lowercase device and region are required.");
+        return;
+      }
+      if (expectedSha && expectedSha !== "missing" && !/^[0-9a-f]{40}$/.test(expectedSha)) {
+        setStatusBanner(devStatusBanner, "error", "Manifest SHA must be 40 lowercase hex characters or 'missing'.");
+        return;
+      }
+
+      fetchWithTimeout(
+        memoryProxyOrigin + "/api/dev/dispatch",
+        {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + memoryDevSessionToken,
+          },
+          body: JSON.stringify({
+            action: action,
+            device: device,
+            region: region,
+            releaseId: releaseId,
+            expectedSha: expectedSha,
+          }),
+        },
+        8000
+      )
+        .then(function (res) {
+          return res.json().catch(function () { return { ok: false, message: "Dispatch failed." }; }).then(function (body) {
+            if (res.status === 401) {
+              memoryDevSessionToken = "";
+              refreshDevSessionUi("Session expired. Please authenticate again.");
+              return;
+            }
+            if (!res.ok || !body.ok || hasUnsafeJsonKeys(body, 0)) {
+              throw new Error(body.message || "Dispatch rejected.");
+            }
+            setStatusBanner(devStatusBanner, "ok", body.message || "Workflow dispatched cleanly.");
+          });
+        })
+        .catch(function (err) {
+          setStatusBanner(devStatusBanner, "error", err && err.message ? err.message : "Dispatch failed.");
+        });
+    });
+  }
+
+  window.addEventListener("beforeunload", function () {
+    memoryDevSessionToken = "";
+  });
 })();
+

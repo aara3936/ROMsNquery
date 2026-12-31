@@ -263,4 +263,68 @@ class OtaV5Phase34HardeningTest {
     assertFalse(bundle.contains("releases/x10"))
     assertEquals(false, NextOsUiState().buildSyncContract().userDownloadsRequirePat)
   }
+
+  @Test
+  fun leakGuardRedactsIpv4WhilePreservingSemver_andIntegrityGateChecksPromotionPipeline() {
+    val logWithIpAndVersion = "NextOS 1.2.0-canary.1 client error from 203.0.113.42 internal host 10.0.4.18"
+    val report = com.example.data.security.SecretAndPathLeakGuard.scanAndSanitize(logWithIpAndVersion)
+    assertFalse(report.sanitizedText.contains("203.0.113.42"))
+    assertFalse(report.sanitizedText.contains("10.0.4.18"))
+    assertTrue(report.sanitizedText.contains("1.2.0-canary.1"))
+
+    val invalidPipelineRelease =
+      sampleRelease().copy(
+        promotionPipeline =
+          com.example.data.model.PromotionPipeline(
+            enabled = true,
+            steps =
+              listOf(
+                com.example.data.model.PromotionStageStep(
+                  id = "invalid-step-1",
+                  channel = ReleaseChannel.STABLE,
+                  slab = com.example.data.model.RolloutSlab(startPercent = 80, endPercent = 20),
+                  offsetHours = -2,
+                )
+              ),
+          )
+      )
+    val gate =
+      FailClosedIntegrityGate.checkReleasePublish(
+        OtaJsonCodec.serializeReleases(listOf(invalidPipelineRelease)),
+        listOf(invalidPipelineRelease),
+      )
+    assertFalse(gate.allowed)
+    assertTrue(gate.blockers.any { it.contains("pipeline step", ignoreCase = true) })
+  }
+
+  @Test
+  fun downloadManagerBlocksHaltedMissingShaAndInsecureHttpUrls() {
+    val context = RuntimeEnvironment.getApplication()
+    val manager =
+      com.example.data.download.IndependentDownloadManager(
+        context = context,
+        okHttpClient = OkHttpClient(),
+      )
+
+    manager.startOrResume(sampleRelease().copy(halted = true, haltReason = "Emergency stop"))
+    assertEquals(
+      com.example.data.download.DownloadStatus.FAILED,
+      manager.state.value.fullSlot.status,
+    )
+    assertTrue(manager.state.value.fullSlot.statusMessage.contains("Emergency stop"))
+
+    manager.startOrResume(sampleRelease().copy(sha256 = ""))
+    assertEquals(
+      com.example.data.download.DownloadStatus.FAILED,
+      manager.state.value.fullSlot.status,
+    )
+    assertTrue(manager.state.value.fullSlot.statusMessage.contains("SHA-256"))
+
+    manager.startOrResume(sampleRelease(url = "http://cdn.example.org/rom.zip"))
+    assertEquals(
+      com.example.data.download.DownloadStatus.FAILED,
+      manager.state.value.fullSlot.status,
+    )
+    assertTrue(manager.state.value.fullSlot.statusMessage.contains("HTTPS"))
+  }
 }

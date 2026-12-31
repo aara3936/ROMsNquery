@@ -410,6 +410,7 @@ data class AdminUiState(
   val failedPinAttempts: Int = 0,
   val lockoutUntilMillis: Long = 0L,
   val hasCustomPin: Boolean = false,
+  val isDevPinConfigured: Boolean = DeveloperAccessConfig.hasBuildDefaultPin(),
   val hideDeveloperEntry: Boolean = false,
   val autoLockMinutes: Int = DeveloperAccessConfig.DEFAULT_AUTO_LOCK_MINUTES,
   val lastActivityMillis: Long = System.currentTimeMillis(),
@@ -497,8 +498,11 @@ data class NextOsUiState(
   val admin: AdminUiState = AdminUiState(),
   val downloads: DownloadManagerState = DownloadManagerState(),
 ) {
-  fun buildSyncContract(): OtaV5SyncContract =
-    OtaV5SyncContract(
+  fun buildSyncContract(): OtaV5SyncContract {
+    val stagedReleases = admin.stagedManifests.values.flatMap { it.releases }
+    val allKnown = (stagedReleases + updater.fetchedReleases).distinctBy { it.releaseId }
+    val activePipelines = allKnown.mapNotNull { it.promotionPipeline }.filter { it.enabled }
+    return OtaV5SyncContract(
       schemaVersion = com.example.data.model.OtaV5Version.SCHEMA_VERSION,
       purgeEpoch = admin.purgeEpoch,
       activeDeviceCodes = admin.devices.map { it.codename.trim().lowercase() }.toSet(),
@@ -507,7 +511,10 @@ data class NextOsUiState(
       tombstoneIds = admin.tombstones.map { "${it.entityType.wireValue}:${it.normalizedId()}" }.toSet(),
       isReadOnlyAdminMode = admin.isReadOnlyAdminMode,
       userDownloadsRequirePat = false,
+      autoPromotionReleasesCount = activePipelines.size,
+      activePromotionModes = activePipelines.map { it.mode.wireValue }.toSet(),
     )
+  }
 
   companion object {
     const val CURRENT_APP_UPDATE_VERSION = com.example.data.model.OtaV5Version.DISPLAY_VERSION

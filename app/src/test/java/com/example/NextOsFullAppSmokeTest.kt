@@ -780,11 +780,11 @@ class NextOsFullAppSmokeTest {
     // JSON round-trip preserves pipeline
     val json = com.example.data.json.OtaJsonCodec.serializeReleases(listOf(release))
     val parsed = com.example.data.json.OtaJsonCodec.parseReleases(json).getOrThrow().single()
-    assertNotNull(parsed.promotionPipeline)
-    assertEquals(steps.size, parsed.promotionPipeline!!.steps.size)
+    val parsedPipeline = requireNotNull(parsed.promotionPipeline)
+    assertEquals(steps.size, parsedPipeline.steps.size)
     assertEquals(
       com.example.data.model.PromotionPipelineMode.FULL_THREE_TRACK,
-      parsed.promotionPipeline!!.mode,
+      parsedPipeline.mode,
     )
 
     // Day 0 (+1h): in Closed Beta 0-10%

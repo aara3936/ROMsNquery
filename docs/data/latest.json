@@ -1,32 +1,31 @@
 {
   "schema_version": 5,
-  "service_pack": 1,
+  "service_pack": 2,
   "schema_id": "nextos.history.v5",
   "app_name": "NextOS",
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "1.1.0-canary.1",
-    "name": "NextOS 1.1.0-canary.1",
+    "tag_name": "1.2.0-canary.1",
+    "name": "NextOS 1.2.0-canary.1",
     "channel": "Canary",
-    "published_at": "2026-12-30T00:00:00Z",
+    "published_at": "2026-12-31T00:00:00Z",
     "html_url": "",
     "download_url": "",
     "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
-      "Updated internal versionCode to 112 and adopted clean SemVer external version 1.1.0-canary.1 (1.1 Canary 1) across the app, configs, and release portal.",
-      "NextOS GlassOS interface featuring translucent frosted glass surfaces in Dark and Day modes.",
-      "Hardened security: AES-GCM Keystore encryption (nextos_pat_aes_key), strict backup exclusions (nextos_prefs), HTTPS-only downloads, mandatory SHA-256 verification, and fail-closed manifest checks.",
-      "Clean slate registry: starts strictly with your own configured targets.",
-      "Added in-app About NextOS panel, 5-tab Developer Studio, and 3-model Auto/Manual AI Studio using the official Gemini endpoint.",
-      "Unified NextOS architecture: nextos_prefs storage, nextos.* schemas, 5-tab studio, and official-endpoint AI routing."
+      "Updated internal versionCode to 120 (SP2) and external SemVer version to 1.2.0-canary.1 (1.2 Canary 1).",
+      "Single-Release Auto-Promotion Pipeline: author once and automatically expand rollout across Closed Beta, Early Access, and Stable stages with readiness scoring.",
+      "Zero-secret public web portal: strict read-only OTA metadata separation, Cloudflare Worker auth/write proxy, Turnstile bot protection, and safe DOM rendering.",
+      "Hardened Developer Mode access: PBKDF2-SHA256 + Keystore encryption and server-side passcode verification with zero hardcoded credentials in public source.",
+      "Enforced HTTPS-only downloads, 64-char SHA-256 checksum checks, 30% battery floor gating, and redacted diagnostics."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "NextOS-1.1.0-canary.1-Android.apk",
+        "name": "NextOS-1.2.0-canary.1-Android.apk",
         "size_bytes": null,
         "download_count": null,
         "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
@@ -35,6 +34,16 @@
     ]
   },
   "history": [
+    {
+      "tag_name": "1.2.0-canary.1",
+      "name": "NextOS 1.2.0-canary.1 — Auto-Promotion & Hardened Portal",
+      "channel": "Canary",
+      "published_at": "2026-12-31T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
+      "summary": "Build 120 (SP2) featuring Single-Release Auto-Promotion Pipelines, Release Atlas command center, and zero-secret Worker-proxied web security."
+    },
     {
       "tag_name": "1.1.0-canary.1",
       "name": "NextOS 1.1.0-canary.1 — Clean Launch",

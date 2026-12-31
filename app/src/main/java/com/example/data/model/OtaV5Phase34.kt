@@ -183,6 +183,8 @@ data class OtaV5SyncContract(
   val tombstoneIds: Set<String> = emptySet(),
   val isReadOnlyAdminMode: Boolean = true,
   val userDownloadsRequirePat: Boolean = false,
+  val autoPromotionReleasesCount: Int = 0,
+  val activePromotionModes: Set<String> = emptySet(),
 ) {
   fun isEntityPurged(entityType: DeletedEntityType, identifier: String): Boolean {
     val clean = identifier.trim().lowercase(Locale.US)
@@ -402,6 +404,21 @@ object FailClosedIntegrityGate {
       }
       if (rel.url.isNotBlank() && !SafeJsonGuard.isKnownReleaseHost(rel.url)) {
         warnings += "$label: download host is outside standard release mirrors."
+      }
+      val pipeline = rel.promotionPipeline
+      if (pipeline != null && pipeline.enabled) {
+        if (pipeline.steps.isEmpty()) {
+          blockers += "$label: enabled auto-promotion pipeline must define at least one stage step."
+        } else {
+          pipeline.steps.forEachIndexed { idx, step ->
+            if (step.slab.startPercent !in 0..100 || step.slab.endPercent !in step.slab.startPercent..100 || step.slab.endPercent <= step.slab.startPercent) {
+              blockers += "$label: pipeline step ${idx + 1} has invalid rollout bounds (${step.slab.startPercent}-${step.slab.endPercent}%)."
+            }
+            if (step.offsetHours < 0) {
+              blockers += "$label: pipeline step ${idx + 1} cannot have a negative hour offset."
+            }
+          }
+        }
       }
     }
 

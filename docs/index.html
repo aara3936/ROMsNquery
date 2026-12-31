@@ -3,6 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://challenges.cloudflare.com https:; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'none';"
+  />
   <meta name="description" content="NextOS v5 — Clean OS Android updater & release portal with SHA-256 integrity checks, 30% battery safety, EN / Urdu (RTL) / Chinese localization, and offline history." />
   <title>NextOS v5 — Clean OS Updates</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
@@ -33,7 +37,7 @@
         <a href="#channels">Channels</a>
         <a href="#integrity">Integrity</a>
         <a href="#history">History</a>
-        <a href="#showcase">Showcase</a>
+        <a href="#access">Beta &amp; Studio</a>
         <a href="#faq">FAQ</a>
       </div>
 
@@ -51,7 +55,7 @@
     <section class="hero">
       <div class="reveal">
         <div class="hero-brand-row">
-          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>1.1.0-canary.1</span>
+          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>1.2.0-canary.1</span>
           <span class="badge badge-amber" id="dataSourceBadge">Cached Fallback</span>
         </div>
         <h1>Updates built for <span class="gradient-text">clarity &amp; trust.</span></h1>
@@ -122,13 +126,13 @@
       <div class="telemetry-grid">
         <article class="glass-panel interactive-glass metric-card reveal">
           <span class="metric-tag">Latest Tag</span>
-          <strong class="mono" id="metaTag">1.1.0-canary.1</strong>
-          <span class="metric-note" id="metaChannel">Stable track</span>
+          <strong class="mono" id="metaTag">1.2.0-canary.1</strong>
+          <span class="metric-note" id="metaChannel">Canary track</span>
         </article>
 
         <article class="glass-panel interactive-glass metric-card reveal">
           <span class="metric-tag">Published Date</span>
-          <strong id="metaDate">Dec 27, 2026</strong>
+          <strong id="metaDate">Dec 31, 2026</strong>
           <span class="metric-note" id="metaSourceSub">Cached fallback snapshot</span>
         </article>
 
@@ -381,7 +385,7 @@
       <div class="rnq-editorial-band reveal">
         <div class="rnq-editorial-header">
           <div>
-            <span class="rnq-editorial-kicker">Required Reading &middot; 1.1 Canary 1</span>
+            <span class="rnq-editorial-kicker">Required Reading &middot; 1.2 Canary 1</span>
             <h2 class="rnq-editorial-title">Four-Block Safety Handbook</h2>
           </div>
           <span class="rnq-editorial-meta" id="rnqReadPercentLabel">0% read</span>
@@ -408,6 +412,154 @@
             <p>Pause, resume, verify local ZIPs, inspect release notes, and browse offline cached history even when rate-limited.</p>
           </article>
         </div>
+      </div>
+    </section>
+
+    <!-- Zero-Secret Proxy Gateway: Closed Beta & Server-Verified Developer Studio -->
+    <section id="access" class="section">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow">Server-Proxied Gateway</span>
+          <h2>Closed Beta &amp; Developer Studio</h2>
+          <p>Public OTA telemetry above is strictly read-only. Closed Beta applications and Developer Mode writes verify through your Cloudflare Worker proxy so zero secrets or passcodes exist in browser code.</p>
+        </div>
+        <span class="badge badge-amber" id="proxyConnectionBadge">Read-Only &middot; Proxy Unset</span>
+      </div>
+
+      <article class="glass-panel panel-pad reveal">
+        <div class="panel-top">
+          <div>
+            <h3>Proxy Endpoint Settings (Non-Secret)</h3>
+            <p class="small-note">Optional public Cloudflare Worker URL and Cloudflare Turnstile Site Key. Secret keys stay strictly in Worker / GitHub Repository Secrets.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="clearProxyBtn">Disconnect Proxy</button>
+        </div>
+        <div class="rnq-form-row">
+          <div class="rnq-field">
+            <label for="proxyOriginInput">Worker Proxy Origin (HTTPS)</label>
+            <input class="rnq-input mono" id="proxyOriginInput" type="url" placeholder="https://nextos-ota-proxy.example.workers.dev" autocomplete="off" />
+          </div>
+          <div class="rnq-field">
+            <label for="turnstileSiteKeyInput">Cloudflare Turnstile Site Key (Public)</label>
+            <input class="rnq-input mono" id="turnstileSiteKeyInput" type="text" placeholder="0x4AAAAAAA..." autocomplete="off" />
+          </div>
+        </div>
+        <div style="margin-top: 0.75rem; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="connectProxyBtn">Connect Proxy &amp; Load Bot Check</button>
+          <span class="small-note" id="proxyConfigStatus">No proxy configured. Public portal remains strictly read-only.</span>
+        </div>
+      </article>
+
+      <div class="rnq-access-grid">
+        <article class="glass-panel interactive-glass panel-pad reveal">
+          <div class="panel-top">
+            <div>
+              <h3>Closed Beta Application</h3>
+              <p class="small-note">Input-validated, rate-limited, and bot-protected before reaching server workflow dispatch.</p>
+            </div>
+            <span class="badge badge-indigo">Turnstile Gate</span>
+          </div>
+
+          <form id="betaApplyForm" class="rnq-form-stack" novalidate>
+            <div class="rnq-form-row">
+              <div class="rnq-field">
+                <label for="betaDeviceInput">Device Codename *</label>
+                <input class="rnq-input mono" id="betaDeviceInput" type="text" maxlength="32" placeholder="e.g., dev1" required autocomplete="off" />
+              </div>
+              <div class="rnq-field">
+                <label for="betaRegionInput">Region Code *</label>
+                <input class="rnq-input mono" id="betaRegionInput" type="text" maxlength="16" placeholder="e.g., global" required autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="rnq-form-row">
+              <div class="rnq-field">
+                <label for="betaBuildInput">Current Build</label>
+                <input class="rnq-input mono" id="betaBuildInput" type="text" maxlength="32" placeholder="120" autocomplete="off" />
+              </div>
+              <div class="rnq-field">
+                <label for="betaHandleInput">Tester Handle *</label>
+                <input class="rnq-input mono" id="betaHandleInput" type="text" maxlength="40" placeholder="tester_id" autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="rnq-field">
+              <label for="betaEmailInput">Optional Email (or use Tester Handle above)</label>
+              <input class="rnq-input" id="betaEmailInput" type="email" maxlength="160" placeholder="optional-contact@example.com" autocomplete="off" />
+            </div>
+
+            <div class="rnq-field">
+              <label for="betaNoteInput">Testing Notes (Optional)</label>
+              <input class="rnq-input" id="betaNoteInput" type="text" maxlength="400" placeholder="Daily driver device, log feedback..." autocomplete="off" />
+            </div>
+
+            <label class="rnq-checkbox-row" for="betaConsentCheck">
+              <input id="betaConsentCheck" type="checkbox" />
+              <span>I understand Closed Beta builds are pre-release and verified by SHA-256 before flashing.</span>
+            </label>
+
+            <div class="rnq-turnstile-slot" id="betaTurnstileMount"></div>
+
+            <button type="submit" class="btn btn-primary" id="betaSubmitBtn">Submit Closed Beta Request</button>
+            <div class="rnq-status-box rnq-hidden" id="betaStatusBanner" role="status" aria-live="polite"></div>
+          </form>
+        </article>
+
+        <article class="glass-panel interactive-glass panel-pad reveal">
+          <div class="panel-top">
+            <div>
+              <h3>Developer Mode (Server Auth)</h3>
+              <p class="small-note">Passcode is hashed and verified strictly inside Cloudflare Worker Secrets. Session lives in memory only.</p>
+            </div>
+            <span class="badge badge-emerald" id="devSessionBadge">Locked</span>
+          </div>
+
+          <form id="devLoginForm" class="rnq-form-stack" novalidate>
+            <div class="rnq-field">
+              <label for="devPasscodeInput">Private Developer Passcode</label>
+              <input class="rnq-input" id="devPasscodeInput" type="password" maxlength="128" placeholder="Enter your private passcode" autocomplete="off" />
+            </div>
+
+            <div class="rnq-turnstile-slot" id="devTurnstileMount"></div>
+
+            <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+              <button type="submit" class="btn btn-primary" id="devLoginBtn">Verify via Worker Proxy</button>
+              <button type="button" class="btn btn-secondary rnq-hidden" id="devLockBtn">Lock Session</button>
+            </div>
+            <div class="rnq-status-box rnq-hidden" id="devStatusBanner" role="status" aria-live="polite"></div>
+          </form>
+
+          <form id="devDispatchForm" class="rnq-form-stack rnq-hidden" novalidate style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(148, 163, 184, 0.2);">
+            <div class="rnq-form-row">
+              <div class="rnq-field">
+                <label for="devActionSelect">Authenticated Action</label>
+                <select class="rnq-input" id="devActionSelect">
+                  <option value="promote_wave">Promote Rollout Wave</option>
+                  <option value="review_beta">Trigger Beta Review Sync</option>
+                </select>
+              </div>
+              <div class="rnq-field">
+                <label for="devDispatchDeviceInput">Device Codename</label>
+                <input class="rnq-input mono" id="devDispatchDeviceInput" type="text" maxlength="32" placeholder="dev1" autocomplete="off" />
+              </div>
+            </div>
+            <div class="rnq-form-row">
+              <div class="rnq-field">
+                <label for="devDispatchRegionInput">Region Code</label>
+                <input class="rnq-input mono" id="devDispatchRegionInput" type="text" maxlength="16" placeholder="global" autocomplete="off" />
+              </div>
+              <div class="rnq-field">
+                <label for="devDispatchReleaseInput">Release ID</label>
+                <input class="rnq-input mono" id="devDispatchReleaseInput" type="text" maxlength="64" placeholder="dev1-gl-120" autocomplete="off" />
+              </div>
+            </div>
+            <div class="rnq-field">
+              <label for="devDispatchShaInput">Expected Manifest SHA (Optional Optimistic Lock)</label>
+              <input class="rnq-input mono" id="devDispatchShaInput" type="text" maxlength="40" placeholder="40-char git blob SHA (checked server-side)" autocomplete="off" />
+            </div>
+            <button type="submit" class="btn btn-primary" id="devDispatchBtn">Dispatch Authenticated Workflow</button>
+          </form>
+        </article>
       </div>
     </section>
 

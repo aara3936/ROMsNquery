@@ -15,6 +15,7 @@ object SecretAndPathLeakGuard {
     INTERNAL_PATH("Internal manifest path"),
     AUTH_HEADER("Authorization header"),
     PHONE_NUMBER("Phone number"),
+    IP_ADDRESS("IP address"),
   }
 
   data class LeakFinding(
@@ -64,6 +65,9 @@ object SecretAndPathLeakGuard {
 
   private val phoneRegex =
     Regex("""(?<!\w)(?:\+?\d[\d\s\-()]{8,16}\d)(?!\w)""")
+
+  private val ipv4Regex =
+    Regex("""(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])""")
 
   fun scanAndSanitize(
     input: String,
@@ -150,6 +154,12 @@ object SecretAndPathLeakGuard {
       }
     }
     record(LeakKind.PHONE_NUMBER, phoneHits)
+
+    val ipHits = ipv4Regex.findAll(out).count()
+    if (ipHits > 0) {
+      record(LeakKind.IP_ADDRESS, ipHits)
+      out = ipv4Regex.replace(out, REDACTED)
+    }
 
     return LeakScanReport(
       findings = counts.entries.map { (k, v) -> LeakFinding(k, v) },

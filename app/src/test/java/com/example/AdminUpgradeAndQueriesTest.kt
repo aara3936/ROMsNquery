@@ -118,7 +118,7 @@ class AdminUpgradeAndQueriesTest {
     val primary = DeveloperSection.PRIMARY_SECTIONS
     assertEquals(3, primary.size)
     assertEquals(
-      listOf(DeveloperSection.DEVICES, DeveloperSection.HEALTH, DeveloperSection.ROLLOUT),
+      listOf(DeveloperSection.DEVICES, DeveloperSection.ROLLOUT, DeveloperSection.SETUP),
       primary,
     )
     assertEquals("Devices", DeveloperSection.DEVICES.label)

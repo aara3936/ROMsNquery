@@ -240,19 +240,17 @@ class OtaResolverTest {
   }
 
   @Test
-  fun `verifies developer access code and rotated custom pin via constant-time sha256 digest`() {
-    assertEquals(
-      DeveloperAccessConfig.DEFAULT_DEV_CODE_HASH,
-      DeveloperAccessConfig.sha256Hex("246810"),
-    )
-    assertTrue(DeveloperAccessConfig.verifyAccessCode("246810"))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("009988"))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("000000"))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode(""))
+  fun `verifies developer access code via PBKDF2-SHA256 and constant-time sha256 without committed defaults`() {
+    val syntheticShaHash = DeveloperAccessConfig.sha256Hex("test-pin-849201")
+    assertTrue(DeveloperAccessConfig.verifyAccessCode("test-pin-849201", syntheticShaHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("009988", syntheticShaHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("", syntheticShaHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("test-pin-849201", ""))
 
-    val customHash = DeveloperAccessConfig.sha256Hex("998877")
-    assertTrue(DeveloperAccessConfig.verifyAccessCode("998877", customHash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("246810", customHash))
+    val pbkdf2Hash = DeveloperAccessConfig.hashPasscodePbkdf2("custom-secret-998877")
+    assertTrue(DeveloperAccessConfig.isValidStoredHash(pbkdf2Hash))
+    assertTrue(DeveloperAccessConfig.verifyAccessCode("custom-secret-998877", pbkdf2Hash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("test-pin-849201", pbkdf2Hash))
     assertEquals(5, DeveloperAccessConfig.MAX_FAILED_ATTEMPTS)
   }
 

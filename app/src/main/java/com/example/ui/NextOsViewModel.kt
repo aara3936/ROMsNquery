@@ -386,6 +386,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
               hasSavedReadOnlyToken = snap.savedReadOnlyToken.isNotBlank(),
               autoLockMinutes = snap.autoLockMinutes,
               hasCustomPin = customPinHash != null,
+              isDevPinConfigured = customPinHash != null || DeveloperAccessConfig.hasBuildDefaultPin(),
               hideDeveloperEntry = snap.hideDeveloperEntry,
               devices = savedDevices,
               regions = savedRegions,
@@ -664,13 +665,26 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       }
       return
     }
-    val expectedHash = customPinHash ?: DeveloperAccessConfig.DEFAULT_DEV_CODE_HASH
+    val expectedHash = customPinHash ?: DeveloperAccessConfig.BUILD_DEFAULT_DEV_CODE_HASH
+    if (expectedHash.isEmpty()) {
+      _uiState.update {
+        it.copy(
+          admin =
+            it.admin.copy(
+              isDevPinConfigured = false,
+              pinErrorMessage = "No Developer PIN is configured yet. Create a private PIN below.",
+            )
+        )
+      }
+      return
+    }
     if (DeveloperAccessConfig.verifyAccessCode(candidate, expectedHash)) {
       _uiState.update {
         it.copy(
           admin =
             it.admin.copy(
               isDeveloperUnlocked = true,
+              isDevPinConfigured = true,
               pinInput = "",
               showPin = false,
               pinErrorMessage = null,
@@ -710,9 +724,66 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun setInitialDeveloperPin(newPin: String, confirmPin: String): Boolean {
+    if (customPinHash != null || DeveloperAccessConfig.hasBuildDefaultPin()) {
+      emitMessage("A Developer PIN is already configured. Unlock with your existing PIN.")
+      return false
+    }
+    val cleanNew = newPin.trim()
+    if (cleanNew.length < DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH) {
+      _uiState.update {
+        it.copy(
+          admin =
+            it.admin.copy(
+              pinErrorMessage =
+                "Developer PIN must be at least ${DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH} characters."
+            )
+        )
+      }
+      return false
+    }
+    if (cleanNew != confirmPin.trim()) {
+      _uiState.update {
+        it.copy(admin = it.admin.copy(pinErrorMessage = "PIN confirmation does not match."))
+      }
+      return false
+    }
+    val nextHash = DeveloperAccessConfig.hashPasscodePbkdf2(cleanNew)
+    val now = System.currentTimeMillis()
+    customPinHash = nextHash
+    _uiState.update {
+      it.copy(
+        admin =
+          it.admin.copy(
+            isDeveloperUnlocked = true,
+            hasCustomPin = true,
+            isDevPinConfigured = true,
+            pinInput = "",
+            showPin = false,
+            pinErrorMessage = null,
+            failedPinAttempts = 0,
+            lockoutUntilMillis = 0L,
+            lastActivityMillis = now,
+            syncBannerMessage = "Private Developer PIN hashed (PBKDF2-SHA256) and Keystore-encrypted.",
+          )
+      )
+    }
+    viewModelScope.launch {
+      runCatching { configStore.saveCustomPinHash(nextHash) }.onFailure { err ->
+        emitMessage("PIN unlocked this session; Keystore save failed: ${err.message ?: "error"}")
+      }
+    }
+    aiHandler.refreshAuditReport()
+    val cfg = _uiState.value.gitHubConfig
+    if (cfg.isValidRepoConfig()) {
+      syncPublicRegistrySilently(cfg)
+    }
+    return true
+  }
+
   fun rotateCustomDeveloperPin(currentPin: String, newPin: String, confirmPin: String): Boolean {
     touchDeveloperActivity()
-    val expectedHash = customPinHash ?: DeveloperAccessConfig.DEFAULT_DEV_CODE_HASH
+    val expectedHash = customPinHash ?: DeveloperAccessConfig.BUILD_DEFAULT_DEV_CODE_HASH
     if (!DeveloperAccessConfig.verifyAccessCode(currentPin, expectedHash)) {
       emitMessage("Current PIN verification failed")
       return false
@@ -726,7 +797,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       emitMessage("New PIN confirmation does not match")
       return false
     }
-    val nextHash = DeveloperAccessConfig.sha256Hex(cleanNew)
+    val nextHash = DeveloperAccessConfig.hashPasscodePbkdf2(cleanNew)
     viewModelScope.launch {
       runCatching { configStore.saveCustomPinHash(nextHash) }.fold(
         onSuccess = {
@@ -736,7 +807,8 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
               admin =
                 it.admin.copy(
                   hasCustomPin = true,
-                  syncBannerMessage = "Custom Developer PIN rotated and encrypted via Android Keystore.",
+                  isDevPinConfigured = true,
+                  syncBannerMessage = "Custom Developer PIN rotated (PBKDF2-SHA256) and encrypted via Android Keystore.",
                 )
             )
           }
@@ -752,7 +824,11 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
 
   fun resetCustomPinToDefault(currentPin: String): Boolean {
     touchDeveloperActivity()
-    val expectedHash = customPinHash ?: DeveloperAccessConfig.DEFAULT_DEV_CODE_HASH
+    if (!DeveloperAccessConfig.hasBuildDefaultPin()) {
+      emitMessage("No build-time default PIN is configured in this build; rotate to a new custom PIN instead.")
+      return false
+    }
+    val expectedHash = customPinHash ?: DeveloperAccessConfig.BUILD_DEFAULT_DEV_CODE_HASH
     if (!DeveloperAccessConfig.verifyAccessCode(currentPin, expectedHash)) {
       emitMessage("Current PIN verification failed")
       return false
@@ -764,11 +840,131 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         admin =
           it.admin.copy(
             hasCustomPin = false,
-            syncBannerMessage = "Developer PIN reset to build default hash.",
+            isDevPinConfigured = true,
+            syncBannerMessage = "Developer PIN reset to private build-time secret hash.",
           )
       )
     }
-    emitMessage("Reverted to build default Developer PIN")
+    emitMessage("Reverted to private build default Developer PIN")
+    return true
+  }
+
+  fun recoverDeveloperAccessWithOwnerPasscode(
+    ownerPasscode: String,
+    newPin: String,
+    confirmPin: String,
+  ): Boolean {
+    val admin = _uiState.value.admin
+    val now = System.currentTimeMillis()
+    if (now < admin.lockoutUntilMillis) {
+      val remainingSec = ((admin.lockoutUntilMillis - now) / 1000L).coerceAtLeast(1L)
+      _uiState.update {
+        it.copy(
+          admin = it.admin.copy(pinErrorMessage = "Too many failed attempts. Try again in ${remainingSec}s.")
+        )
+      }
+      return false
+    }
+    if (!DeveloperAccessConfig.hasBuildDefaultPin()) {
+      _uiState.update {
+        it.copy(
+          admin = it.admin.copy(
+            pinErrorMessage = "Build-time owner passcode recovery is not provisioned in this build."
+          )
+        )
+      }
+      return false
+    }
+    if (
+      !DeveloperAccessConfig.verifyAccessCode(
+        ownerPasscode,
+        DeveloperAccessConfig.BUILD_DEFAULT_DEV_CODE_HASH,
+      )
+    ) {
+      _uiState.update { state ->
+        val attempts = state.admin.failedPinAttempts + 1
+        val lockedOut = attempts >= DeveloperAccessConfig.MAX_FAILED_ATTEMPTS
+        val nextLockout =
+          if (lockedOut) now + DeveloperAccessConfig.LOCKOUT_DURATION_MILLIS else 0L
+        val msg =
+          if (lockedOut)
+            "5 invalid attempts. Recovery locked for ${DeveloperAccessConfig.LOCKOUT_DURATION_MILLIS / 1000L}s."
+          else
+            "Invalid owner recovery passcode (attempt $attempts/${DeveloperAccessConfig.MAX_FAILED_ATTEMPTS})."
+        state.copy(
+          admin =
+            state.admin.copy(
+              failedPinAttempts = if (lockedOut) 0 else attempts,
+              lockoutUntilMillis = nextLockout,
+              pinErrorMessage = msg,
+            )
+        )
+      }
+      return false
+    }
+    return applyRecoveredCustomPin(newPin, confirmPin, "Owner passcode verified; Keystore PIN reset.")
+  }
+
+  fun recoverDeveloperAccessAfterDeviceCredential(
+    newPin: String,
+    confirmPin: String,
+  ): Boolean =
+    applyRecoveredCustomPin(
+      newPin = newPin,
+      confirmPin = confirmPin,
+      banner = "Device lock-screen verified; new Keystore-encrypted PIN saved.",
+    )
+
+  private fun applyRecoveredCustomPin(
+    newPin: String,
+    confirmPin: String,
+    banner: String,
+  ): Boolean {
+    val cleanNew = newPin.trim()
+    if (cleanNew.length < DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH) {
+      _uiState.update {
+        it.copy(
+          admin =
+            it.admin.copy(
+              pinErrorMessage =
+                "New PIN must be at least ${DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH} characters."
+            )
+        )
+      }
+      return false
+    }
+    if (cleanNew != confirmPin.trim()) {
+      _uiState.update {
+        it.copy(admin = it.admin.copy(pinErrorMessage = "PIN confirmation does not match."))
+      }
+      return false
+    }
+    val nextHash = DeveloperAccessConfig.hashPasscodePbkdf2(cleanNew)
+    val now = System.currentTimeMillis()
+    customPinHash = nextHash
+    _uiState.update {
+      it.copy(
+        admin =
+          it.admin.copy(
+            isDeveloperUnlocked = true,
+            hasCustomPin = true,
+            isDevPinConfigured = true,
+            pinInput = "",
+            showPin = false,
+            pinErrorMessage = null,
+            failedPinAttempts = 0,
+            lockoutUntilMillis = 0L,
+            lastActivityMillis = now,
+            syncBannerMessage = banner,
+          )
+      )
+    }
+    viewModelScope.launch {
+      runCatching { configStore.saveCustomPinHash(nextHash) }.onFailure { err ->
+        emitMessage("Recovered session; Keystore save failed: ${err.message ?: "error"}")
+      }
+    }
+    aiHandler.refreshAuditReport()
     return true
   }
 

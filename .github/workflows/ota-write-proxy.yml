@@ -1,0 +1,104 @@
+name: NextOS Authenticated Write Proxy
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Allowlisted action (beta_apply, promote_wave, review_beta)"
+        required: true
+        type: choice
+        options:
+          - beta_apply
+          - promote_wave
+          - review_beta
+      device:
+        description: "Target device codename ([a-z0-9_-]{2,32})"
+        required: true
+        type: string
+      region:
+        description: "Target region code ([a-z0-9_-]{2,16})"
+        required: true
+        type: string
+      expected_sha:
+        description: "Optional 40-char git blob SHA for optimistic concurrency check"
+        required: false
+        default: ""
+        type: string
+      payload_summary:
+        description: "Non-secret validated summary JSON"
+        required: false
+        default: "{}"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-write-proxy
+  cancel-in-progress: false
+
+jobs:
+  validate-and-record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate inputs, check manifest SHA, and reject forbidden keys
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_DEVICE: ${{ inputs.device }}
+          INPUT_REGION: ${{ inputs.region }}
+          INPUT_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          INPUT_SUMMARY: ${{ inputs.payload_summary }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          action = os.environ.get("INPUT_ACTION", "").strip()
+          device = os.environ.get("INPUT_DEVICE", "").strip().lower()
+          region = os.environ.get("INPUT_REGION", "").strip().lower()
+          expected_sha = os.environ.get("INPUT_EXPECTED_SHA", "").strip().lower()
+          raw_summary = os.environ.get("INPUT_SUMMARY", "{}").strip()
+
+          if action not in {"beta_apply", "promote_wave", "review_beta"}:
+            sys.exit("Invalid action")
+          if not re.fullmatch(r"[a-z0-9_-]{2,32}", device):
+            sys.exit("Invalid device codename")
+          if not re.fullmatch(r"[a-z0-9_-]{2,16}", region):
+            sys.exit("Invalid region code")
+          if expected_sha and expected_sha != "missing" and not re.fullmatch(r"[0-9a-f]{40}", expected_sha):
+            sys.exit("Invalid expected_sha format")
+          if len(raw_summary.encode("utf-8")) > 4096:
+            sys.exit("Payload exceeds max size")
+
+          target_manifest = f"releases/{device}/{region}.json"
+          if expected_sha:
+            exists = os.path.isfile(target_manifest)
+            if expected_sha == "missing":
+              if exists:
+                sys.exit(f"Conflict: {target_manifest} already exists remotely")
+            else:
+              if not exists:
+                sys.exit(f"Conflict: {target_manifest} missing remotely")
+              actual_sha = subprocess.check_output(["git", "hash-object", target_manifest], text=True).strip().lower()
+              if actual_sha != expected_sha:
+                sys.exit(f"Conflict: {target_manifest} SHA changed ({actual_sha} != {expected_sha})")
+
+          parsed = json.loads(raw_summary)
+          if not isinstance(parsed, dict):
+            sys.exit("Payload must be a JSON object")
+
+          forbidden = {"__proto__", "constructor", "prototype"}
+          def walk(obj):
+            if isinstance(obj, dict):
+              for k, v in obj.items():
+                if str(k).lower() in forbidden:
+                  sys.exit("Forbidden JSON key detected")
+                walk(v)
+            elif isinstance(obj, list):
+              for item in obj:
+                walk(item)
+          walk(parsed)
+          print(f"Validated {action} for {device}/{region}")
+          PY

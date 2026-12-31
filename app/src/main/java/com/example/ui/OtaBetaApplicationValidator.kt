@@ -25,6 +25,12 @@ internal sealed class BetaValidationResult {
  */
 internal object OtaBetaApplicationValidator {
 
+  private fun cleanField(raw: String, maxLen: Int): String =
+    raw.replace(Regex("[\\u0000-\\u001F\\u007F]"), " ").trim().take(maxLen)
+
+  private val strictEmailRegex =
+    Regex("""^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,120}\.[A-Za-z]{2,24}$""")
+
   fun validateAndBuild(
     schema: BetaFormSchema,
     track: ReleaseChannel,
@@ -38,14 +44,14 @@ internal object OtaBetaApplicationValidator {
     submittedAtIso: String,
     nowMillis: Long = System.currentTimeMillis(),
   ): BetaValidationResult {
-    val cleanName = name.trim()
-    val cleanEmail = email.trim().lowercase(Locale.US)
-    val cleanHandle = handle.trim().removePrefix("@")
-    val cleanDevice = resolvedDevice.trim().lowercase(Locale.US)
-    val cleanRegion = region.trim().lowercase(Locale.US)
-    val cleanBuild = currentBuild.trim()
-    val cleanNote = note.trim()
-    val hasValidEmail = cleanEmail.isNotBlank() && cleanEmail.contains("@") && cleanEmail.contains(".")
+    val cleanName = cleanField(name, 80)
+    val cleanEmail = cleanField(email, 160).lowercase(Locale.US)
+    val cleanHandle = cleanField(handle, 64).removePrefix("@")
+    val cleanDevice = cleanField(resolvedDevice, 64).lowercase(Locale.US)
+    val cleanRegion = cleanField(region, 32).lowercase(Locale.US)
+    val cleanBuild = cleanField(currentBuild, 64)
+    val cleanNote = cleanField(note, 500)
+    val hasValidEmail = cleanEmail.isNotBlank() && strictEmailRegex.matches(cleanEmail)
     val hasValidContact = hasValidEmail || cleanHandle.isNotBlank()
 
     if (schema.requireDevice && cleanDevice.isBlank()) {
