@@ -4,7 +4,7 @@
     "build_id": "AP3A.261205.001",
     "device": "dev1",
     "region": "global",
-    "channel": "stable",
+    "channel": "staged",
     "type": "full",
     "package_type": "full",
     "from_incremental": "*",
@@ -15,30 +15,96 @@
     "build_type": "user",
     "rollout_slab": {
       "start_percent": 0,
-      "end_percent": 100
+      "end_percent": 10
     },
     "schedule_mode": "immediate",
-    "status": "halted",
+    "status": "active",
     "battery_min_percent": 30,
     "network_policy": "wifi_and_cellular",
-    "halted": true,
-    "halt_reason": "Emergency engineering halt: regression triage in progress",
-    "url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
-    "size": 63490931,
-    "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191",
+    "url": "https://gauss-compota-c-in.allawnofs.com/remove-ff9cb95ce0b4c4a3a69da8042884a5cb/g-95bc9aa1d724a66899f5fa7f922f4df0/component-ota/26/12/04/05aac66ff095472a97dea09a8a88b9fa.zip?sign=e5275010b7e57d2aa29d3f9c806454a4&t=6b368ee8&x-oss-signature=h3YC36DfjZ4sbQhlzQrJFRxXINmCCOlplVv1AER9hc4%3D&x-oss-signature-version=OSS2&x-oss-expires=1798739440&x-oss-access-key-id=LTAI5t5ge1E3Rog1ZYoZ6GjW",
+    "size": 21044142,
+    "sha256": "29caeb981f3cd09475190db717712a2ef4f60b81f35b49f8abf8fc71ed23efa8",
     "download": {
-      "url": "https://android.googleapis.com/packages/ota-api/package/a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
-      "size": 63490931,
-      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191"
+      "url": "https://gauss-compota-c-in.allawnofs.com/remove-ff9cb95ce0b4c4a3a69da8042884a5cb/g-95bc9aa1d724a66899f5fa7f922f4df0/component-ota/26/12/04/05aac66ff095472a97dea09a8a88b9fa.zip?sign=e5275010b7e57d2aa29d3f9c806454a4&t=6b368ee8&x-oss-signature=h3YC36DfjZ4sbQhlzQrJFRxXINmCCOlplVv1AER9hc4%3D&x-oss-signature-version=OSS2&x-oss-expires=1798739440&x-oss-access-key-id=LTAI5t5ge1E3Rog1ZYoZ6GjW",
+      "size": 21044142,
+      "sha256": "29caeb981f3cd09475190db717712a2ef4f60b81f35b49f8abf8fc71ed23efa8"
     },
     "user_download": {
-      "available": false,
+      "available": true,
       "title": "NextOS 1.0 • 105 (FULL ROM)",
-      "file_name": "a0fa95b1bd1f3ecc2819c271eda6bffa42145573.zip",
-      "direct_url": "",
-      "size_bytes": 63490931,
-      "sha256": "a8d51ef88056f3feb9fe22845718954984e02447151353199ac13122fdebd191",
-      "unavailable_reason": "Emergency engineering halt: regression triage in progress"
+      "file_name": "05aac66ff095472a97dea09a8a88b9fa.zip",
+      "direct_url": "https://gauss-compota-c-in.allawnofs.com/remove-ff9cb95ce0b4c4a3a69da8042884a5cb/g-95bc9aa1d724a66899f5fa7f922f4df0/component-ota/26/12/04/05aac66ff095472a97dea09a8a88b9fa.zip?sign=e5275010b7e57d2aa29d3f9c806454a4&t=6b368ee8&x-oss-signature=h3YC36DfjZ4sbQhlzQrJFRxXINmCCOlplVv1AER9hc4%3D&x-oss-signature-version=OSS2&x-oss-expires=1798739440&x-oss-access-key-id=LTAI5t5ge1E3Rog1ZYoZ6GjW",
+      "size_bytes": 21044142,
+      "sha256": "29caeb981f3cd09475190db717712a2ef4f60b81f35b49f8abf8fc71ed23efa8"
+    },
+    "promotion_pipeline": {
+      "enabled": true,
+      "mode": "custom",
+      "start_at": "2026-12-31T17:26:59Z",
+      "auto_advance_by_time": true,
+      "require_health_gate": true,
+      "steps": [
+        {
+          "id": "step_beta_canary",
+          "channel": "staged",
+          "rollout_slab": {
+            "start_percent": 0,
+            "end_percent": 10
+          },
+          "offset_hours": 0,
+          "label": "Early Access (0–10%)"
+        },
+        {
+          "id": "step_early_access",
+          "channel": "stable",
+          "rollout_slab": {
+            "start_percent": 0,
+            "end_percent": 5
+          },
+          "offset_hours": 48,
+          "label": "Stable (0–5%)"
+        },
+        {
+          "id": "step_stable_canary",
+          "channel": "stable",
+          "rollout_slab": {
+            "start_percent": 0,
+            "end_percent": 10
+          },
+          "offset_hours": 96,
+          "label": "Stable (0–10%)"
+        },
+        {
+          "id": "step_stable_w1",
+          "channel": "stable",
+          "rollout_slab": {
+            "start_percent": 0,
+            "end_percent": 25
+          },
+          "offset_hours": 144,
+          "label": "Stable Wave 1 (0–25%)"
+        },
+        {
+          "id": "step_stable_w2",
+          "channel": "stable",
+          "rollout_slab": {
+            "start_percent": 0,
+            "end_percent": 50
+          },
+          "offset_hours": 192,
+          "label": "Stable Wave 2 (0–50%)"
+        },
+        {
+          "id": "step_stable_full",
+          "channel": "stable",
+          "rollout_slab": {
+            "start_percent": 0,
+            "end_percent": 100
+          },
+          "offset_hours": 240,
+          "label": "Stable Full (0–100%)"
+        }
+      ]
     }
   }
 ]
