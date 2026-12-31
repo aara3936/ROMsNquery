@@ -80,6 +80,19 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = OtaV5Version.RELEASE_LABEL,
+        title = "NextOS GlassOS 1.2.0-canary.1",
+        badge = "BUILD 120",
+        accent = Color(0xFF34D399),
+        highlights =
+          listOf(
+            "Single-Release Auto-Promotion Pipeline: author one build and automatically progress it across Beta → Early Access → Stable (or Direct to Stable / custom schedule) with batch expansion.",
+            "Release Readiness Score (0–100%): automatic pre-promotion safety checks for HTTPS URL, SHA-256, package size, Full ROM (*) fallback, halt state, changelog, and rollout guardrails.",
+            "NextOS Release Atlas: Upgrade Policy tiers, Region Offsets & Carrier Certs, Region Fleet Breakdown, Channel Funnel, Device × Region Matrix, Cycle Timeline Gantt, filtered Action Queue, and Edit Region flow.",
+            "Stability & Admin Refactor: deterministic 3-section Admin workspace, single-source-of-truth release mutations with SHA-conflict blocking, User Portal download gating, and eligibility evaluator.",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "1.1.0-canary.1",
         title = "NextOS GlassOS 1.1.0-canary.1",
         badge = "GLASSOS",
         accent = Color(0xFFA78BFA),

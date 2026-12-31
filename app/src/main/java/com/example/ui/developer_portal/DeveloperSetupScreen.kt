@@ -124,6 +124,7 @@ fun DeveloperSetupScreen(
   onBuildDiagnosticReport: () -> String = { "" },
   onBuildDiagnosticBundle: () -> String = { "" },
   onClearDiagnostics: () -> Unit = {},
+  manifestSyncCard: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val clipboard = LocalClipboardManager.current
@@ -149,6 +150,14 @@ fun DeveloperSetupScreen(
           hasStagedManifests = admin.stagedManifests.isNotEmpty(),
           onSelectSection = onNavigateSection,
         )
+      }
+    }
+
+    if (manifestSyncCard != null) {
+      item(key = "setup_manifest_sync_json") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          manifestSyncCard()
+        }
       }
     }
 

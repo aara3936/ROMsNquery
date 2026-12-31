@@ -479,6 +479,19 @@ fun DeveloperAuthoringScreen(
               )
             }
           }
+
+          Spacer(modifier = Modifier.height(10.dp))
+          val selectedDeviceSoakDays =
+            admin.devices.firstOrNull { it.codename.equals(b.device, ignoreCase = true) }?.soakDaysPerWave ?: 2
+          val stagedForReadiness =
+            admin.stagedManifests.values.flatMap { it.releases }
+          PromotionPipelineEditorCard(
+            builder = b,
+            soakDaysPerWave = selectedDeviceSoakDays,
+            allStagedReleases = stagedForReadiness,
+            currentUtcIso = currentUtcIso,
+            onUpdateBuilder = onUpdateBuilder,
+          )
         }
       }
     }

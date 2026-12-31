@@ -263,7 +263,7 @@ internal fun DevWorkspaceBottomNavBar(
                 Surface(
                   shape = CircleShape,
                   color = StatusAmber,
-                  modifier = Modifier.padding(start = 14.dp),
+                  modifier = Modifier.align(Alignment.TopEnd),
                 ) {
                   Text(
                     text = if (item.badgeCount > 9) "9+" else item.badgeCount.toString(),
@@ -273,7 +273,9 @@ internal fun DevWorkspaceBottomNavBar(
                         fontWeight = FontWeight.Bold,
                       ),
                     color = Color(0xFF0E0B1A),
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                   )
                 }
               }
@@ -339,7 +341,7 @@ internal fun DevWorkspaceSubTabBar(
               .testTag(item.testTag),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
           ) {
@@ -347,9 +349,9 @@ internal fun DevWorkspaceSubTabBar(
               imageVector = if (item.selected) item.selectedIcon else item.icon,
               contentDescription = null,
               tint = if (item.selected) palette.accent else palette.onSurfaceMuted,
-              modifier = Modifier.size(16.dp),
+              modifier = Modifier.size(15.dp),
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
               text = item.label,
               style =
@@ -358,15 +360,22 @@ internal fun DevWorkspaceSubTabBar(
                 ),
               color = if (item.selected) palette.onSurface else palette.onSurfaceMuted,
               maxLines = 1,
+              softWrap = false,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
             )
             if (item.badgeCount != null && item.badgeCount > 0) {
-              Spacer(modifier = Modifier.width(5.dp))
+              Spacer(modifier = Modifier.width(3.dp))
               Text(
-                text = "(${item.badgeCount})",
-                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                text = if (item.badgeCount > 99) "99+" else "${item.badgeCount}",
+                style =
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                  ),
                 color = palette.accent,
                 maxLines = 1,
+                softWrap = false,
               )
             }
           }

@@ -105,7 +105,7 @@ fun RolloutWavePlannerCard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Spacer(modifier = Modifier.height(8.dp))
-      val targetEnd = selectedPlan.endPercents.first()
+      val targetEnd = selectedPlan.endPercents.firstOrNull() ?: 100
       ForgeOutlinedButton(
         onClick = { onApplySlabPreset(RolloutSlab(0, targetEnd)) },
         modifier = Modifier.fillMaxWidth().testTag("wave_apply_draft_preset_button"),

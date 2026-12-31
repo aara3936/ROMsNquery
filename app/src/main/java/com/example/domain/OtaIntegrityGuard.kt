@@ -27,6 +27,7 @@ object OtaIntegrityGuard {
     release: OtaRelease,
     directUrlOverride: String? = null,
     requireHttps: Boolean = true,
+    clientBucket: Int? = null,
   ): IntegrityCheckResult {
     if (release.halted) {
       return IntegrityCheckResult.Blocked(
@@ -34,10 +35,16 @@ object OtaIntegrityGuard {
         reason = release.haltReason.ifBlank { "Build ${release.toIncremental} halted by release engineering." },
       )
     }
-    if (release.status != ReleaseStatus.ACTIVE) {
+    if (!release.status.isPublished) {
       return IntegrityCheckResult.Blocked(
         statusLabel = release.status.label.uppercase(),
-        reason = "Release ${release.toIncremental} is currently ${release.status.label.lowercase()}.",
+        reason = "Release ${release.toIncremental} is currently ${release.status.label.lowercase()} (must be published).",
+      )
+    }
+    if (clientBucket != null && !release.rolloutSlab.containsBucket(clientBucket)) {
+      return IntegrityCheckResult.Blocked(
+        statusLabel = "NOT IN BATCH",
+        reason = "Device bucket ${clientBucket.coerceIn(0, 99)}% is outside batch window ${release.rolloutSlab.formattedWindow()}.",
       )
     }
     val effectiveUrl = (directUrlOverride ?: release.url).trim()
@@ -125,6 +132,7 @@ object OtaIntegrityGuard {
   fun guardUserDownloadResolution(
     resolution: UpdateResolution,
     requireHttps: Boolean = true,
+    clientBucket: Int? = null,
   ): UpdateResolution {
     if (resolution !is UpdateResolution.UpdateAvailable) return resolution
 
@@ -132,28 +140,46 @@ object OtaIntegrityGuard {
       validateReleaseForUserDownload(
         release = resolution.primaryRelease,
         requireHttps = requireHttps,
+        clientBucket = clientBucket,
       )
     if (primaryCheck is IntegrityCheckResult.Blocked) {
       val rel = resolution.primaryRelease
-      return UpdateResolution.BuildHalted(
-        haltedReleases = listOf(rel),
-        statusLabel = primaryCheck.statusLabel,
-        reasonSummary = primaryCheck.reason,
-        trace =
-          resolution.trace +
-            TraceStep(
-              releaseId = rel.releaseId,
-              packageType = rel.packageType,
-              routeLabel = "${rel.fromIncremental} -> ${rel.toIncremental}",
-              passed = false,
-              reason = primaryCheck.reason,
-            ),
-      )
+      return if (primaryCheck.statusLabel == "NOT IN BATCH" && clientBucket != null) {
+        UpdateResolution.StagedNotInSlab(
+          heldReleases = listOf(rel),
+          clientBucket = clientBucket.coerceIn(0, 99),
+          reasonSummary = primaryCheck.reason,
+          trace =
+            resolution.trace +
+              TraceStep(
+                releaseId = rel.releaseId,
+                packageType = rel.packageType,
+                routeLabel = "${rel.fromIncremental} -> ${rel.toIncremental}",
+                passed = false,
+                reason = primaryCheck.reason,
+              ),
+        )
+      } else {
+        UpdateResolution.BuildHalted(
+          haltedReleases = listOf(rel),
+          statusLabel = primaryCheck.statusLabel,
+          reasonSummary = primaryCheck.reason,
+          trace =
+            resolution.trace +
+              TraceStep(
+                releaseId = rel.releaseId,
+                packageType = rel.packageType,
+                routeLabel = "${rel.fromIncremental} -> ${rel.toIncremental}",
+                passed = false,
+                reason = primaryCheck.reason,
+              ),
+        )
+      }
     }
 
     val safeAlternate =
       resolution.alternateFullRelease?.takeIf { alt ->
-        validateReleaseForUserDownload(alt, requireHttps = requireHttps) is IntegrityCheckResult.Valid
+        validateReleaseForUserDownload(alt, requireHttps = requireHttps, clientBucket = clientBucket) is IntegrityCheckResult.Valid
       }
     return if (safeAlternate == resolution.alternateFullRelease) {
       resolution

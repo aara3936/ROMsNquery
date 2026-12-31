@@ -248,21 +248,37 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
               )
             }
           val deletedIds = snap.tombstones.map { it.normalizedId() }.toSet()
-          val savedDevices =
-            (snap.deviceRegistryJson?.let {
+          val deletedDeviceIds =
+            snap.tombstones
+              .filter { it.entityType == DeletedEntityType.DEVICE }
+              .map { it.normalizedId() }
+              .toSet()
+          val deletedRegionCodes =
+            snap.tombstones
+              .filter { it.entityType == DeletedEntityType.REGION }
+              .map { it.normalizedId() }
+              .toSet()
+          val decodedDevices =
+            snap.deviceRegistryJson?.let {
               runCatching { SecureConfigStore.decodeDevices(it) }.getOrNull()
-            }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.devices)
-              .filterNot { it.codename.trim().lowercase(Locale.US) in deletedIds }
+            }
+          val savedDevices =
+            (decodedDevices ?: DefaultRegistrySeeds.devices)
+              .filterNot { it.codename.trim().lowercase(Locale.US) in deletedDeviceIds }
           val filteredApps =
             snap.betaApplications.filterNot {
               it.applicationId.trim().lowercase(Locale.US) in deletedIds
             }
           val filteredDrafts =
             snap.stagedDrafts.filterKeys { it.trim().lowercase(Locale.US) !in deletedIds }
-          val savedRegions =
+              .filterValues { draft -> draft.region.trim().lowercase(Locale.US) !in deletedRegionCodes }
+          val decodedRegions =
             snap.regionRegistryJson?.let {
               runCatching { SecureConfigStore.decodeRegions(it) }.getOrNull()
-            }?.takeIf { it.isNotEmpty() } ?: DefaultRegistrySeeds.regions
+            }
+          val savedRegions =
+            (decodedRegions ?: DefaultRegistrySeeds.regions)
+              .filterNot { it.code.trim().lowercase(Locale.US) in deletedRegionCodes }
           val localFiles = runCatching { downloadManager.listLocalPackages() }.getOrDefault(emptyList())
           StartupBootPayload(
             snap = snap,
@@ -291,6 +307,21 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         if (!snap.manualTelemetryOverride && snap.lastDevice.isBlank()) telemetry.deviceCodename
         else snap.lastDevice.ifBlank { savedDevices.firstOrNull()?.codename ?: telemetry.deviceCodename }
 
+      val deletedRegionCodes =
+        snap.tombstones
+          .filter { it.entityType == DeletedEntityType.REGION }
+          .map { it.normalizedId() }
+          .toSet()
+      val rawLastRegion = snap.lastRegion.trim().lowercase(Locale.US)
+      val firstActiveRegion = savedRegions.firstOrNull { it.isActive }?.code.orEmpty()
+      val resolvedRegion =
+        if (rawLastRegion.isNotEmpty() && rawLastRegion !in deletedRegionCodes &&
+          (savedRegions.isEmpty() || savedRegions.any { it.code.equals(rawLastRegion, ignoreCase = true) })
+        ) {
+          rawLastRegion
+        } else {
+          firstActiveRegion
+        }
       val resolvedAdminDevice = savedDevices.firstOrNull()?.codename ?: resolvedUpdaterDevice
       val safeInitialChannel =
         when (extendedCtx.channelFilter) {
@@ -299,6 +330,12 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         }
 
       _uiState.update { state ->
+        val safeBuilderRegions =
+          state.admin.builder.selectedRegions
+            .map { it.trim().lowercase(Locale.US) }
+            .filter { it.isNotEmpty() && it !in deletedRegionCodes }
+            .toSet()
+            .ifEmpty { if (resolvedRegion.isNotBlank()) setOf(resolvedRegion) else emptySet() }
         state.copy(
           portalRoute =
             if (snap.openDirectToUser && state.portalRoute == PortalRoute.ENTRY) PortalRoute.USER
@@ -315,7 +352,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
           updater =
             state.updater.copy(
               device = resolvedUpdaterDevice,
-              region = snap.lastRegion,
+              region = resolvedRegion,
               currentIncremental = snap.lastIncremental.ifBlank { telemetry.incrementalBuild },
               channelFilter = safeInitialChannel,
               clientBucket = snap.clientBucket,
@@ -380,11 +417,14 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
                   .filter { it.entityType == DeletedEntityType.REGION }
                   .map { it.normalizedId() }
                   .toSet(),
-              builder = state.admin.builder.copy(device = resolvedAdminDevice),
+              builder = state.admin.builder.copy(
+                device = resolvedAdminDevice,
+                selectedRegions = safeBuilderRegions,
+              ),
               inspector =
                 state.admin.inspector.copy(
                   device = resolvedAdminDevice,
-                  region = snap.lastRegion,
+                  region = resolvedRegion,
                   currentIncremental = snap.lastIncremental,
                   bucket = snap.clientBucket,
                   simulatedTimeIso = currentUtcIso(),
@@ -449,7 +489,77 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
 
   fun setDeveloperSection(section: DeveloperSection) {
     touchDeveloperActivity()
-    _uiState.update { it.copy(admin = it.admin.copy(section = section)) }
+    val adminTab = AdminSection.fromDeveloperSection(section)
+    _uiState.update {
+      it.copy(
+        admin =
+          it.admin.copy(
+            section = section,
+            activeAdminTab = adminTab,
+            showLogsPane = false,
+          )
+      )
+    }
+  }
+
+  fun selectAdminSection(tab: AdminSection) {
+    touchDeveloperActivity()
+    val current = _uiState.value.admin.section
+    val targetSection =
+      when (tab) {
+        AdminSection.DEVICES ->
+          if (current == DeveloperSection.DEVICES || current == DeveloperSection.HEALTH) current
+          else DeveloperSection.DEVICES
+        AdminSection.RELEASES ->
+          if (current == DeveloperSection.AUTHORING ||
+            current == DeveloperSection.ROLLOUT ||
+            current == DeveloperSection.QUERIES
+          ) current
+          else DeveloperSection.ROLLOUT
+        AdminSection.SYNC_JSON ->
+          if (current == DeveloperSection.SETUP || current == DeveloperSection.ASSISTANT) current
+          else DeveloperSection.SETUP
+      }
+    _uiState.update {
+      it.copy(
+        admin =
+          it.admin.copy(
+            section = targetSection,
+            activeAdminTab = tab,
+            showLogsPane = false,
+          )
+      )
+    }
+  }
+
+  fun setShowLogsPane(show: Boolean) {
+    touchDeveloperActivity()
+    _uiState.update {
+      it.copy(
+        admin =
+          it.admin.copy(
+            showLogsPane = show,
+            activeAdminTab = if (show) AdminSection.SYNC_JSON else AdminSection.fromDeveloperSection(it.admin.section),
+          )
+      )
+    }
+  }
+
+  /**
+   * Deterministic back navigation inside Developer Mode.
+   * Returns true if handled internally, or false when already at root (DEVICES).
+   */
+  fun navigateBackFromDeveloper(): Boolean {
+    val admin = _uiState.value.admin
+    if (admin.showLogsPane) {
+      setShowLogsPane(false)
+      return true
+    }
+    if (admin.activeAdminTab != AdminSection.DEVICES || admin.section != DeveloperSection.DEVICES) {
+      setDeveloperSection(DeveloperSection.DEVICES)
+      return true
+    }
+    return false
   }
 
   // -------------------- DEVELOPER ACCESS SECURITY GATE --------------------
@@ -941,29 +1051,51 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
             localRegions = adminState.regions,
             removedRegionCodes = activeRegionTombstones,
           )
-        merged.devices to merged.regions.ifEmpty { DefaultRegistrySeeds.regions }
+        merged.devices to merged.regions
       } else {
         remoteDevs to remoteRegs.ifEmpty { adminState.regions }
       }
 
     configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(finalDevs))
-    if (finalRegs.isNotEmpty()) {
-      configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
-    }
+    configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
     _uiState.update { state ->
+      val fallbackRegion = finalRegs.firstOrNull { it.isActive }?.code.orEmpty()
       val nextUpdaterDevice =
         if (state.updater.device.isBlank() && finalDevs.isNotEmpty()) finalDevs.first().codename
         else state.updater.device
+      val nextUpdaterRegion =
+        if (state.updater.region.trim().lowercase(Locale.US) in activeRegionTombstones ||
+          (state.updater.region.isBlank() && fallbackRegion.isNotBlank())
+        ) {
+          fallbackRegion
+        } else {
+          state.updater.region
+        }
       val nextBuilderDevice =
         if (state.admin.builder.device.isBlank() && finalDevs.isNotEmpty()) finalDevs.first().codename
         else state.admin.builder.device
+      val nextBuilderRegions =
+        state.admin.builder.selectedRegions
+          .map { it.trim().lowercase(Locale.US) }
+          .filter { it.isNotEmpty() && it !in activeRegionTombstones }
+          .toSet()
+          .ifEmpty { if (fallbackRegion.isNotBlank()) setOf(fallbackRegion) else emptySet() }
+      val nextInspectorRegion =
+        if (state.admin.inspector.region.trim().lowercase(Locale.US) in activeRegionTombstones ||
+          (state.admin.inspector.region.isBlank() && fallbackRegion.isNotBlank())
+        ) {
+          fallbackRegion
+        } else {
+          state.admin.inspector.region
+        }
       state.copy(
-        updater = state.updater.copy(device = nextUpdaterDevice),
+        updater = state.updater.copy(device = nextUpdaterDevice, region = nextUpdaterRegion),
         admin =
           state.admin.copy(
             devices = finalDevs,
             regions = finalRegs,
-            builder = state.admin.builder.copy(device = nextBuilderDevice),
+            builder = state.admin.builder.copy(device = nextBuilderDevice, selectedRegions = nextBuilderRegions),
+            inspector = state.admin.inspector.copy(region = nextInspectorRegion),
           ),
       )
     }
@@ -1052,6 +1184,18 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         val latestUpdater = _uiState.value.updater
         val effectiveDevice = resolveDeviceCodename(latestUpdater.device)
         val effectiveRegion = latestUpdater.region.trim().lowercase(Locale.US)
+        if (effectiveDevice.isBlank() || effectiveRegion.isBlank()) {
+          _uiState.update {
+            it.copy(
+              updater =
+                it.updater.copy(
+                  isChecking = false,
+                  errorMessage = "Select an active phone model and region to check for updates.",
+                )
+            )
+          }
+          return@launch
+        }
         val manifestPath = config.manifestPath(effectiveDevice, effectiveRegion)
         val userFeedPath = config.userDownloadsPath(effectiveDevice, effectiveRegion)
         val rawUrl = config.rawUrl(effectiveDevice, effectiveRegion)
@@ -1527,7 +1671,11 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         baseResolution
       }
 
-    val resolution = OtaIntegrityGuard.guardUserDownloadResolution(rawResolution)
+    val resolution =
+      OtaIntegrityGuard.guardUserDownloadResolution(
+        resolution = rawResolution,
+        clientBucket = updater.clientBucket,
+      )
 
     _uiState.update { it.copy(updater = it.updater.copy(resolution = resolution)) }
 
@@ -1563,7 +1711,10 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         eligibleActiveReleases
           .firstOrNull {
             it.packageType == PackageType.INCREMENTAL &&
-              OtaIntegrityGuard.validateReleaseForUserDownload(it) is IntegrityCheckResult.Valid
+              OtaIntegrityGuard.validateReleaseForUserDownload(
+                release = it,
+                clientBucket = updater.clientBucket,
+              ) is IntegrityCheckResult.Valid
           }
           ?.let { downloadManager.attachCandidate(it) }
       }
@@ -1863,14 +2014,30 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val nextRemovedDevices = _uiState.value.admin.removedDeviceCodenames + cleanCode
     val nextEpoch = _uiState.value.admin.purgeEpoch + 1L
 
+    val prevUpdaterDevice = _uiState.value.updater.device
+    var nextPersistedDevice = prevUpdaterDevice
+    val nextUpdaterRegionForSave = _uiState.value.updater.region
+    val nextUpdaterIncForSave = _uiState.value.updater.currentIncremental
     _uiState.update { state ->
-      val nextUpdaterDevice =
-        if (state.updater.device.equals(cleanCode, ignoreCase = true)) "" else state.updater.device
+      val deviceWasSelected = state.updater.device.equals(cleanCode, ignoreCase = true)
+      val nextUpdaterDevice = if (deviceWasSelected) "" else state.updater.device
+      nextPersistedDevice = nextUpdaterDevice
+      val nextBuilderDevice =
+        if (state.admin.builder.device.equals(cleanCode, ignoreCase = true)) {
+          updatedDevices.firstOrNull()?.codename.orEmpty()
+        } else state.admin.builder.device
+      val nextInspectorDevice =
+        if (state.admin.inspector.device.equals(cleanCode, ignoreCase = true)) {
+          updatedDevices.firstOrNull()?.codename.orEmpty()
+        } else state.admin.inspector.device
       state.copy(
         updater =
           state.updater.copy(
             device = nextUpdaterDevice,
             applications = remainingApps,
+            resolution = if (deviceWasSelected) null else state.updater.resolution,
+            fetchedReleases = if (deviceWasSelected) emptyList() else state.updater.fetchedReleases,
+            userDownloadPackages = if (deviceWasSelected) emptyList() else state.updater.userDownloadPackages,
           ),
         admin =
           state.admin.copy(
@@ -1885,6 +2052,8 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
             deletedIds = nextDeletedIds,
             purgeEpoch = nextEpoch,
             hasLocalRegistryEdits = true,
+            builder = state.admin.builder.copy(device = nextBuilderDevice),
+            inspector = state.admin.inspector.copy(device = nextInspectorDevice),
             syncBannerMessage = "Purged '$cleanCode' (epoch #$nextEpoch). Local residue cleared & tombstone guard saved.",
           )
       )
@@ -1893,6 +2062,9 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val persistedEpoch = configStore.bumpPurgeEpoch()
         val clearedSlices = configStore.purgeLocalResidueForDevice(cleanCode) + "memory_cache"
+        if (!nextPersistedDevice.equals(prevUpdaterDevice, ignoreCase = true)) {
+          configStore.saveUpdaterContext(nextPersistedDevice, nextUpdaterRegionForSave, nextUpdaterIncForSave)
+        }
         configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(updatedDevices))
         configStore.saveTombstones(mergedTombstones)
         configStore.saveStagedDrafts(updatedManifests)
@@ -2153,15 +2325,32 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val nextRemovedRegions = _uiState.value.admin.removedRegionCodes + cleanCode
     val nextEpoch = _uiState.value.admin.purgeEpoch + 1L
 
+    val prevUpdaterRegion = _uiState.value.updater.region
+    val curUpdaterDevice = _uiState.value.updater.device
+    val curUpdaterInc = _uiState.value.updater.currentIncremental
+    val fallbackRegion = updatedRegions.firstOrNull { it.isActive }?.code.orEmpty()
+    val nextUpdaterRegion =
+      if (prevUpdaterRegion.equals(cleanCode, ignoreCase = true)) fallbackRegion else prevUpdaterRegion
+    val regionWasSelected = prevUpdaterRegion.equals(cleanCode, ignoreCase = true)
+
     _uiState.update { state ->
-      val nextUpdaterRegion =
-        if (state.updater.region.equals(cleanCode, ignoreCase = true)) {
-          updatedRegions.firstOrNull { it.isActive }?.code ?: ""
-        } else {
-          state.updater.region
-        }
+      val nextBuilderRegions =
+        state.admin.builder.selectedRegions
+          .filterNot { it.equals(cleanCode, ignoreCase = true) }
+          .toSet()
+          .ifEmpty { if (fallbackRegion.isNotBlank()) setOf(fallbackRegion) else emptySet() }
+      val nextInspectorRegion =
+        if (state.admin.inspector.region.equals(cleanCode, ignoreCase = true)) fallbackRegion
+        else state.admin.inspector.region
       state.copy(
-        updater = state.updater.copy(region = nextUpdaterRegion, applications = remainingApps),
+        updater =
+          state.updater.copy(
+            region = nextUpdaterRegion,
+            applications = remainingApps,
+            resolution = if (regionWasSelected) null else state.updater.resolution,
+            fetchedReleases = if (regionWasSelected) emptyList() else state.updater.fetchedReleases,
+            userDownloadPackages = if (regionWasSelected) emptyList() else state.updater.userDownloadPackages,
+          ),
         admin =
           state.admin.copy(
             regions = updatedRegions,
@@ -2175,6 +2364,8 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
             deletedIds = nextDeletedIds,
             purgeEpoch = nextEpoch,
             hasLocalRegistryEdits = true,
+            builder = state.admin.builder.copy(selectedRegions = nextBuilderRegions),
+            inspector = state.admin.inspector.copy(region = nextInspectorRegion),
             syncBannerMessage = "Purged region '${cleanCode.uppercase(Locale.US)}' (epoch #$nextEpoch).",
           ),
       )
@@ -2183,6 +2374,9 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       try {
         val persistedEpoch = configStore.bumpPurgeEpoch()
         val clearedSlices = configStore.purgeLocalResidueForRegion(cleanCode) + "memory_cache"
+        if (regionWasSelected) {
+          configStore.saveUpdaterContext(curUpdaterDevice, nextUpdaterRegion, curUpdaterInc)
+        }
         configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(updatedRegions))
         configStore.saveTombstones(mergedTombstones)
         configStore.saveStagedDrafts(updatedManifests)
@@ -2196,6 +2390,12 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
             matchingManifests.forEach { (path, manifest) ->
               val res = gitHubClient.deleteContentsFile(cfg, path, manifest.remoteSha, "Purge region manifest $path", token)
               if (res !is GitHubCommitResult.Success) allOk = false
+              val feedPath = cfg.userDownloadsPath(manifest.device, cleanCode)
+              val feedSha = runCatching { gitHubClient.fetchRemoteFileSha(cfg, feedPath, token) }.getOrNull()
+              if (!feedSha.isNullOrBlank()) {
+                val feedRes = gitHubClient.deleteContentsFile(cfg, feedPath, feedSha, "Purge region download feed $feedPath", token)
+                if (feedRes !is GitHubCommitResult.Success) allOk = false
+              }
             }
             val regPath = cfg.registryPath()
             val remoteReg = gitHubClient.fetchRawContentsAtPath(cfg, regPath, token, parseAsReleases = false).getOrNull()
@@ -2215,7 +2415,11 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
                     commitMessage = "Purge region '$cleanCode' (epoch #$persistedEpoch)",
                     token = token,
                   )
-                if (regRes !is GitHubCommitResult.Success) allOk = false
+                if (regRes is GitHubCommitResult.Success) {
+                  _uiState.update { it.copy(admin = it.admin.copy(registryRemoteSha = regRes.newSha)) }
+                } else {
+                  allOk = false
+                }
               }
             }
             if (allOk) {
@@ -2296,21 +2500,39 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
               parsed.fold(
                 onSuccess = { (devs, regs) ->
                   val remoteDeleted = OtaJsonCodec.parseRegistryDeletedIds(fetched.rawJson)
-                  val allDeleted = _uiState.value.admin.deletedIds + remoteDeleted
+                  val allDeleted = _uiState.value.admin.deletedIds +
+                    _uiState.value.admin.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) } +
+                    _uiState.value.admin.removedRegionCodes.map { it.trim().lowercase(Locale.US) } +
+                    remoteDeleted
                   val filteredDevs = devs.filterNot { it.codename.trim().lowercase(Locale.US) in allDeleted }
-                  val finalRegs = regs.filterNot { it.code.trim().lowercase(Locale.US) in allDeleted }.ifEmpty { _uiState.value.admin.regions }
+                  val finalRegs = regs.filterNot { it.code.trim().lowercase(Locale.US) in allDeleted }
+                  val fallbackReg = finalRegs.firstOrNull { it.isActive }?.code.orEmpty()
                   configStore.saveDeviceRegistryJson(SecureConfigStore.encodeDevices(filteredDevs))
                   configStore.saveRegionRegistryJson(SecureConfigStore.encodeRegions(finalRegs))
-                  _uiState.update {
-                    it.copy(
+                  _uiState.update { state ->
+                    val nextUpdaterRegion =
+                      if (state.updater.region.trim().lowercase(Locale.US) in allDeleted) fallbackRegion(finalRegs)
+                      else state.updater.region
+                    val nextBuilderRegions =
+                      state.admin.builder.selectedRegions
+                        .filterNot { it.trim().lowercase(Locale.US) in allDeleted }
+                        .toSet()
+                        .ifEmpty { if (fallbackReg.isNotBlank()) setOf(fallbackReg) else emptySet() }
+                    val nextInspectorRegion =
+                      if (state.admin.inspector.region.trim().lowercase(Locale.US) in allDeleted) fallbackReg
+                      else state.admin.inspector.region
+                    state.copy(
+                      updater = state.updater.copy(region = nextUpdaterRegion),
                       admin =
-                        it.admin.copy(
+                        state.admin.copy(
                           isSyncingGitHub = false,
                           devices = filteredDevs,
                           regions = finalRegs,
                           registryRemoteSha = fetched.sha,
                           deletedIds = allDeleted,
                           hasLocalRegistryEdits = false,
+                          builder = state.admin.builder.copy(selectedRegions = nextBuilderRegions),
+                          inspector = state.admin.inspector.copy(region = nextInspectorRegion),
                           syncErrorMessage = null,
                           syncErrorHint = null,
                           syncBannerMessage =
@@ -2405,7 +2627,10 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
 
         var mergedDevices = admin.devices
         var mergedRegions = admin.regions
-        var allDeletedIds = admin.deletedIds + admin.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) }
+        var allDeletedIds =
+          admin.deletedIds +
+            admin.removedDeviceCodenames.map { it.trim().lowercase(Locale.US) } +
+            admin.removedRegionCodes.map { it.trim().lowercase(Locale.US) }
         if (remoteResult.existedOnGitHub) {
           allDeletedIds = allDeletedIds + OtaJsonCodec.parseRegistryDeletedIds(remoteResult.rawJson)
           val parsedRemote = OtaJsonCodec.parseRegistry(remoteResult.rawJson).getOrNull()
@@ -2418,7 +2643,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
                 removedDeviceCodenames = allDeletedIds,
                 remoteRegions = remoteRegs,
                 localRegions = admin.regions,
-                removedRegionCodes = admin.removedRegionCodes,
+                removedRegionCodes = admin.removedRegionCodes + allDeletedIds,
               )
             mergedDevices = merged.devices
             mergedRegions = merged.regions
@@ -2446,7 +2671,9 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
           is GitHubCommitResult.Success -> {
             val syncedTombstones =
               admin.tombstones.map {
-                if (it.entityType == DeletedEntityType.DEVICE && it.normalizedId() in allDeletedIds) it.copy(syncedToRepo = true)
+                if ((it.entityType == DeletedEntityType.DEVICE || it.entityType == DeletedEntityType.REGION) &&
+                  it.normalizedId() in allDeletedIds
+                ) it.copy(syncedToRepo = true)
                 else it
               }
             configStore.saveTombstones(syncedTombstones)
@@ -2635,6 +2862,17 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       secCamera = release.changelogSections.camera,
       secPerformance = release.changelogSections.performance,
       secBugFixes = release.changelogSections.bugFixes,
+      autoPipelineEnabled = release.promotionPipeline?.enabled == true,
+      pipelineMode = release.promotionPipeline?.mode ?: com.example.data.model.PromotionPipelineMode.FULL_THREE_TRACK,
+      pipelineStartAtIso = if (asClone) "" else release.promotionPipeline?.startAtIso.orEmpty(),
+      pipelineAutoAdvanceByTime = release.promotionPipeline?.autoAdvanceByTime ?: true,
+      pipelineRequireHealthGate = release.promotionPipeline?.requireHealthGate ?: true,
+      pipelineSteps =
+        if (asClone) {
+          release.promotionPipeline?.steps?.map { it.copy(activateAtIso = "") }.orEmpty()
+        } else {
+          release.promotionPipeline?.steps.orEmpty()
+        },
     )
   }
 
@@ -2764,9 +3002,18 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     touchDeveloperActivity()
     val config = _uiState.value.gitHubConfig
     val builder = _uiState.value.admin.builder
-    val targetRegions = builder.selectedRegions.toList().sorted()
+    val deletedRegions = activeRegionTombstones(_uiState.value.admin)
+    val targetRegions =
+      builder.selectedRegions
+        .map { it.trim().lowercase(Locale.US) }
+        .filter { it.isNotEmpty() && it !in deletedRegions }
+        .distinct()
+        .sorted()
     if (builder.device.isBlank() || targetRegions.isEmpty()) {
-      emitMessage("Select a device and at least one target region")
+      emitMessage(
+        if (builder.selectedRegions.isNotEmpty()) "Selected region was deleted. Choose an active region first."
+        else "Select a device and at least one target region"
+      )
       return
     }
     if (builder.toIncremental.isBlank()) {
@@ -2932,13 +3179,24 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     touchDeveloperActivity()
     val config = _uiState.value.gitHubConfig
     val builder = _uiState.value.admin.builder
-    val targetRegions = builder.selectedRegions.toList().sorted()
+    val deletedRegions = activeRegionTombstones(_uiState.value.admin)
+    val targetRegions =
+      builder.selectedRegions
+        .map { it.trim().lowercase(Locale.US) }
+        .filter { it.isNotEmpty() && it !in deletedRegions }
+        .distinct()
+        .sorted()
     if (!config.isValidRepoConfig()) {
       emitMessage("Configure GitHub Owner, Repository, and Branch first")
       return
     }
     if (builder.device.isBlank() || targetRegions.isEmpty() || builder.toIncremental.isBlank()) {
-      emitMessage("Device codename, at least one target region, and Target Build ID are required")
+      emitMessage(
+        if (builder.selectedRegions.isNotEmpty() && targetRegions.isEmpty())
+          "Selected region was deleted. Choose an active region before releasing."
+        else
+          "Device codename, at least one target region, and Target Build ID are required"
+      )
       return
     }
 
@@ -3207,12 +3465,21 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         return
       }
     }
+    var nextSummary = "next rollout group"
     updateSingleStagedRelease(path, releaseId) { rel ->
-      val nextSlab = rel.rolloutSlab.nextPromotedSlab()
-      rel.copy(rolloutSlab = nextSlab, status = ReleaseStatus.ACTIVE, halted = false, haltReason = "")
+      val hasPipeline = rel.promotionPipeline?.enabled == true && rel.promotionPipeline.steps.isNotEmpty()
+      val updated =
+        if (hasPipeline) {
+          com.example.domain.PromotionPipelineEngine.advanceToNextStep(rel)
+        } else {
+          val nextSlab = rel.rolloutSlab.nextPromotedSlab()
+          rel.copy(rolloutSlab = nextSlab, status = ReleaseStatus.ACTIVE, halted = false, haltReason = "")
+        }
+      nextSummary = "${updated.channel.label} ${updated.rolloutSlab.formattedWindow()}"
+      updated
     }
-    logAdminActivity("Rollout expanded", "$releaseId moved to the next group")
-    emitMessage("Moved update to the next rollout group.")
+    logAdminActivity("Rollout promoted", "$releaseId -> $nextSummary (staged locally)")
+    emitMessage("Promoted to $nextSummary locally — tap Commit to GitHub to publish.")
   }
 
   fun setReleaseStatus(path: String, releaseId: String, status: ReleaseStatus) {
@@ -3235,8 +3502,8 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         haltReason = if (status == ReleaseStatus.ACTIVE) "" else rel.haltReason,
       )
     }
-    logAdminActivity("Status updated", "$releaseId -> ${status.label}")
-    emitMessage("Update status changed to ${status.label}.")
+    logAdminActivity("Status updated", "$releaseId -> ${status.label} (staged locally)")
+    emitMessage("Status set to ${status.label} locally — tap Commit to GitHub to publish.")
   }
 
   fun toggleGlobalKillSwitch(path: String, releaseId: String, reason: String) {
@@ -3262,10 +3529,13 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     }
     logAdminActivity(
       action = if (currentlyHalted) "Update resumed" else "Update stopped",
-      detail = "$releaseId" + if (!currentlyHalted) " ($cleanReason)" else "",
+      detail = "$releaseId" + if (!currentlyHalted) " ($cleanReason)" else "" + " (staged locally)",
       isWarning = !currentlyHalted,
     )
-    emitMessage(if (currentlyHalted) "Update resumed." else "Update stopped safely.")
+    emitMessage(
+      if (currentlyHalted) "Update resumed locally — tap Commit to GitHub to publish."
+      else "Update stopped locally — tap Commit to GitHub to halt on phones."
+    )
   }
 
   fun promoteAllStagedSlabsNextWave() {
@@ -3277,18 +3547,16 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         val nextReleases =
           manifest.releases.map { rel ->
             if (!rel.halted && rel.status == ReleaseStatus.ACTIVE) {
-              rel.copy(rolloutSlab = rel.rolloutSlab.nextPromotedSlab())
+              if (rel.promotionPipeline?.enabled == true && rel.promotionPipeline.steps.isNotEmpty()) {
+                com.example.domain.PromotionPipelineEngine.advanceToNextStep(rel)
+              } else {
+                rel.copy(rolloutSlab = rel.rolloutSlab.nextPromotedSlab())
+              }
             } else {
               rel
             }
           }
-        val json = OtaJsonCodec.serializeReleases(nextReleases)
-        manifest.copy(
-          releases = nextReleases,
-          editableJson = json,
-          jsonParseError = null,
-          schemaValidation = OtaJsonSchemaValidator.validateManifest(json),
-        )
+        manifest.withReleases(nextReleases)
       }
     _uiState.update {
       it.copy(
@@ -3400,13 +3668,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
               rel
             }
           }
-        val json = OtaJsonCodec.serializeReleases(nextReleases)
-        manifest.copy(
-          releases = nextReleases,
-          editableJson = json,
-          jsonParseError = null,
-          schemaValidation = OtaJsonSchemaValidator.validateManifest(json),
-        )
+        manifest.withReleases(nextReleases)
       }
     _uiState.update { it.copy(admin = it.admin.copy(stagedManifests = nextMap)) }
     persistStagedDraftsAsync()
@@ -3421,14 +3683,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
   ) {
     val existing = _uiState.value.admin.stagedManifests[path] ?: return
     val nextList = existing.releases.map { if (it.releaseId == releaseId) transform(it) else it }
-    val nextJson = OtaJsonCodec.serializeReleases(nextList)
-    val updated =
-      existing.copy(
-        releases = nextList,
-        editableJson = nextJson,
-        jsonParseError = null,
-        schemaValidation = OtaJsonSchemaValidator.validateManifest(nextJson),
-      )
+    val updated = existing.withReleases(nextList)
     _uiState.update {
       it.copy(admin = it.admin.copy(stagedManifests = it.admin.stagedManifests + (path to updated)))
     }
@@ -3647,15 +3902,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     touchDeveloperActivity()
     val existing = _uiState.value.admin.stagedManifests[path] ?: return
     val nextList = existing.releases.filterNot { it.releaseId == releaseId }
-    val nextJson = OtaJsonCodec.serializeReleases(nextList)
-    val updated =
-      existing.copy(
-        releases = nextList,
-        editableJson = nextJson,
-        jsonParseError = null,
-        schemaValidation = OtaJsonSchemaValidator.validateManifest(nextJson),
-        deletedReleaseIds = existing.deletedReleaseIds + releaseId,
-      )
+    val updated = existing.withReleases(nextList, extraDeletedIds = setOf(releaseId))
     _uiState.update {
       it.copy(admin = it.admin.copy(stagedManifests = it.admin.stagedManifests + (path to updated)))
     }
@@ -3668,13 +3915,30 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     staged: StagedManifest,
     token: String,
   ): Pair<StagedManifest, GitHubCommitResult> {
-    val initialValidation = OtaJsonSchemaValidator.validateManifest(staged.editableJson)
-    if (staged.jsonParseError != null || !initialValidation.isValid) {
+    if (staged.jsonParseError != null) {
+      val initialValidation = OtaJsonSchemaValidator.validateManifest(staged.editableJson)
       return staged.copy(schemaValidation = initialValidation) to
         GitHubCommitResult.Failure(
           httpCode = 422,
-          message = "Pre-Commit Schema Validation failed (${initialValidation.errors.size} issue(s))",
-          hint = initialValidation.errors.firstOrNull() ?: staged.jsonParseError,
+          message = "Fix JSON syntax error before committing.",
+          hint = staged.jsonParseError,
+        )
+    }
+
+    // Regenerate strictly from `releases` so releases is always the single source of truth.
+    val finalReleases = staged.releases
+    val finalJson = OtaJsonCodec.serializeReleases(finalReleases)
+    val finalValidation = OtaJsonSchemaValidator.validateManifest(finalJson)
+    if (!finalValidation.isValid) {
+      return staged.copy(
+        releases = finalReleases,
+        editableJson = finalJson,
+        schemaValidation = finalValidation,
+      ) to
+        GitHubCommitResult.Failure(
+          httpCode = 422,
+          message = "Pre-Commit Schema Validation failed (${finalValidation.errors.size} issue(s))",
+          hint = finalValidation.errors.firstOrNull(),
         )
     }
 
@@ -3690,38 +3954,20 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
           )
       }
 
-    val needsMerge =
+    // Block silent overwrites whenever the remote SHA differs from the staged baseline.
+    val hasShaConflict =
       remote.existedOnGitHub &&
         !staged.isExplicitSnapshotRevert &&
-        (!staged.existedOnGitHub || remote.sha != staged.remoteSha)
-
-    val finalReleases: List<OtaRelease>
-    val finalJson: String
-    if (needsMerge) {
-      finalReleases =
-        ManifestSyncMerger.mergeReleasesNonDestructive(
-          remoteReleases = remote.releases,
-          stagedReleases = staged.releases,
-          originalStagedReleases = staged.originalReleases,
-          explicitlyDeletedIds = staged.deletedReleaseIds,
-        )
-      finalJson = OtaJsonCodec.serializeReleases(finalReleases)
-    } else {
-      finalReleases = staged.releases
-      finalJson = OtaJsonCodec.normalizePrettyJson(staged.editableJson)
-    }
-
-    val finalValidation = OtaJsonSchemaValidator.validateManifest(finalJson)
-    if (!finalValidation.isValid) {
+        (!staged.existedOnGitHub || (staged.remoteSha != null && remote.sha != staged.remoteSha))
+    if (hasShaConflict) {
       return staged.copy(
-        releases = finalReleases,
-        editableJson = finalJson,
-        schemaValidation = finalValidation,
+        hasShaConflict = true,
+        lastSyncStatus = "Conflict blocked — remote SHA changed",
       ) to
-        GitHubCommitResult.Failure(
-          httpCode = 422,
-          message = "Merged manifest failed JSON Schema Validation (${finalValidation.errors.size} issue(s))",
-          hint = finalValidation.errors.firstOrNull(),
+        GitHubCommitResult.ShaConflict(
+          path = staged.path,
+          message =
+            "Remote file changed on GitHub (${remote.sha?.take(7) ?: "new"} vs ${staged.remoteSha?.take(7) ?: "unstaged"}). Tap Refresh SHA to inspect & merge before committing.",
         )
     }
 
@@ -3767,9 +4013,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
             schemaValidation = finalValidation,
             hasShaConflict = false,
             lastCommitUrl = batch.commitUrl,
-            lastSyncStatus =
-              if (needsMerge) "Merged & committed dual files (${batch.commitSha.take(7)})"
-              else "Committed dual files (${batch.commitSha.take(7)})",
+            lastSyncStatus = "Committed dual files (${batch.commitSha.take(7)})",
           )
         nextStaged to
           GitHubCommitResult.Success(
@@ -3969,7 +4213,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
           )
         }
 
-        // Validate and non-destructively merge every staged manifest before building one atomic commit.
+        // Validate every staged manifest and check remote SHA before building one atomic commit.
         val updatedMap = _uiState.value.admin.stagedManifests.toMutableMap()
         val atomicWrites = mutableListOf<AtomicFileWrite>()
         val mergedManifestPayloads = mutableMapOf<String, Pair<List<OtaRelease>, String>>()
@@ -3977,11 +4221,25 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         var prepHint: String? = null
 
         for (staged in manifests) {
-          val initialValidation = OtaJsonSchemaValidator.validateManifest(staged.editableJson)
-          if (staged.jsonParseError != null || !initialValidation.isValid) {
+          if (staged.jsonParseError != null) {
+            val initialValidation = OtaJsonSchemaValidator.validateManifest(staged.editableJson)
             updatedMap[staged.path] = staged.copy(schemaValidation = initialValidation)
             prepError = "Pre-Commit Validation failed on ${staged.path}"
-            prepHint = initialValidation.errors.firstOrNull() ?: staged.jsonParseError
+            prepHint = staged.jsonParseError
+            break
+          }
+          val finalReleases = staged.releases
+          val finalJson = OtaJsonCodec.serializeReleases(finalReleases)
+          val finalValidation = OtaJsonSchemaValidator.validateManifest(finalJson)
+          if (!finalValidation.isValid) {
+            updatedMap[staged.path] =
+              staged.copy(
+                releases = finalReleases,
+                editableJson = finalJson,
+                schemaValidation = finalValidation,
+              )
+            prepError = "Pre-Commit Validation failed on ${staged.path}"
+            prepHint = finalValidation.errors.firstOrNull()
             break
           }
           val remoteFetch = gitHubClient.fetchContentsFile(config, staged.device, staged.region, savedPat)
@@ -3992,36 +4250,19 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
             break
           }
 
-          val needsMerge =
+          val hasShaConflict =
             remote.existedOnGitHub &&
               !staged.isExplicitSnapshotRevert &&
-              (!staged.existedOnGitHub || remote.sha != staged.remoteSha)
-
-          val finalReleases =
-            if (needsMerge) {
-              ManifestSyncMerger.mergeReleasesNonDestructive(
-                remoteReleases = remote.releases,
-                stagedReleases = staged.releases,
-                originalStagedReleases = staged.originalReleases,
-                explicitlyDeletedIds = staged.deletedReleaseIds,
-              )
-            } else {
-              staged.releases
-            }
-          val finalJson =
-            if (needsMerge) OtaJsonCodec.serializeReleases(finalReleases)
-            else OtaJsonCodec.normalizePrettyJson(staged.editableJson)
-
-          val finalValidation = OtaJsonSchemaValidator.validateManifest(finalJson)
-          if (!finalValidation.isValid) {
+              (!staged.existedOnGitHub || (staged.remoteSha != null && remote.sha != staged.remoteSha))
+          if (hasShaConflict) {
             updatedMap[staged.path] =
               staged.copy(
-                releases = finalReleases,
-                editableJson = finalJson,
-                schemaValidation = finalValidation,
+                hasShaConflict = true,
+                lastSyncStatus = "Conflict blocked — remote SHA changed",
               )
-            prepError = "Merged manifest invalid on ${staged.path}"
-            prepHint = finalValidation.errors.firstOrNull()
+            prepError = "SHA conflict on ${staged.path} — batch commit blocked"
+            prepHint =
+              "Remote changed (${remote.sha?.take(7) ?: "new"} vs ${staged.remoteSha?.take(7) ?: "unstaged"}). Tap Refresh SHA on ${staged.path} before committing."
             break
           }
           val userFeedJson =
@@ -4992,7 +5233,10 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val sim = admin.inspector
     val targetDevice = resolveDeviceCodename(builder.device.ifBlank { sim.device })
     val targetRegion =
-      builder.selectedRegions.firstOrNull() ?: sim.region.trim().lowercase(Locale.US).ifBlank { "in" }
+      builder.selectedRegions.firstOrNull()
+        ?: sim.region.trim().lowercase(Locale.US).ifBlank {
+          admin.regions.firstOrNull { it.isActive }?.code.orEmpty()
+        }
     val draftRelease = builder.buildReleaseForRegion(targetRegion).copy(device = targetDevice)
     val existing = admin.stagedManifests.values.flatMap { it.releases }
     val combined =
@@ -5258,14 +5502,40 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
     val regions: List<RegionRegistryEntry>,
   )
 
+  private fun activeDeviceTombstones(adminState: AdminUiState): Set<String> =
+    (adminState.removedDeviceCodenames +
+      adminState.tombstones
+        .filter { it.entityType == DeletedEntityType.DEVICE }
+        .map { it.normalizedId() })
+      .map { it.trim().lowercase(Locale.US) }
+      .filter { it.isNotEmpty() }
+      .toSet()
+
+  private fun activeRegionTombstones(adminState: AdminUiState): Set<String> =
+    (adminState.removedRegionCodes +
+      adminState.tombstones
+        .filter { it.entityType == DeletedEntityType.REGION }
+        .map { it.normalizedId() })
+      .map { it.trim().lowercase(Locale.US) }
+      .filter { it.isNotEmpty() }
+      .toSet()
+
+  private fun fallbackRegion(regions: List<RegionRegistryEntry>): String =
+    regions.firstOrNull { it.isActive }?.code.orEmpty()
+
   private suspend fun prepareRegistryWriteIfMissing(
     config: GitHubConfig,
     token: String,
     targetDevices: Set<String>,
     targetRegions: Set<String>,
   ): RegistrySyncWrite? {
-    val cleanDevices = targetDevices.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
-    val cleanRegions = targetRegions.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet()
+    val adminState = _uiState.value.admin
+    val deletedDevs = activeDeviceTombstones(adminState)
+    val deletedRegs = activeRegionTombstones(adminState)
+    val cleanDevices =
+      targetDevices.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() && it !in deletedDevs }.toSet()
+    val cleanRegions =
+      targetRegions.map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() && it !in deletedRegs }.toSet()
     if (cleanDevices.isEmpty() && cleanRegions.isEmpty()) return null
 
     val regPath = config.registryPath()
@@ -5279,17 +5549,21 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       } else {
         emptyList<DeviceRegistryEntry>() to emptyList()
       }
+    val remoteDeleted =
+      if (remoteFetch.existedOnGitHub) OtaJsonCodec.parseRegistryDeletedIds(remoteFetch.rawJson)
+      else emptySet()
+    val allDeletedDevs = deletedDevs + remoteDeleted
+    val allDeletedRegs = deletedRegs + remoteDeleted
 
     val existingDevCodes = remoteDevs.map { it.codename.trim().lowercase(Locale.US) }.toSet()
     val existingRegCodes = remoteRegs.map { it.code.trim().lowercase(Locale.US) }.toSet()
-    val missingDevices = cleanDevices.filter { it !in existingDevCodes }
-    val missingRegions = cleanRegions.filter { it !in existingRegCodes }
+    val missingDevices = cleanDevices.filter { it !in existingDevCodes && it !in allDeletedDevs }
+    val missingRegions = cleanRegions.filter { it !in existingRegCodes && it !in allDeletedRegs }
     if (missingDevices.isEmpty() && missingRegions.isEmpty()) return null
 
-    val adminState = _uiState.value.admin
     val candidateDevices =
       buildList {
-        addAll(adminState.devices)
+        addAll(adminState.devices.filterNot { it.codename.trim().lowercase(Locale.US) in allDeletedDevs })
         missingDevices.forEach { code ->
           if (none { it.codename.equals(code, ignoreCase = true) }) {
             add(
@@ -5308,7 +5582,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       }
     val candidateRegions =
       buildList {
-        addAll(adminState.regions)
+        addAll(adminState.regions.filterNot { it.code.trim().lowercase(Locale.US) in allDeletedRegs })
         missingRegions.forEach { code ->
           if (none { it.code.equals(code, ignoreCase = true) }) {
             add(RegionRegistryEntry(code = code, carrierTag = code.uppercase(Locale.US), isActive = true))
@@ -5319,12 +5593,13 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       ManifestSyncMerger.mergeRegistry(
         remoteDevices = remoteDevs,
         localDevices = candidateDevices,
-        removedDeviceCodenames = emptySet(),
+        removedDeviceCodenames = allDeletedDevs,
         remoteRegions = remoteRegs,
         localRegions = candidateRegions,
-        removedRegionCodes = emptySet(),
+        removedRegionCodes = allDeletedRegs,
       )
-    val payload = OtaJsonCodec.serializeRegistry(merged.devices, merged.regions)
+    val allDeletedIds = adminState.deletedIds + allDeletedDevs + allDeletedRegs
+    val payload = OtaJsonCodec.serializeRegistry(merged.devices, merged.regions, deletedIds = allDeletedIds)
     return RegistrySyncWrite(
       write = AtomicFileWrite(path = regPath, utf8Content = payload),
       devices = merged.devices,

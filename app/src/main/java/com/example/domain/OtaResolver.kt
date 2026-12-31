@@ -148,17 +148,28 @@ object OtaResolver {
     var sawAlreadyAtTarget = false
 
     for (release in scoped) {
+      val pipelineState = PromotionPipelineEngine.resolveEffectiveState(release, evaluationTimeMillis)
+      val effectiveChannel = pipelineState.effectiveChannel
+      val effectiveSlab = pipelineState.effectiveSlab
       val routeLabel =
         "${release.fromIncremental} -> ${release.toIncremental} (${release.packageType.badgeLabel})"
 
-      if (channelFilter != null && release.channel != channelFilter) {
+      if (channelFilter != null &&
+          !PromotionPipelineEngine.isChannelCompatible(
+            releaseChannel = effectiveChannel,
+            deviceChannel = channelFilter,
+            pipelineEnabled = pipelineState.isPipelineActive,
+          )) {
         trace +=
           TraceStep(
             releaseId = release.releaseId,
             packageType = release.packageType,
             routeLabel = routeLabel,
             passed = false,
-            reason = "Skipped: channel '${release.channel.label}' != '${channelFilter.label}'",
+            reason =
+              if (pipelineState.isPipelineActive)
+                "Skipped: auto-pipeline is at '${effectiveChannel.label}' (device requires '${channelFilter.label}')"
+              else "Skipped: channel '${release.channel.label}' != '${channelFilter.label}'",
           )
         continue
       }
@@ -242,7 +253,22 @@ object OtaResolver {
         continue
       }
 
-      // 4. Schedule check
+      // 4. Schedule check (including Auto-Promotion Pipeline start gate)
+      if (pipelineState.isWaitingForFirstStep) {
+        val firstStep = pipelineState.nextStep
+        if (isMatchesTargetPath) {
+          scheduledHeld += release.copy(publishAt = firstStep?.activatesAtIso ?: release.publishAt)
+        }
+        trace +=
+          TraceStep(
+            releaseId = release.releaseId,
+            packageType = release.packageType,
+            routeLabel = routeLabel,
+            passed = false,
+            reason = "Auto-Pipeline scheduled: opens at ${firstStep?.activatesAtIso ?: release.publishAt}",
+          )
+        continue
+      }
       if (release.scheduleMode == ScheduleMode.SCHEDULED || release.status == ReleaseStatus.SCHEDULED) {
         val publishMillis = parseIsoMillis(release.publishAt)
         if (publishMillis != null && evaluationTimeMillis < publishMillis) {
@@ -329,9 +355,12 @@ object OtaResolver {
         continue
       }
 
-      // 7. Rollout slab gate
-      if (!release.rolloutSlab.containsBucket(clientBucket)) {
-        if (isMatchesTargetPath) slabHeld += release
+      // 7. Rollout slab gate (pipeline-aware)
+      if (!effectiveSlab.containsBucket(clientBucket)) {
+        val effectiveRel =
+          if (pipelineState.isPipelineActive) release.copy(channel = effectiveChannel, rolloutSlab = effectiveSlab)
+          else release
+        if (isMatchesTargetPath) slabHeld += effectiveRel
         trace +=
           TraceStep(
             releaseId = release.releaseId,
@@ -339,14 +368,17 @@ object OtaResolver {
             routeLabel = routeLabel,
             passed = false,
             reason =
-              "Blocked: Rollout Bucket $clientBucket outside ${release.rolloutSlab.formattedWindow()} slab",
+              "Blocked: Rollout Bucket $clientBucket outside ${effectiveSlab.formattedWindow()} slab${if (pipelineState.isPipelineActive) " (${pipelineState.summary})" else ""}",
             oemChecks = oemEval.checks,
           )
         continue
       }
 
       if (isMatchesTargetPath) {
-        eligible += (release to oemEval.checks)
+        val effectiveRel =
+          if (pipelineState.isPipelineActive) release.copy(channel = effectiveChannel, rolloutSlab = effectiveSlab)
+          else release
+        eligible += (effectiveRel to oemEval.checks)
         trace +=
           TraceStep(
             releaseId = release.releaseId,
@@ -354,7 +386,7 @@ object OtaResolver {
             routeLabel = routeLabel,
             passed = true,
             reason =
-              "Pass: ${release.packageType.badgeLabel}, slab ${release.rolloutSlab.formattedWindow()}${if (release.mandatoryUpdate) ", MANDATORY" else ""}",
+              "Pass: ${release.packageType.badgeLabel}, ${effectiveChannel.label} slab ${effectiveSlab.formattedWindow()}${if (pipelineState.isPipelineActive) " [Auto-Pipeline]" else ""}${if (release.mandatoryUpdate) ", MANDATORY" else ""}",
             oemChecks = oemEval.checks,
           )
       } else {

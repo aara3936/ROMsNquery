@@ -19,8 +19,8 @@ class NextOsAuditorTest {
   @Test
   fun `nextOsConfig exposes V5 SP10 build 110 and official endpoint`() {
     assertEquals("NextOS", NextOsConfig.APP_NAME)
-    assertEquals("1.1.0-canary.1", NextOsConfig.DISPLAY_VERSION)
-    assertEquals(112, NextOsConfig.VERSION_CODE)
+    assertEquals("1.2.0-canary.1", NextOsConfig.DISPLAY_VERSION)
+    assertEquals(120, NextOsConfig.VERSION_CODE)
     assertEquals("https://generativelanguage.googleapis.com", NextOsConfig.DEFAULT_GEMINI_ENDPOINT)
     assertEquals(validSha, NextOsConfig.OFFICIAL_RELEASE_SHA256)
   }

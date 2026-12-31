@@ -66,6 +66,9 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
 import com.example.data.model.TrackControlState
 import com.example.domain.BetaProgramManager
+import com.example.domain.OtaEligibilityEvaluator
+import com.example.domain.RegionalRomSchedulePlanner
+import com.example.domain.RomSeason
 import com.example.domain.UpdateResolution
 import com.example.ui.DeveloperSection
 import com.example.ui.InspectorSimulatorState
@@ -152,7 +155,10 @@ fun DeveloperRolloutAndPublishScreen(
   val config = uiState.gitHubConfig
   val b = admin.builder
   var fetchDevice by remember(b.device) { mutableStateOf(b.device) }
-  var fetchRegion by remember(b.selectedRegions) { mutableStateOf(b.selectedRegions.firstOrNull() ?: "in") }
+  val fallbackActiveRegion = admin.regions.firstOrNull { it.isActive }?.code.orEmpty()
+  var fetchRegion by remember(b.selectedRegions, fallbackActiveRegion) {
+    mutableStateOf(b.selectedRegions.firstOrNull().orEmpty().ifBlank { fallbackActiveRegion })
+  }
   var globalHaltReason by remember {
     mutableStateOf("Emergency engineering halt: regression triage in progress")
   }
@@ -176,13 +182,20 @@ fun DeveloperRolloutAndPublishScreen(
       rels.any { it.packageType == com.example.data.model.PackageType.INCREMENTAL } &&
         rels.none { it.packageType == com.example.data.model.PackageType.FULL || it.fromIncremental.trim() == "*" }
     } == true
+  val hasActiveDeltaWithoutFullFallback =
+    hasDeltaWithoutFullFallback &&
+      activeManifest?.releases?.any {
+        it.packageType == com.example.data.model.PackageType.INCREMENTAL &&
+          it.status == ReleaseStatus.ACTIVE &&
+          !it.halted
+      } == true
   val publishBlockerReason: String? =
     when {
       !admin.hasSavedToken -> "Read-Only mode: save a GitHub write token in Setup to commit or expand live releases."
       activeManifest?.jsonParseError != null -> "Fix JSON syntax error in ${activeManifest.path} before publishing."
       activeManifestSchema != null && !activeManifestSchema.isValid ->
         activeManifestSchema.errors.firstOrNull() ?: "Schema validation failed. Fix errors above before publishing."
-      hasDeltaWithoutFullFallback -> "Missing Full ROM (*) fallback for this delta manifest. Add a Full ROM before publishing."
+      hasActiveDeltaWithoutFullFallback -> "Missing Full ROM (*) fallback for this active delta manifest. Add a Full ROM or halt the delta first."
       else -> null
     }
   val anyManifestInvalid =
@@ -243,8 +256,32 @@ fun DeveloperRolloutAndPublishScreen(
 
         StagedChangesSummaryCard(stagedManifests = stagedList)
 
+        val previewRelease = activeManifest?.releases?.firstOrNull() ?: flatReleases.firstOrNull()
+        if (previewRelease != null) {
+          val insp = admin.inspector
+          val evalDevice = insp.device.ifBlank { previewRelease.device }
+          val evalRegion = insp.region.ifBlank { previewRelease.region }
+          val report =
+            remember(previewRelease, evalDevice, evalRegion, insp.currentIncremental, insp.bucket, insp.channelFilter, insp) {
+              OtaEligibilityEvaluator.evaluate(
+                release = previewRelease,
+                device = evalDevice,
+                region = evalRegion,
+                currentIncremental = insp.currentIncremental,
+                clientBucket = insp.bucket,
+                channelFilter = insp.channelFilter,
+                deviceContext = insp.toDeviceQueryContext(),
+              )
+            }
+          OtaEligibilityCard(
+            releaseLabel = "${previewRelease.fromIncremental} -> ${previewRelease.toIncremental} (${previewRelease.packageType.badgeLabel})",
+            targetLabel = "$evalDevice/${evalRegion.uppercase()} • bucket ${insp.bucket}%",
+            report = report,
+          )
+        }
+
         val ctrlDevice = fetchDevice.ifBlank { admin.devices.firstOrNull()?.codename.orEmpty() }.trim().lowercase()
-        val ctrlRegion = fetchRegion.ifBlank { admin.regions.firstOrNull { it.isActive }?.code ?: "gl" }.trim().lowercase()
+        val ctrlRegion = fetchRegion.ifBlank { admin.regions.firstOrNull { it.isActive }?.code.orEmpty() }.trim().lowercase()
         val ctrl =
           BetaProgramManager.findTrackControl(admin.trackControls, ctrlDevice, ctrlRegion)
             ?: TrackControlState(device = ctrlDevice, region = ctrlRegion)
@@ -441,13 +478,31 @@ fun DeveloperRolloutAndPublishScreen(
             }
           }
 
-          if (flatReleases.isEmpty() && admin.devices.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(12.dp))
+          var rolloutSeason by remember { mutableStateOf(RomSeason.ALL) }
+          val fleetReport =
+            remember(admin.devices, admin.regions, admin.stagedManifests, admin.trackControls, rolloutSeason) {
+              RegionalRomSchedulePlanner.buildReport(
+                devices = admin.devices,
+                regions = admin.regions,
+                manifests = admin.stagedManifests.values,
+                season = rolloutSeason,
+                trackControls = admin.trackControls,
+              )
+            }
+          FleetStatusGraphCard(
+            report = fleetReport,
+            selectedSeason = rolloutSeason,
+            onSelectSeason = { rolloutSeason = it },
+          )
+
+          val defaultRegion = admin.regions.firstOrNull { it.isActive }?.code
+          if (flatReleases.isEmpty() && admin.devices.isNotEmpty() && !defaultRegion.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(10.dp))
             FlowRow(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              val defaultRegion = admin.regions.firstOrNull()?.code ?: "in"
               admin.devices.take(3).forEach { dev ->
                 ForgeOutlinedButton(
                   onClick = { onQuickPullRegion(dev.codename, defaultRegion) },
@@ -653,17 +708,18 @@ fun DeveloperRolloutAndPublishScreen(
               contentPadding = 12.dp,
               modifier = Modifier.fillMaxWidth(),
             ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-              ) {
+              Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(
-                  verticalAlignment = Alignment.CenterVertically,
+                  verticalAlignment = Alignment.Top,
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.fillMaxWidth(),
                 ) {
-                  Icon(Icons.Filled.Schedule, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
+                  Icon(
+                    Icons.Filled.Schedule,
+                    contentDescription = null,
+                    tint = StatusAmber,
+                    modifier = Modifier.size(16.dp).padding(top = 2.dp),
+                  )
                   Text(
                     text =
                       buildString {
@@ -680,10 +736,13 @@ fun DeveloperRolloutAndPublishScreen(
                         }
                       },
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                    modifier = Modifier.weight(1f),
                   )
                 }
-                ForgeTextButton(onClick = { onNavigateSection(DeveloperSection.AUTHORING) }) {
-                  Text("Edit Rules")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                  ForgeTextButton(onClick = { onNavigateSection(DeveloperSection.AUTHORING) }) {
+                    Text("Edit Rules", maxLines = 1, softWrap = false)
+                  }
                 }
               }
             }
@@ -1257,6 +1316,9 @@ fun DeveloperRolloutAndPublishScreen(
               ReleaseStatusBadge(rel.status)
               if (isHalted) StatusBadge("KILL-SWITCH", StatusCoral)
               if (rel.mandatoryUpdate) StatusBadge("MANDATORY", StatusCoral)
+              if (admin.stagedManifests[path]?.hasUnsavedChanges == true) {
+                StatusBadge("UNPUBLISHED", StatusAmber)
+              }
             }
             Row {
               ForgeIconButton(
@@ -1302,6 +1364,21 @@ fun DeveloperRolloutAndPublishScreen(
               color = adaptiveSemanticInk(StatusCoral, isDarkThemeItem),
             )
           }
+          val pipelineState =
+            remember(rel) {
+              com.example.domain.PromotionPipelineEngine.resolveEffectiveState(rel)
+            }
+          val promoteLabel =
+            if (pipelineState.isPipelineActive && pipelineState.nextStep != null) {
+              val next = pipelineState.nextStep.step
+              "Promote -> ${next.channel.label} ${next.slab.endPercent}%"
+            } else {
+              "Expand -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}"
+            }
+          PromotionPipelineStatusStrip(
+            release = rel,
+            allReleasesInManifest = admin.stagedManifests[path]?.releases.orEmpty(),
+          )
           FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1309,14 +1386,17 @@ fun DeveloperRolloutAndPublishScreen(
           ) {
             ForgeButton(
               onClick = { onPromoteSlab(path, rel.releaseId) },
-              enabled = publishBlockerReason == null && !admin.isSyncingGitHub,
+              enabled =
+                publishBlockerReason == null &&
+                  !admin.isSyncingGitHub &&
+                  (!pipelineState.isPipelineActive || pipelineState.nextStep != null),
               glowColor = StatusEmerald,
               contentPadding = PaddingValues(horizontal = 12.dp),
               modifier = Modifier.testTag("promote_slab_${rel.releaseId}"),
             ) {
               Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Expand -> ${rel.rolloutSlab.nextPromotedSlab().formattedWindow()}", maxLines = 1, softWrap = false)
+              Text(promoteLabel, maxLines = 1, softWrap = false)
             }
             val switchColor = if (isHalted) StatusEmerald else StatusCoral
             ForgeButton(

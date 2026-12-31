@@ -74,7 +74,7 @@ object ConfigShareCodec {
         branch = params["branch"]?.trim().orEmpty().ifEmpty { "main" },
         dataRoot = (params["root"] ?: params["data_root"])?.trim().orEmpty().ifEmpty { "releases" },
         device = params["device"]?.trim()?.lowercase().orEmpty(),
-        region = params["region"]?.trim()?.lowercase().orEmpty().ifEmpty { "in" },
+        region = params["region"]?.trim()?.lowercase().orEmpty(),
         channel = params["channel"]?.trim()?.lowercase()?.ifEmpty { null },
       )
     } else {
@@ -93,7 +93,7 @@ object ConfigShareCodec {
             .trim()
             .ifEmpty { "releases" },
         device = obj.optString("device").trim().lowercase(),
-        region = obj.optString("region", "in").trim().lowercase().ifEmpty { "in" },
+        region = obj.optString("region", "").trim().lowercase(),
         channel = obj.optString("channel").trim().lowercase().ifEmpty { null },
       )
     }

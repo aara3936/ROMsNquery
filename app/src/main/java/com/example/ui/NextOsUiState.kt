@@ -20,6 +20,9 @@ import com.example.data.model.OtaRelease
 import com.example.data.model.OtaV5RuntimeConfig
 import com.example.data.model.OtaV5SyncContract
 import com.example.data.model.PackageType
+import com.example.data.model.PromotionPipeline
+import com.example.data.model.PromotionPipelineMode
+import com.example.data.model.PromotionStageStep
 import com.example.data.model.PurgeReceipt
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
@@ -46,24 +49,39 @@ enum class PortalRoute(val routeSlug: String, val label: String) {
   DEVELOPER("/developer", "Developer Mode"),
 }
 
+enum class AdminSection(val label: String) {
+  DEVICES("Devices"),
+  RELEASES("Releases"),
+  SYNC_JSON("Sync / JSON");
+
+  companion object {
+    fun fromDeveloperSection(section: DeveloperSection): AdminSection =
+      when (section) {
+        DeveloperSection.DEVICES, DeveloperSection.HEALTH -> DEVICES
+        DeveloperSection.AUTHORING, DeveloperSection.ROLLOUT, DeveloperSection.QUERIES -> RELEASES
+        DeveloperSection.SETUP, DeveloperSection.ASSISTANT -> SYNC_JSON
+      }
+  }
+}
+
 enum class DeveloperSection(val label: String, val navLabel: String) {
-  SETUP("Setup", "Setup"),
+  SETUP("Setup", "Sync"),
   DEVICES("Devices", "Devices"),
   AUTHORING("Build", "Build"),
   ROLLOUT("Releases", "Releases"),
-  QUERIES("Search", "Search"),
+  QUERIES("Search", "Check"),
   HEALTH("Beta", "Beta"),
   ASSISTANT("AI Helper", "AI");
 
   companion object {
-    /** Clean 3-tab primary navigation for Developer Mode (short labels, zero truncation). */
-    val PRIMARY_SECTIONS: List<DeveloperSection> = listOf(DEVICES, HEALTH, ROLLOUT)
+    /** Clean 3-section primary navigation for Admin (Devices, Releases, Sync / JSON). */
+    val PRIMARY_SECTIONS: List<DeveloperSection> = listOf(DEVICES, ROLLOUT, SETUP)
   }
 }
 
 data class UpdaterUiState(
   val device: String = "",
-  val region: String = "in",
+  val region: String = "",
   val currentIncremental: String = "100",
   val channelFilter: ReleaseChannel? = ReleaseChannel.STABLE,
   val clientBucket: Int = 12,
@@ -123,7 +141,7 @@ data class ReleaseBuilderState(
   val releaseId: String = "",
   val buildId: String = "AP3A.261205.001",
   val device: String = "",
-  val selectedRegions: Set<String> = setOf("in"),
+  val selectedRegions: Set<String> = emptySet(),
   val customRegionInput: String = "",
   val channel: ReleaseChannel = ReleaseChannel.STABLE,
   val fromIncremental: String = "100",
@@ -177,6 +195,13 @@ data class ReleaseBuilderState(
   val secBugFixes: String = "",
   val usePerRegionOverrides: Boolean = false,
   val regionOverrides: Map<String, RegionBatchOverride> = emptyMap(),
+  // Single-release automated multi-track & batch promotion pipeline
+  val autoPipelineEnabled: Boolean = false,
+  val pipelineMode: PromotionPipelineMode = PromotionPipelineMode.FULL_THREE_TRACK,
+  val pipelineStartAtIso: String = "",
+  val pipelineAutoAdvanceByTime: Boolean = true,
+  val pipelineRequireHealthGate: Boolean = true,
+  val pipelineSteps: List<PromotionStageStep> = emptyList(),
 ) {
   fun buildReleaseForRegion(regionCode: String): OtaRelease {
     val cleanRegion = regionCode.trim().lowercase()
@@ -265,6 +290,23 @@ data class ReleaseBuilderState(
           bugFixes = secBugFixes.trim(),
           regionalNotes = regionalNotesMap,
         ),
+      promotionPipeline =
+        if (autoPipelineEnabled && pipelineSteps.isNotEmpty()) {
+          val resolvedStart =
+            pipelineStartAtIso.trim().ifBlank {
+              if (scheduleMode == ScheduleMode.SCHEDULED) publishAt.trim() else ""
+            }
+          PromotionPipeline(
+            enabled = true,
+            mode = pipelineMode,
+            startAtIso = resolvedStart,
+            autoAdvanceByTime = pipelineAutoAdvanceByTime,
+            requireHealthGate = pipelineRequireHealthGate,
+            steps = pipelineSteps,
+          )
+        } else {
+          null
+        },
     )
   }
 }
@@ -290,6 +332,24 @@ data class StagedManifest(
 ) {
   val hasUnsavedChanges: Boolean
     get() = editableJson.trim() != originalJson.trim()
+
+  /**
+   * Single source of truth mutator: always updates `releases` and regenerates
+   * `editableJson`, clearing parse errors and re-running schema validation.
+   */
+  fun withReleases(
+    updatedReleases: List<OtaRelease>,
+    extraDeletedIds: Set<String> = emptySet(),
+  ): StagedManifest {
+    val regeneratedJson = com.example.data.json.OtaJsonCodec.serializeReleases(updatedReleases)
+    return copy(
+      releases = updatedReleases,
+      editableJson = regeneratedJson,
+      jsonParseError = null,
+      schemaValidation = com.example.data.json.OtaJsonSchemaValidator.validateManifest(regeneratedJson),
+      deletedReleaseIds = deletedReleaseIds + extraDeletedIds,
+    )
+  }
 }
 
 data class DeltaChainValidation(
@@ -303,7 +363,7 @@ data class DeltaChainValidation(
 
 data class InspectorSimulatorState(
   val device: String = "",
-  val region: String = "in",
+  val region: String = "",
   val currentIncremental: String = "100",
   val bucket: Int = 12,
   val simulatedTimeIso: String = "",
@@ -340,6 +400,8 @@ data class ReleaseFilterState(
 
 data class AdminUiState(
   val section: DeveloperSection = DeveloperSection.DEVICES,
+  val activeAdminTab: AdminSection = AdminSection.DEVICES,
+  val showLogsPane: Boolean = false,
   // Zero-Leak Security Access Gate
   val isDeveloperUnlocked: Boolean = false,
   val pinInput: String = "",

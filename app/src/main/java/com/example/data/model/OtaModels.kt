@@ -67,9 +67,15 @@ enum class ReleaseStatus(val wireValue: String, val label: String) {
   EOL("eol", "EOL"),
   SUPERSEDED("superseded", "Superseded");
 
+  val isPublished: Boolean
+    get() = this == ACTIVE
+
   companion object {
-    fun fromWire(value: String?): ReleaseStatus =
-      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: ACTIVE
+    fun fromWire(value: String?): ReleaseStatus {
+      val normalized = value?.trim()?.lowercase()
+      if (normalized == "published") return ACTIVE
+      return entries.firstOrNull { it.wireValue.equals(normalized, ignoreCase = true) } ?: ACTIVE
+    }
   }
 }
 
@@ -134,6 +140,70 @@ data class RolloutSlab(
       )
   }
 }
+
+enum class PromotionPipelineMode(
+  val wireValue: String,
+  val label: String,
+  val shortLabel: String,
+  val description: String,
+) {
+  FULL_THREE_TRACK(
+    wireValue = "full_three_track",
+    label = "Beta → Early Access → Stable",
+    shortLabel = "All 3 Tracks",
+    description = "One release graduates from Closed Beta to Early Access, then auto-expands across Stable waves.",
+  ),
+  EA_TO_STABLE(
+    wireValue = "ea_to_stable",
+    label = "Early Access → Stable",
+    shortLabel = "EA → Stable",
+    description = "Start on Early Access, then promote automatically into Stable rollout waves.",
+  ),
+  BETA_TO_STABLE(
+    wireValue = "beta_to_stable",
+    label = "Beta → Stable",
+    shortLabel = "Beta → Stable",
+    description = "Short Closed Beta canary, then direct promotion to Stable waves.",
+  ),
+  DIRECT_STABLE(
+    wireValue = "direct_stable",
+    label = "Direct to Stable",
+    shortLabel = "Direct Stable",
+    description = "Skip pre-release tracks and auto-expand straight through Stable waves to 100%.",
+  ),
+  CUSTOM(
+    wireValue = "custom",
+    label = "Custom Schedule",
+    shortLabel = "Custom",
+    description = "Define exact track order, rollout batch windows, and wait times per step.",
+  );
+
+  companion object {
+    fun fromWire(value: String?): PromotionPipelineMode =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: FULL_THREE_TRACK
+  }
+}
+
+data class PromotionStageStep(
+  val id: String,
+  val channel: ReleaseChannel,
+  val slab: RolloutSlab,
+  val offsetHours: Int = 0,
+  val activateAtIso: String = "",
+  val label: String = "",
+) {
+  fun displayLabel(): String =
+    label.ifBlank { "${channel.label} ${slab.formattedWindow()}" }
+}
+
+data class PromotionPipeline(
+  val enabled: Boolean = false,
+  val mode: PromotionPipelineMode = PromotionPipelineMode.FULL_THREE_TRACK,
+  val startAtIso: String = "",
+  val autoAdvanceByTime: Boolean = true,
+  val requireHealthGate: Boolean = true,
+  val steps: List<PromotionStageStep> = emptyList(),
+)
 
 data class ChangelogSections(
   val security: String = "",
@@ -204,6 +274,8 @@ data class OtaRelease(
   val mirrorUrls: List<String> = emptyList(),
   val changelog: String = "",
   val changelogSections: ChangelogSections = ChangelogSections(),
+  // Single-release automated multi-track & batch promotion pipeline
+  val promotionPipeline: PromotionPipeline? = null,
 )
 
 data class DeviceQueryContext(
@@ -215,6 +287,23 @@ data class DeviceQueryContext(
   val batteryPercent: Int? = null,
   val isWifiConnected: Boolean? = null,
 )
+
+enum class UpgradePolicyTier(
+  val wireValue: String,
+  val label: String,
+  val defaultCadenceDays: Int,
+  val defaultSoakDays: Int,
+) {
+  MONTHLY_30("monthly_30", "Monthly (30d)", 30, 2),
+  BIMONTHLY_60("bimonthly_60", "Bi-Monthly (60d)", 60, 3),
+  QUARTERLY_90("quarterly_90", "Quarterly (90d)", 90, 4),
+  CUSTOM("custom", "Custom", 45, 2);
+
+  companion object {
+    fun fromWire(value: String?): UpgradePolicyTier =
+      entries.firstOrNull { it.wireValue.equals(value?.trim(), ignoreCase = true) } ?: MONTHLY_30
+  }
+}
 
 data class DeviceRegistryEntry(
   val codename: String,
@@ -230,6 +319,15 @@ data class DeviceRegistryEntry(
   val defaultHardwareRevision: String = "",
   val defaultNvId: String = "",
   val defaultBootloaderStatus: BootloaderRequirement = BootloaderRequirement.ANY,
+  val policyTier: UpgradePolicyTier = UpgradePolicyTier.MONTHLY_30,
+  val cadenceDays: Int = 30,
+  val majorOsSupportCount: Int = 3,
+  val securitySupportYears: Int = 4,
+  val eolDate: String = "",
+  val soakDaysPerWave: Int = 2,
+  val closedBetaLeadDays: Int = 21,
+  val earlyAccessLeadDays: Int = 10,
+  val buildPrepLeadDays: Int = 14,
 )
 
 data class RegionRegistryEntry(
@@ -238,6 +336,9 @@ data class RegionRegistryEntry(
   val notes: String = "",
   val buildPropOverrides: String = "",
   val isActive: Boolean = true,
+  val releaseOffsetDays: Int = 0,
+  val requiresCarrierCert: Boolean = false,
+  val certBufferDays: Int = 0,
 )
 
 data class GitHubConfig(

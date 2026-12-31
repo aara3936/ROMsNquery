@@ -12,6 +12,9 @@ import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.NetworkPolicy
 import com.example.data.model.OtaRelease
 import com.example.data.model.PackageType
+import com.example.data.model.PromotionPipeline
+import com.example.data.model.PromotionPipelineMode
+import com.example.data.model.PromotionStageStep
 import com.example.data.model.RegionRegistryEntry
 import com.example.data.model.ReleaseChannel
 import com.example.data.model.ReleaseStatus
@@ -19,6 +22,7 @@ import com.example.data.model.RolloutSlab
 import com.example.data.model.ScheduleMode
 import com.example.data.model.TombstoneRecord
 import com.example.data.model.TrackControlState
+import com.example.data.model.UpgradePolicyTier
 import com.example.data.model.SafeJsonGuard
 import com.example.data.model.UserDownloadFeed
 import com.example.data.model.UserDownloadPackage
@@ -162,6 +166,22 @@ object OtaJsonSchemaValidator {
       }
       if (release.halted && release.haltReason.isBlank()) {
         warnings += "$label: global kill-switch is active without a descriptive 'halt_reason'."
+      }
+      val pipeline = release.promotionPipeline
+      if (pipeline != null && pipeline.enabled) {
+        if (pipeline.steps.isEmpty()) {
+          warnings += "$label: auto-promotion pipeline is enabled with 0 steps."
+        }
+        val startRaw = pipeline.startAtIso.trim()
+        if (startRaw.isNotEmpty() && OtaResolver.parseIsoMillis(startRaw) == null) {
+          errors += "$label: invalid pipeline 'start_at' ISO-8601 timestamp."
+        }
+        pipeline.steps.forEachIndexed { idx, step ->
+          val stepIso = step.activateAtIso.trim()
+          if (stepIso.isNotEmpty() && OtaResolver.parseIsoMillis(stepIso) == null) {
+            errors += "$label: pipeline step #${idx + 1} has invalid 'activate_at' ISO-8601 timestamp."
+          }
+        }
       }
     }
 
@@ -330,6 +350,41 @@ object OtaJsonCodec {
     val status = ReleaseStatus.fromWire(obj.optString("status"))
     val haltedFlag = obj.optBoolean("halted", status == ReleaseStatus.HALTED)
 
+    val pipelineObj = obj.optJSONObject("promotion_pipeline")
+    val promotionPipeline =
+      if (pipelineObj != null) {
+        val stepsArr = pipelineObj.optJSONArray("steps") ?: JSONArray()
+        val parsedSteps =
+          buildList {
+            for (s in 0 until stepsArr.length()) {
+              val so = stepsArr.optJSONObject(s) ?: continue
+              val stepSlabObj = so.optJSONObject("rollout_slab")
+              val stStart = stepSlabObj?.optInt("start_percent", 0) ?: so.optInt("start_percent", 0)
+              val stEnd = stepSlabObj?.optInt("end_percent", 100) ?: so.optInt("end_percent", 100)
+              add(
+                PromotionStageStep(
+                  id = so.optString("id").ifBlank { "step_${s + 1}" },
+                  channel = ReleaseChannel.fromWire(so.optString("channel")),
+                  slab = RolloutSlab(stStart.coerceIn(0, 100), stEnd.coerceIn(0, 100)),
+                  offsetHours = so.optInt("offset_hours", 0).coerceAtLeast(0),
+                  activateAtIso = so.optString("activate_at"),
+                  label = so.optString("label"),
+                )
+              )
+            }
+          }
+        PromotionPipeline(
+          enabled = pipelineObj.optBoolean("enabled", parsedSteps.isNotEmpty()),
+          mode = PromotionPipelineMode.fromWire(pipelineObj.optString("mode")),
+          startAtIso = pipelineObj.optString("start_at"),
+          autoAdvanceByTime = pipelineObj.optBoolean("auto_advance_by_time", true),
+          requireHealthGate = pipelineObj.optBoolean("require_health_gate", true),
+          steps = parsedSteps,
+        )
+      } else {
+        null
+      }
+
     return OtaRelease(
       releaseId = releaseId,
       buildId = obj.optString("build_id"),
@@ -371,6 +426,7 @@ object OtaJsonCodec {
       mirrorUrls = mirrors,
       changelog = changelog,
       changelogSections = changelogSections,
+      promotionPipeline = promotionPipeline,
     )
   }
 
@@ -488,6 +544,32 @@ object OtaJsonCodec {
           sec.put("regional_notes", regObj)
         }
         obj.put("changelog_sections", sec)
+      }
+
+      val pipeline = release.promotionPipeline
+      if (pipeline != null && pipeline.enabled) {
+        val pipeObj = JSONObject()
+        pipeObj.put("enabled", true)
+        pipeObj.put("mode", pipeline.mode.wireValue)
+        if (pipeline.startAtIso.isNotBlank()) pipeObj.put("start_at", pipeline.startAtIso)
+        pipeObj.put("auto_advance_by_time", pipeline.autoAdvanceByTime)
+        pipeObj.put("require_health_gate", pipeline.requireHealthGate)
+        val stepsArr = JSONArray()
+        pipeline.steps.forEach { step ->
+          val so = JSONObject()
+          so.put("id", step.id)
+          so.put("channel", step.channel.wireValue)
+          val stSlab = JSONObject()
+          stSlab.put("start_percent", step.slab.startPercent)
+          stSlab.put("end_percent", step.slab.endPercent)
+          so.put("rollout_slab", stSlab)
+          so.put("offset_hours", step.offsetHours.coerceAtLeast(0))
+          if (step.activateAtIso.isNotBlank()) so.put("activate_at", step.activateAtIso)
+          if (step.label.isNotBlank()) so.put("label", step.label)
+          stepsArr.put(so)
+        }
+        pipeObj.put("steps", stepsArr)
+        obj.put("promotion_pipeline", pipeObj)
       }
 
       array.put(obj)
@@ -759,6 +841,17 @@ object OtaJsonCodec {
           if (d.defaultBootloaderStatus != BootloaderRequirement.ANY) {
             put("default_bootloader_status", d.defaultBootloaderStatus.wireValue)
           }
+          if (d.policyTier != UpgradePolicyTier.MONTHLY_30) {
+            put("policy_tier", d.policyTier.wireValue)
+          }
+          if (d.cadenceDays != 30) put("cadence_days", d.cadenceDays.coerceIn(7, 365))
+          if (d.majorOsSupportCount != 3) put("major_os_support", d.majorOsSupportCount.coerceIn(0, 10))
+          if (d.securitySupportYears != 4) put("security_support_years", d.securitySupportYears.coerceIn(0, 10))
+          if (d.eolDate.isNotBlank()) put("eol_date", d.eolDate.trim())
+          if (d.soakDaysPerWave != 2) put("soak_days_per_wave", d.soakDaysPerWave.coerceIn(0, 30))
+          if (d.closedBetaLeadDays != 21) put("closed_beta_lead_days", d.closedBetaLeadDays.coerceIn(0, 90))
+          if (d.earlyAccessLeadDays != 10) put("early_access_lead_days", d.earlyAccessLeadDays.coerceIn(0, 60))
+          if (d.buildPrepLeadDays != 14) put("build_prep_lead_days", d.buildPrepLeadDays.coerceIn(0, 90))
         }
       )
     }
@@ -771,6 +864,9 @@ object OtaJsonCodec {
           if (r.notes.isNotBlank()) put("notes", r.notes)
           if (r.buildPropOverrides.isNotBlank()) put("build_prop_overrides", r.buildPropOverrides)
           put("active", r.isActive)
+          if (r.releaseOffsetDays != 0) put("release_offset_days", r.releaseOffsetDays.coerceIn(0, 90))
+          if (r.requiresCarrierCert) put("requires_carrier_cert", true)
+          if (r.certBufferDays != 0) put("cert_buffer_days", r.certBufferDays.coerceIn(0, 60))
         }
       )
     }
@@ -810,6 +906,7 @@ object OtaJsonCodec {
               }
             }
           }
+          val policyTier = UpgradePolicyTier.fromWire(o.optString("policy_tier", o.optString("policyTier")))
           add(
             DeviceRegistryEntry(
               codename = o.optString("codename"),
@@ -828,6 +925,15 @@ object OtaJsonCodec {
                 BootloaderRequirement.fromWire(
                   o.optString("default_bootloader_status", o.optString("defaultBootloaderStatus"))
                 ),
+              policyTier = policyTier,
+              cadenceDays = o.optInt("cadence_days", o.optInt("cadenceDays", policyTier.defaultCadenceDays)).coerceIn(7, 365),
+              majorOsSupportCount = o.optInt("major_os_support", o.optInt("majorOsSupportCount", 3)).coerceIn(0, 10),
+              securitySupportYears = o.optInt("security_support_years", o.optInt("securitySupportYears", 4)).coerceIn(0, 10),
+              eolDate = o.optString("eol_date", o.optString("eolDate")),
+              soakDaysPerWave = o.optInt("soak_days_per_wave", o.optInt("soakDaysPerWave", policyTier.defaultSoakDays)).coerceIn(0, 30),
+              closedBetaLeadDays = o.optInt("closed_beta_lead_days", o.optInt("closedBetaLeadDays", 21)).coerceIn(0, 90),
+              earlyAccessLeadDays = o.optInt("early_access_lead_days", o.optInt("earlyAccessLeadDays", 10)).coerceIn(0, 60),
+              buildPrepLeadDays = o.optInt("build_prep_lead_days", o.optInt("buildPrepLeadDays", 14)).coerceIn(0, 90),
             )
           )
         }
@@ -842,6 +948,9 @@ object OtaJsonCodec {
               notes = o.optString("notes"),
               buildPropOverrides = o.optString("build_prop_overrides"),
               isActive = o.optBoolean("active", o.optBoolean("isActive", true)),
+              releaseOffsetDays = o.optInt("release_offset_days", o.optInt("releaseOffsetDays", 0)).coerceIn(0, 90),
+              requiresCarrierCert = o.optBoolean("requires_carrier_cert", o.optBoolean("requiresCarrierCert", false)),
+              certBufferDays = o.optInt("cert_buffer_days", o.optInt("certBufferDays", 0)).coerceIn(0, 60),
             )
           )
         }

@@ -45,9 +45,25 @@ class OtaCheckJobService : JobService() {
           val telemetry = DeviceTelemetryProvider.readLiveTelemetry(applicationContext)
 
           val rawTargetDevice = savedDev.ifBlank { telemetry.deviceCodename }.trim()
-          val targetRegion = savedRegion.ifBlank { "in" }.trim().lowercase()
+          val deletedRegionCodes =
+            store.loadTombstones()
+              .filter { it.entityType == com.example.data.model.DeletedEntityType.REGION }
+              .map { it.normalizedId() }
+              .toSet()
+          val cachedRegions =
+            store.loadRegionRegistryJson()?.let {
+              runCatching { SecureConfigStore.decodeRegions(it) }.getOrNull()
+            }.orEmpty()
+              .filterNot { it.code.trim().lowercase() in deletedRegionCodes }
+          val savedRegionClean = savedRegion.trim().lowercase()
+          val targetRegion =
+            if (savedRegionClean.isNotEmpty() && savedRegionClean !in deletedRegionCodes) {
+              savedRegionClean
+            } else {
+              cachedRegions.firstOrNull { it.isActive }?.code?.trim()?.lowercase().orEmpty()
+            }
           val targetIncremental = savedInc.ifBlank { telemetry.incrementalBuild }
-          if (rawTargetDevice.isBlank()) return@launch
+          if (rawTargetDevice.isBlank() || targetRegion.isBlank()) return@launch
 
           val cachedDevices =
             store.loadDeviceRegistryJson()?.let {
@@ -165,6 +181,10 @@ class OtaCheckJobService : JobService() {
               store.saveLastNotifiedReleaseId(releaseId)
             }
           }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (_: Throwable) {
+          // Swallow transient background check errors so JobService never crashes the app.
         } finally {
           jobFinished(params, false)
         }

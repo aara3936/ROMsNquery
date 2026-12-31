@@ -221,7 +221,7 @@ class SecureConfigStore(private val context: Context) {
           ),
         clientBucket = prefs[Keys.CLIENT_BUCKET] ?: 12,
         lastDevice = prefs[Keys.LAST_DEVICE] ?: "",
-        lastRegion = prefs[Keys.LAST_REGION] ?: "in",
+        lastRegion = prefs[Keys.LAST_REGION] ?: "",
         lastIncremental = prefs[Keys.LAST_INCREMENTAL] ?: "100",
         extendedContext = extendedCtx,
         savedToken = prefs[Keys.ENCRYPTED_TOKEN]?.let { decryptToken(it) }.orEmpty(),
@@ -311,7 +311,7 @@ class SecureConfigStore(private val context: Context) {
     context.otaDataStore.data.map { prefs ->
       Triple(
         prefs[Keys.LAST_DEVICE] ?: "",
-        prefs[Keys.LAST_REGION] ?: "in",
+        prefs[Keys.LAST_REGION] ?: "",
         prefs[Keys.LAST_INCREMENTAL] ?: "100",
       )
     }

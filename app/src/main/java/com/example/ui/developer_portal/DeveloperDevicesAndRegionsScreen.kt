@@ -47,6 +47,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.BootloaderRequirement
 import com.example.data.model.DeviceRegistryEntry
 import com.example.data.model.RegionRegistryEntry
+import com.example.data.model.UpgradePolicyTier
+import com.example.domain.RegionalRomSchedulePlanner
+import com.example.domain.RomSeason
+import com.example.domain.ScheduleQueryFilter
 import com.example.ui.DeveloperSection
 import com.example.ui.NextOsUiState
 import com.example.ui.RegionBatchOverride
@@ -75,6 +79,13 @@ import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.TABULAR_NUMBERS
 import com.example.ui.theme.forgeItemMotion
+
+private enum class DevicesViewMode(val label: String, val tag: String) {
+  SCHEDULE("Schedule", "devices_tab_schedule"),
+  DEVICES("Devices", "devices_tab_devices"),
+  REGIONS("Regions", "devices_tab_regions"),
+  FILES("Sync & Files", "devices_tab_files"),
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -110,9 +121,34 @@ fun DeveloperDevicesAndRegionsScreen(
   val isConnected =
     admin.connectionStatus?.ok == true || (config.isValidRepoConfig() && admin.hasSavedToken)
 
+  var activeView by remember { mutableStateOf(DevicesViewMode.SCHEDULE) }
+  var scheduleFilter by remember { mutableStateOf(ScheduleQueryFilter()) }
   var isDeviceFormExpanded by remember { mutableStateOf(admin.devices.isEmpty()) }
   var isEditingDevice by remember { mutableStateOf(false) }
   var showOnboardingWizard by remember { mutableStateOf(admin.devices.isEmpty() || admin.regions.isEmpty()) }
+
+  val scheduleReport =
+    remember(admin.devices, admin.regions, admin.stagedManifests, admin.trackControls, scheduleFilter.season) {
+      RegionalRomSchedulePlanner.buildReport(
+        devices = admin.devices,
+        regions = admin.regions,
+        manifests = admin.stagedManifests.values,
+        season = scheduleFilter.season,
+        trackControls = admin.trackControls,
+      )
+    }
+  val filteredSummaries =
+    remember(scheduleReport, scheduleFilter) {
+      scheduleReport.filterSummaries(scheduleFilter)
+    }
+  val filteredActionQueue =
+    remember(scheduleReport, scheduleFilter) {
+      scheduleReport.filterActionQueue(scheduleFilter)
+    }
+  val summaryByCodename =
+    remember(scheduleReport) {
+      scheduleReport.deviceSummaries.associateBy { it.device.codename.lowercase() }
+    }
 
   var devCodename by remember { mutableStateOf("") }
   var devName by remember { mutableStateOf("") }
@@ -127,11 +163,25 @@ fun DeveloperDevicesAndRegionsScreen(
   var devDefaultHwRev by remember { mutableStateOf("") }
   var devDefaultNvId by remember { mutableStateOf("") }
   var devDefaultBootloader by remember { mutableStateOf(BootloaderRequirement.ANY) }
+  var devPolicyTier by remember { mutableStateOf(UpgradePolicyTier.MONTHLY_30) }
+  var devCadenceDays by remember { mutableStateOf("30") }
+  var devMajorOsCount by remember { mutableStateOf("3") }
+  var devSecurityYears by remember { mutableStateOf("4") }
+  var devEolDate by remember { mutableStateOf("") }
+  var devSoakDays by remember { mutableStateOf("2") }
+  var devCbLeadDays by remember { mutableStateOf("21") }
+  var devEaLeadDays by remember { mutableStateOf("10") }
+  var devPrepLeadDays by remember { mutableStateOf("14") }
 
   var regCode by remember { mutableStateOf("") }
   var regCarrier by remember { mutableStateOf("Open Market") }
   var regNotes by remember { mutableStateOf("") }
   var regPropOverrides by remember { mutableStateOf("") }
+  var regOffsetDays by remember { mutableStateOf("0") }
+  var regRequiresCert by remember { mutableStateOf(false) }
+  var regCertBufferDays by remember { mutableStateOf("0") }
+  var isRegionFormExpanded by remember { mutableStateOf(admin.regions.isEmpty()) }
+  var isEditingRegion by remember { mutableStateOf(false) }
   var pendingDeleteDevice by remember { mutableStateOf<String?>(null) }
   var pendingDeleteManifest by remember { mutableStateOf<String?>(null) }
 
@@ -184,6 +234,15 @@ fun DeveloperDevicesAndRegionsScreen(
     devDefaultHwRev = ""
     devDefaultNvId = ""
     devDefaultBootloader = BootloaderRequirement.ANY
+    devPolicyTier = UpgradePolicyTier.MONTHLY_30
+    devCadenceDays = "30"
+    devMajorOsCount = "3"
+    devSecurityYears = "4"
+    devEolDate = ""
+    devSoakDays = "2"
+    devCbLeadDays = "21"
+    devEaLeadDays = "10"
+    devPrepLeadDays = "14"
   }
 
   LazyColumn(
@@ -204,36 +263,199 @@ fun DeveloperDevicesAndRegionsScreen(
       }
     }
 
-    item(key = "devices_onboarding_wizard") {
-      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-        if (showOnboardingWizard) {
-          DeviceOnboardingWizardCard(
-            existingDeviceCount = admin.devices.size,
-            existingRegionCount = admin.regions.size,
-            isSyncing = admin.isSyncingGitHub,
-            onSaveDevice = onUpsertDevice,
-            onSaveRegion = onUpsertRegion,
-            onSelectBuilderDevice = onSelectBuilderDevice,
-            onSelectBuilderRegion = { regCodeToAdd ->
-              if (regCodeToAdd !in b.selectedRegions) onToggleBuilderRegion(regCodeToAdd)
+    item(key = "devices_view_switcher") {
+      Row(
+        modifier =
+          forgeItemMotion(reducedMotion)
+            .widthIn(max = 820.dp)
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        DevicesViewMode.entries.forEach { mode ->
+          val countSuffix =
+            when (mode) {
+              DevicesViewMode.DEVICES -> " (${admin.devices.size})"
+              DevicesViewMode.REGIONS -> " (${admin.regions.size})"
+              DevicesViewMode.FILES -> " (${admin.stagedManifests.size})"
+              DevicesViewMode.SCHEDULE -> ""
+            }
+          ForgeFilterChip(
+            selected = activeView == mode,
+            onClick = { activeView = mode },
+            label = {
+              Text(
+                text = "${mode.label}$countSuffix",
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false,
+              )
             },
-            onPushRegistry = onPushRegistry,
-            onNavigateSection = onNavigateSection,
-            onDismiss = { showOnboardingWizard = false },
+            modifier = Modifier.testTag(mode.tag),
           )
-        } else {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-          ) {
-            ForgeOutlinedButton(
-              onClick = { showOnboardingWizard = true },
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              modifier = Modifier.testTag("open_onboarding_wizard_button"),
+        }
+      }
+    }
+
+    if (activeView == DevicesViewMode.SCHEDULE) {
+      item(key = "devices_schedule_graph") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          FleetStatusGraphCard(
+            report = scheduleReport,
+            selectedSeason = scheduleFilter.season,
+            onSelectSeason = { scheduleFilter = scheduleFilter.copy(season = it) },
+          )
+        }
+      }
+
+      item(key = "devices_schedule_filter") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          ScheduleQueryFilterBar(
+            filter = scheduleFilter,
+            availableRegions = admin.regions.map { it.code },
+            onUpdateFilter = { scheduleFilter = it },
+          )
+        }
+      }
+
+      item(key = "devices_schedule_region_breakdown") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          FleetRegionBreakdownCard(
+            report = scheduleReport,
+            onSelectRegion = { code ->
+              scheduleFilter =
+                scheduleFilter.copy(
+                  regionCode = if (scheduleFilter.regionCode.equals(code, ignoreCase = true)) null else code
+                )
+            },
+          )
+        }
+      }
+
+      item(key = "devices_schedule_funnel") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          ChannelFunnelCard(stages = scheduleReport.channelFunnel)
+        }
+      }
+
+      item(key = "devices_schedule_matrix") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          DeviceRegionMatrixCard(
+            summaries = filteredSummaries,
+            onPlanBuild = { devCode, regionCode ->
+              onSelectBuilderDevice(devCode)
+              if (regionCode !in b.selectedRegions) onToggleBuilderRegion(regionCode)
+              onNavigateSection(DeveloperSection.AUTHORING)
+            },
+            onOpenRollout = { devCode ->
+              onSelectBuilderDevice(devCode)
+              onNavigateSection(DeveloperSection.ROLLOUT)
+            },
+            onOpenBetaGate = { onNavigateSection(DeveloperSection.HEALTH) },
+          )
+        }
+      }
+
+      item(key = "devices_schedule_queue") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          WeeklyReleaseQueueCard(
+            items = filteredActionQueue,
+            totalUnfilteredCount = scheduleReport.actionQueue.size,
+            onPlanBuild = { devCode, regionCode ->
+              onSelectBuilderDevice(devCode)
+              if (regionCode !in b.selectedRegions) onToggleBuilderRegion(regionCode)
+              onNavigateSection(DeveloperSection.AUTHORING)
+            },
+            onOpenRollout = { devCode ->
+              onSelectBuilderDevice(devCode)
+              onNavigateSection(DeveloperSection.ROLLOUT)
+            },
+            onOpenBetaGate = { onNavigateSection(DeveloperSection.HEALTH) },
+          )
+        }
+      }
+
+      if (filteredSummaries.isEmpty()) {
+        item(key = "devices_schedule_empty") {
+          Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+            EmptyStatePanel(
+              icon = Icons.Filled.Devices,
+              title = if (scheduleReport.deviceSummaries.isEmpty()) "No Models Tracked Yet" else "No Matching Schedules",
+              message =
+                if (scheduleReport.deviceSummaries.isEmpty()) {
+                  "Add your device models and regions to see regional ROM graphs, upgrade policies, Beta/EA windows, and next build deadlines."
+                } else {
+                  "No device or region matched your active filter. Reset filters to view the full fleet."
+                },
+              actionLabel = if (scheduleReport.deviceSummaries.isEmpty()) "Add Device Model" else "Reset Filters",
+              onAction = {
+                if (scheduleReport.deviceSummaries.isEmpty()) {
+                  activeView = DevicesViewMode.DEVICES
+                  isDeviceFormExpanded = true
+                } else {
+                  scheduleFilter = ScheduleQueryFilter(season = scheduleFilter.season)
+                }
+              },
+            )
+          }
+        }
+      } else {
+        itemsIndexed(
+          items = filteredSummaries,
+          key = { index, s -> "sched-$index-${s.device.codename}" },
+        ) { _, summary ->
+          Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+            DeviceScheduleOverviewCard(
+              summary = summary,
+              onPlanBuild = { devCode, regionCode ->
+                onSelectBuilderDevice(devCode)
+                if (!regionCode.isNullOrBlank() && regionCode !in b.selectedRegions) {
+                  onToggleBuilderRegion(regionCode)
+                }
+                onNavigateSection(DeveloperSection.AUTHORING)
+              },
+              onOpenRollout = { devCode ->
+                onSelectBuilderDevice(devCode)
+                onNavigateSection(DeveloperSection.ROLLOUT)
+              },
+            )
+          }
+        }
+      }
+    }
+
+    if (activeView == DevicesViewMode.DEVICES) {
+      item(key = "devices_onboarding_wizard") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          if (showOnboardingWizard) {
+            DeviceOnboardingWizardCard(
+              existingDeviceCount = admin.devices.size,
+              existingRegionCount = admin.regions.size,
+              isSyncing = admin.isSyncingGitHub,
+              onSaveDevice = onUpsertDevice,
+              onSaveRegion = onUpsertRegion,
+              onSelectBuilderDevice = onSelectBuilderDevice,
+              onSelectBuilderRegion = { regCodeToAdd ->
+                if (regCodeToAdd !in b.selectedRegions) onToggleBuilderRegion(regCodeToAdd)
+              },
+              onPushRegistry = onPushRegistry,
+              onNavigateSection = onNavigateSection,
+              onDismiss = { showOnboardingWizard = false },
+            )
+          } else {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.End,
             ) {
-              Icon(Icons.Filled.Devices, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Onboarding Wizard")
+              ForgeOutlinedButton(
+                onClick = { showOnboardingWizard = true },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("open_onboarding_wizard_button"),
+              ) {
+                Icon(Icons.Filled.Devices, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Onboarding Wizard", maxLines = 1, softWrap = false)
+              }
             }
           }
         }
@@ -241,6 +463,7 @@ fun DeveloperDevicesAndRegionsScreen(
     }
 
     // 1. GitHub registry.json Sync & Tree Drift Discovery
+    if (activeView == DevicesViewMode.FILES) {
     item(key = "devices_registry_sync") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
@@ -357,8 +580,10 @@ fun DeveloperDevicesAndRegionsScreen(
         }
       }
     }
+    }
 
     // 2. Device Profiles (with Aliases & Default OEM Rules)
+    if (activeView == DevicesViewMode.DEVICES) {
     item(key = "devices_profile_form") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
@@ -495,6 +720,107 @@ fun DeveloperDevicesAndRegionsScreen(
                 }
               }
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            CollapsibleSection(
+              title = "Upgrade Policy & Release Timing",
+              subtitle = "Cadence tier, OS/security promise, EOL date, soak & Beta/EA lead days",
+              badgeText = devPolicyTier.label,
+              initiallyExpanded = false,
+              testTag = "device_upgrade_policy_toggle",
+            ) {
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                UpgradePolicyTier.entries.forEach { tier ->
+                  ForgeFilterChip(
+                    selected = devPolicyTier == tier,
+                    onClick = {
+                      devPolicyTier = tier
+                      if (tier != UpgradePolicyTier.CUSTOM) {
+                        devCadenceDays = tier.defaultCadenceDays.toString()
+                        devSoakDays = tier.defaultSoakDays.toString()
+                      }
+                    },
+                    label = { Text(tier.label, maxLines = 1, softWrap = false) },
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ForgeTextField(
+                  value = devCadenceDays,
+                  onValueChange = { devCadenceDays = it.filter(Char::isDigit) },
+                  label = { Text("Cadence (days)") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f).testTag("policy_cadence_days_input"),
+                )
+                ForgeTextField(
+                  value = devSoakDays,
+                  onValueChange = { devSoakDays = it.filter(Char::isDigit) },
+                  label = { Text("Soak / wave (d)") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f).testTag("policy_soak_days_input"),
+                )
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ForgeTextField(
+                  value = devMajorOsCount,
+                  onValueChange = { devMajorOsCount = it.filter(Char::isDigit) },
+                  label = { Text("Major OS upgrades") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f),
+                )
+                ForgeTextField(
+                  value = devSecurityYears,
+                  onValueChange = { devSecurityYears = it.filter(Char::isDigit) },
+                  label = { Text("Security yrs") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ForgeTextField(
+                  value = devCbLeadDays,
+                  onValueChange = { devCbLeadDays = it.filter(Char::isDigit) },
+                  label = { Text("CB lead (d)") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f),
+                )
+                ForgeTextField(
+                  value = devEaLeadDays,
+                  onValueChange = { devEaLeadDays = it.filter(Char::isDigit) },
+                  label = { Text("EA lead (d)") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f),
+                )
+                ForgeTextField(
+                  value = devPrepLeadDays,
+                  onValueChange = { devPrepLeadDays = it.filter(Char::isDigit) },
+                  label = { Text("Prep (d)") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              Spacer(modifier = Modifier.height(8.dp))
+              ForgeTextField(
+                value = devEolDate,
+                onValueChange = { devEolDate = it },
+                label = { Text("End-of-Support Date (optional, yyyy-MM-dd)") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = MonoFontFamily),
+                modifier = Modifier.fillMaxWidth().testTag("policy_eol_date_input"),
+              )
+            }
             Spacer(modifier = Modifier.height(6.dp))
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -553,6 +879,15 @@ fun DeveloperDevicesAndRegionsScreen(
                         defaultHardwareRevision = devDefaultHwRev.trim(),
                         defaultNvId = devDefaultNvId.trim(),
                         defaultBootloaderStatus = devDefaultBootloader,
+                        policyTier = devPolicyTier,
+                        cadenceDays = devCadenceDays.toIntOrNull()?.coerceIn(7, 365) ?: devPolicyTier.defaultCadenceDays,
+                        majorOsSupportCount = devMajorOsCount.toIntOrNull()?.coerceIn(0, 10) ?: 3,
+                        securitySupportYears = devSecurityYears.toIntOrNull()?.coerceIn(0, 10) ?: 4,
+                        eolDate = devEolDate.trim(),
+                        soakDaysPerWave = devSoakDays.toIntOrNull()?.coerceIn(0, 30) ?: devPolicyTier.defaultSoakDays,
+                        closedBetaLeadDays = devCbLeadDays.toIntOrNull()?.coerceIn(0, 90) ?: 21,
+                        earlyAccessLeadDays = devEaLeadDays.toIntOrNull()?.coerceIn(0, 60) ?: 10,
+                        buildPrepLeadDays = devPrepLeadDays.toIntOrNull()?.coerceIn(0, 90) ?: 14,
                       )
                     )
                     resetDeviceForm()
@@ -581,76 +916,55 @@ fun DeveloperDevicesAndRegionsScreen(
     }
 
     itemsIndexed(admin.devices, key = { index, device -> "dev-$index-${device.codename}" }) { _, device ->
-      LiquidGlassSurface(
-        modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth(),
-        shape = ForgeShapeTokens.Medium,
-        cornerRadius = ForgeCornerRadius.Medium,
-        glowColor = MaterialTheme.colorScheme.primary,
-        contentPadding = 12.dp,
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-              text = "${device.displayName} (${device.codename})",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text = "${device.soc} • ${device.partitionNotes} • Dynamic=${device.dynamicPartitions}",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (device.aliases.isNotEmpty() || device.defaultCarrierSku.isNotBlank() || device.defaultHardwareRevision.isNotBlank()) {
-              FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                device.aliases.forEach { alias ->
-                  StatusBadge("Alias: $alias", MaterialTheme.colorScheme.primary)
-                }
-                if (device.defaultCarrierSku.isNotBlank()) {
-                  StatusBadge("SKU: ${device.defaultCarrierSku}", MaterialTheme.colorScheme.secondary)
-                }
-                if (device.defaultHardwareRevision.isNotBlank()) {
-                  StatusBadge("HW: ${device.defaultHardwareRevision}", MaterialTheme.colorScheme.secondary)
-                }
-              }
-            }
-          }
-          ForgeIconButton(
-            onClick = {
-              devCodename = device.codename
-              devName = device.displayName
-              devAliasesInput = device.aliases.joinToString(", ")
-              devSoc = device.soc
-              devPartition = device.partitionNotes
-              devDynamic = device.dynamicPartitions
-              devBuildTags = device.buildTags
-              devProps = device.defaultRomProps
-              devFallbackFull = device.defaultFallbackToFull
-              devDefaultCarrierSku = device.defaultCarrierSku
-              devDefaultHwRev = device.defaultHardwareRevision
-              devDefaultNvId = device.defaultNvId
-              devDefaultBootloader = device.defaultBootloaderStatus
-              isEditingDevice = true
-              isDeviceFormExpanded = true
-            },
-            modifier = Modifier.testTag("edit_device_${device.codename}"),
-          ) {
-            Icon(Icons.Filled.Edit, contentDescription = "Edit ${device.codename}")
-          }
-          ForgeIconButton(
-            onClick = { pendingDeleteDevice = device.codename },
-            glowColor = StatusCoral,
-            modifier = Modifier.testTag("delete_device_${device.codename}"),
-          ) {
-            Icon(Icons.Filled.Delete, contentDescription = "Permanently delete ${device.codename}", tint = StatusCoral)
-          }
-        }
-      }
+      val summary =
+        summaryByCodename[device.codename.lowercase()]
+          ?: RegionalRomSchedulePlanner.buildReport(
+            devices = listOf(device),
+            regions = admin.regions,
+            manifests = admin.stagedManifests.values,
+            season = scheduleFilter.season,
+            trackControls = admin.trackControls,
+          ).deviceSummaries.first()
+      DeviceModelDetailCard(
+        summary = summary,
+        onEdit = {
+          devCodename = device.codename
+          devName = device.displayName
+          devAliasesInput = device.aliases.joinToString(", ")
+          devSoc = device.soc
+          devPartition = device.partitionNotes
+          devDynamic = device.dynamicPartitions
+          devBuildTags = device.buildTags
+          devProps = device.defaultRomProps
+          devFallbackFull = device.defaultFallbackToFull
+          devDefaultCarrierSku = device.defaultCarrierSku
+          devDefaultHwRev = device.defaultHardwareRevision
+          devDefaultNvId = device.defaultNvId
+          devDefaultBootloader = device.defaultBootloaderStatus
+          devPolicyTier = device.policyTier
+          devCadenceDays = device.cadenceDays.toString()
+          devMajorOsCount = device.majorOsSupportCount.toString()
+          devSecurityYears = device.securitySupportYears.toString()
+          devEolDate = device.eolDate
+          devSoakDays = device.soakDaysPerWave.toString()
+          devCbLeadDays = device.closedBetaLeadDays.toString()
+          devEaLeadDays = device.earlyAccessLeadDays.toString()
+          devPrepLeadDays = device.buildPrepLeadDays.toString()
+          isEditingDevice = true
+          isDeviceFormExpanded = true
+        },
+        onPlanBuild = {
+          onSelectBuilderDevice(device.codename)
+          onNavigateSection(DeveloperSection.AUTHORING)
+        },
+        onDelete = { pendingDeleteDevice = device.codename },
+        modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp),
+      )
+    }
     }
 
     // 3. Region & SKU Registry
+    if (activeView == DevicesViewMode.REGIONS) {
     item(key = "devices_region_form") {
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
@@ -658,9 +972,11 @@ fun DeveloperDevicesAndRegionsScreen(
           subtitle = "Manage country/carrier codes, regional notes, and active release feeds",
         ) {
           CollapsibleSection(
-            title = "Add Region Variant",
-            subtitle = "Add region codes such as PK, IN, EU, GLOBAL",
+            title = if (isEditingRegion) "Edit Region Variant (${regCode.uppercase()})" else "Add Region Variant",
+            subtitle = "Add or update region codes such as PK, IN, EU, GLOBAL",
             initiallyExpanded = admin.regions.isEmpty(),
+            expandedOverride = isRegionFormExpanded,
+            onExpandedChange = { isRegionFormExpanded = it },
             testTag = "toggle_region_form",
           ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -697,28 +1013,92 @@ fun DeveloperDevicesAndRegionsScreen(
               modifier = Modifier.fillMaxWidth(),
             )
             Spacer(modifier = Modifier.height(8.dp))
-            ForgeButton(
-              onClick = {
-                if (regCode.isNotBlank()) {
-                  onUpsertRegion(
-                    RegionRegistryEntry(
-                      code = regCode.trim().lowercase(),
-                      carrierTag = regCarrier.ifBlank { regCode.trim().uppercase() },
-                      notes = regNotes.trim(),
-                      buildPropOverrides = regPropOverrides.trim(),
-                      isActive = true,
-                    )
-                  )
-                  regCode = ""
-                  regNotes = ""
-                  regPropOverrides = ""
-                }
-              },
-              modifier = Modifier.fillMaxWidth().testTag("add_region_button"),
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              ForgeTextField(
+                value = regOffsetDays,
+                onValueChange = { regOffsetDays = it.filter(Char::isDigit) },
+                label = { Text("Release Offset (days)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag("region_offset_days_input"),
+              )
+              ForgeTextField(
+                value = regCertBufferDays,
+                onValueChange = { regCertBufferDays = it.filter(Char::isDigit) },
+                label = { Text("Cert Buffer (days)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag("region_cert_buffer_input"),
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Save Region Variant", maxLines = 1)
+              Text("Requires Carrier Certification", style = MaterialTheme.typography.bodySmall)
+              ForgeSwitch(checked = regRequiresCert, onCheckedChange = { regRequiresCert = it })
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              if (isEditingRegion) {
+                ForgeOutlinedButton(
+                  onClick = {
+                    regCode = ""
+                    regCarrier = "Open Market"
+                    regNotes = ""
+                    regPropOverrides = ""
+                    regOffsetDays = "0"
+                    regRequiresCert = false
+                    regCertBufferDays = "0"
+                    isEditingRegion = false
+                  },
+                  modifier = Modifier.weight(1f).testTag("cancel_edit_region_button"),
+                ) {
+                  Text("Cancel Edit", maxLines = 1)
+                }
+              }
+              ForgeButton(
+                onClick = {
+                  if (regCode.isNotBlank()) {
+                    val existingActive =
+                      admin.regions.firstOrNull { it.code.equals(regCode.trim(), ignoreCase = true) }?.isActive ?: true
+                    onUpsertRegion(
+                      RegionRegistryEntry(
+                        code = regCode.trim().lowercase(),
+                        carrierTag = regCarrier.ifBlank { regCode.trim().uppercase() },
+                        notes = regNotes.trim(),
+                        buildPropOverrides = regPropOverrides.trim(),
+                        isActive = if (isEditingRegion) existingActive else true,
+                        releaseOffsetDays = regOffsetDays.toIntOrNull()?.coerceIn(0, 90) ?: 0,
+                        requiresCarrierCert = regRequiresCert,
+                        certBufferDays = regCertBufferDays.toIntOrNull()?.coerceIn(0, 60) ?: 0,
+                      )
+                    )
+                    regCode = ""
+                    regCarrier = "Open Market"
+                    regNotes = ""
+                    regPropOverrides = ""
+                    regOffsetDays = "0"
+                    regRequiresCert = false
+                    regCertBufferDays = "0"
+                    isEditingRegion = false
+                  }
+                },
+                modifier = Modifier.weight(1f).testTag("add_region_button"),
+              ) {
+                Icon(
+                  if (isEditingRegion) Icons.Filled.Edit else Icons.Filled.Add,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isEditingRegion) "Update Region" else "Save Region Variant", maxLines = 1)
+              }
             }
           }
         }
@@ -754,6 +1134,15 @@ fun DeveloperDevicesAndRegionsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterVertically),
               )
+              if (region.releaseOffsetDays > 0) {
+                StatusBadge("+${region.releaseOffsetDays}d offset", MaterialTheme.colorScheme.secondary)
+              }
+              if (region.requiresCarrierCert) {
+                StatusBadge(
+                  text = if (region.certBufferDays > 0) "Cert +${region.certBufferDays}d" else "Carrier Cert",
+                  color = StatusAmber,
+                )
+              }
             }
             if (region.buildPropOverrides.isNotBlank()) {
               Text(
@@ -762,6 +1151,26 @@ fun DeveloperDevicesAndRegionsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+          }
+          ForgeIconButton(
+            onClick = {
+              regCode = region.code
+              regCarrier = region.carrierTag
+              regNotes = region.notes
+              regPropOverrides = region.buildPropOverrides
+              regOffsetDays = region.releaseOffsetDays.toString()
+              regRequiresCert = region.requiresCarrierCert
+              regCertBufferDays = region.certBufferDays.toString()
+              isEditingRegion = true
+              isRegionFormExpanded = true
+            },
+            modifier = Modifier.testTag("edit_region_${region.code.lowercase()}"),
+          ) {
+            Icon(
+              Icons.Filled.Edit,
+              contentDescription = "Edit region ${region.code}",
+              tint = MaterialTheme.colorScheme.primary,
+            )
           }
           ForgeSwitch(
             checked = region.isActive,
@@ -946,8 +1355,10 @@ fun DeveloperDevicesAndRegionsScreen(
         }
       }
     }
+    }
 
     // 5. Files & Manifests (Permanent Delete + Sync Status)
+    if (activeView == DevicesViewMode.FILES) {
     item(key = "devices_files_list") {
       val manifests = admin.stagedManifests.values.sortedBy { it.path }
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
@@ -1140,6 +1551,7 @@ fun DeveloperDevicesAndRegionsScreen(
           }
         }
       }
+    }
     }
 
     item(key = "devices_next") {

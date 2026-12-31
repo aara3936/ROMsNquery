@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
@@ -120,7 +120,10 @@ fun AdminRegistryTab(
         }
       }
     } else {
-      items(items = devices, key = { dev: DeviceRegistryEntry -> "dev_${dev.codename}" }) { device: DeviceRegistryEntry ->
+      itemsIndexed(
+        items = devices,
+        key = { idx: Int, dev: DeviceRegistryEntry -> "dev_${idx}_${dev.codename.trim().lowercase()}" },
+      ) { _: Int, device: DeviceRegistryEntry ->
         Column(modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth()) {
           LiquidGlassSurface(
             shape = ForgeShapeTokens.Small,

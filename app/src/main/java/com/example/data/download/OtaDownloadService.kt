@@ -82,13 +82,19 @@ class OtaDownloadService : Service() {
         } else {
           0
         }
-      ServiceCompat.startForeground(
-        this,
-        OtaNotificationHelper.NOTIF_ID_FOREGROUND,
-        notif,
-        fgType,
-      )
-      isForegroundStarted = true
+      val started =
+        runCatching {
+          ServiceCompat.startForeground(
+            this,
+            OtaNotificationHelper.NOTIF_ID_FOREGROUND,
+            notif,
+            fgType,
+          )
+        }.isSuccess
+      isForegroundStarted = started
+      if (!started) {
+        notifyForegroundSafely(notif)
+      }
     } else {
       notifyForegroundSafely(notif)
     }

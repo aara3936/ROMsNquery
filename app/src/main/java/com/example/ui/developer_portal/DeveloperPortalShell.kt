@@ -101,6 +101,7 @@ import com.example.data.diagnostics.DiagnosticSeverity
 import com.example.data.diagnostics.RootCauseVerdict
 import com.example.data.model.OtaV5Version
 import com.example.data.model.PackageType
+import com.example.ui.AdminSection
 import com.example.ui.DeveloperSection
 import com.example.ui.NextOsUiState
 import com.example.ui.NextOsViewModel
@@ -124,22 +125,30 @@ import com.example.ui.user_portal.openExternalUrl
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class DevPrimaryTab(
-  val icon: ImageVector,
-  val selectedIcon: ImageVector,
-  val testTag: String,
-) {
-  RELEASES(Icons.Outlined.RocketLaunch, Icons.Filled.RocketLaunch, "ws_nav_release_queue"),
-  DEVICES(Icons.Outlined.Devices, Icons.Filled.Devices, "ws_nav_profiles"),
-  BETA(Icons.Outlined.HealthAndSafety, Icons.Filled.HealthAndSafety, "ws_nav_beta_gate"),
-  CHECK(Icons.Outlined.Search, Icons.Filled.Search, "ws_nav_search"),
-  HUB(Icons.Outlined.Settings, Icons.Filled.Settings, "ws_nav_hub"),
-}
+private fun AdminSection.icon(): ImageVector =
+  when (this) {
+    AdminSection.DEVICES -> Icons.Outlined.Devices
+    AdminSection.RELEASES -> Icons.Outlined.RocketLaunch
+    AdminSection.SYNC_JSON -> Icons.Outlined.Sync
+  }
+
+private fun AdminSection.selectedIcon(): ImageVector =
+  when (this) {
+    AdminSection.DEVICES -> Icons.Filled.Devices
+    AdminSection.RELEASES -> Icons.Filled.RocketLaunch
+    AdminSection.SYNC_JSON -> Icons.Filled.Sync
+  }
+
+private fun AdminSection.testTag(): String =
+  when (this) {
+    AdminSection.DEVICES -> "ws_nav_profiles"
+    AdminSection.RELEASES -> "ws_nav_release_queue"
+    AdminSection.SYNC_JSON -> "ws_nav_hub"
+  }
 
 /**
- * Dedicated full-width Developer Mode shell with 5 clear localized tabs (Releases, Devices, Beta, Check, Hub):
- * - Phones (< 720dp): Thumb-friendly bottom NavigationBar, clean top bar with overflow menu, and grouped sub-tabs.
- * - Tablets/Wide (>= 720dp): Collapsible left NavigationRail with full ripples and grouped sub-tabs.
+ * Dedicated full-width Developer Mode shell with 3 deterministic Admin sections
+ * (Devices, Releases, Sync / JSON) driven solely by ViewModel AdminUiState.
  */
 @Composable
 fun DeveloperPortalShell(
@@ -184,7 +193,6 @@ fun DeveloperPortalShell(
       val strings = LocalOtaStrings.current
       val config = uiState.gitHubConfig
       var railExpanded by remember { mutableStateOf(true) }
-      var showLogsPane by remember { mutableStateOf(false) }
       var showOverflowMenu by remember { mutableStateOf(false) }
 
       val unsavedCount = admin.stagedManifests.values.count { it.hasUnsavedChanges }
@@ -202,73 +210,65 @@ fun DeveloperPortalShell(
       val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
       val diagnosticClassification by viewModel.diagnosticClassification.collectAsStateWithLifecycle()
 
-      val activeTab: DevPrimaryTab =
-        when {
-          showLogsPane -> DevPrimaryTab.HUB
-          admin.section == DeveloperSection.AUTHORING || admin.section == DeveloperSection.ROLLOUT -> DevPrimaryTab.RELEASES
-          admin.section == DeveloperSection.DEVICES -> DevPrimaryTab.DEVICES
-          admin.section == DeveloperSection.HEALTH -> DevPrimaryTab.BETA
-          admin.section == DeveloperSection.QUERIES -> DevPrimaryTab.CHECK
-          else -> DevPrimaryTab.HUB
+      val showLogsPane = admin.showLogsPane
+      val activeTab: AdminSection =
+        if (showLogsPane) AdminSection.SYNC_JSON else admin.activeAdminTab
+
+      fun tabLabel(tab: AdminSection): String = tab.label
+
+      fun tabBadge(tab: AdminSection): Int? =
+        when (tab) {
+          AdminSection.DEVICES -> pendingBetaCount.takeIf { it > 0 }
+          AdminSection.RELEASES -> unsavedCount.takeIf { it > 0 }
+          AdminSection.SYNC_JSON -> diagnosticLogs.size.takeIf { it > 0 }
         }
 
-      fun tabLabel(tab: DevPrimaryTab): String =
-        when (tab) {
-          DevPrimaryTab.RELEASES -> strings.devTabReleases
-          DevPrimaryTab.DEVICES -> strings.devTabDevices
-          DevPrimaryTab.BETA -> strings.devTabBeta
-          DevPrimaryTab.CHECK -> strings.devTabCheck
-          DevPrimaryTab.HUB -> strings.devTabHub
-        }
-
-      fun tabBadge(tab: DevPrimaryTab): Int? =
-        when (tab) {
-          DevPrimaryTab.RELEASES -> unsavedCount.takeIf { it > 0 }
-          DevPrimaryTab.BETA -> pendingBetaCount.takeIf { it > 0 }
-          DevPrimaryTab.HUB -> diagnosticLogs.size.takeIf { it > 0 }
-          else -> null
-        }
-
-      val selectTab: (DevPrimaryTab) -> Unit = { tab ->
-        showLogsPane = false
-        when (tab) {
-          DevPrimaryTab.RELEASES ->
-            if (admin.section != DeveloperSection.AUTHORING && admin.section != DeveloperSection.ROLLOUT) {
-              viewModel.setDeveloperSection(DeveloperSection.ROLLOUT)
-            }
-          DevPrimaryTab.DEVICES -> viewModel.setDeveloperSection(DeveloperSection.DEVICES)
-          DevPrimaryTab.BETA -> viewModel.setDeveloperSection(DeveloperSection.HEALTH)
-          DevPrimaryTab.CHECK -> viewModel.setDeveloperSection(DeveloperSection.QUERIES)
-          DevPrimaryTab.HUB ->
-            if (admin.section != DeveloperSection.SETUP && admin.section != DeveloperSection.ASSISTANT) {
-              viewModel.setDeveloperSection(DeveloperSection.SETUP)
-            }
-        }
+      val selectTab: (AdminSection) -> Unit = { tab ->
+        viewModel.selectAdminSection(tab)
       }
 
-      val openLogs: () -> Unit = { showLogsPane = true }
-      val openSync: () -> Unit = {
-        showLogsPane = false
-        viewModel.setDeveloperSection(DeveloperSection.SETUP)
-      }
+      val openLogs: () -> Unit = { viewModel.setShowLogsPane(true) }
+      val openSync: () -> Unit = { viewModel.setDeveloperSection(DeveloperSection.SETUP) }
 
       val navItems =
-        DevPrimaryTab.entries.map { tab ->
+        AdminSection.entries.map { tab ->
           DevNavItemSpec(
             key = tab.name,
             label = tabLabel(tab),
-            icon = tab.icon,
-            selectedIcon = tab.selectedIcon,
+            icon = tab.icon(),
+            selectedIcon = tab.selectedIcon(),
             selected = activeTab == tab,
             badgeCount = tabBadge(tab),
-            testTag = tab.testTag,
+            testTag = tab.testTag(),
             onClick = { selectTab(tab) },
           )
         }
 
       val subTabItems: List<DevNavItemSpec> =
         when (activeTab) {
-          DevPrimaryTab.RELEASES ->
+          AdminSection.DEVICES ->
+            listOf(
+              DevNavItemSpec(
+                key = "devices",
+                label = strings.devTabDevices,
+                icon = Icons.Outlined.Devices,
+                selectedIcon = Icons.Filled.Devices,
+                selected = !showLogsPane && admin.section == DeveloperSection.DEVICES,
+                testTag = "ws_sub_devices",
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.DEVICES) },
+              ),
+              DevNavItemSpec(
+                key = "beta",
+                label = strings.devTabBeta,
+                icon = Icons.Outlined.HealthAndSafety,
+                selectedIcon = Icons.Filled.HealthAndSafety,
+                selected = !showLogsPane && admin.section == DeveloperSection.HEALTH,
+                badgeCount = pendingBetaCount.takeIf { it > 0 },
+                testTag = "ws_nav_beta_gate",
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.HEALTH) },
+              ),
+            )
+          AdminSection.RELEASES ->
             listOf(
               DevNavItemSpec(
                 key = "build",
@@ -277,10 +277,7 @@ fun DeveloperPortalShell(
                 selectedIcon = Icons.Filled.Build,
                 selected = !showLogsPane && admin.section == DeveloperSection.AUTHORING,
                 testTag = "ws_nav_build",
-                onClick = {
-                  showLogsPane = false
-                  viewModel.setDeveloperSection(DeveloperSection.AUTHORING)
-                },
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.AUTHORING) },
               ),
               DevNavItemSpec(
                 key = "rollout",
@@ -290,17 +287,23 @@ fun DeveloperPortalShell(
                 selected = !showLogsPane && admin.section == DeveloperSection.ROLLOUT,
                 badgeCount = unsavedCount.takeIf { it > 0 },
                 testTag = "ws_sub_rollout",
-                onClick = {
-                  showLogsPane = false
-                  viewModel.setDeveloperSection(DeveloperSection.ROLLOUT)
-                },
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.ROLLOUT) },
+              ),
+              DevNavItemSpec(
+                key = "check",
+                label = strings.devTabCheck,
+                icon = Icons.Outlined.Search,
+                selectedIcon = Icons.Filled.Search,
+                selected = !showLogsPane && admin.section == DeveloperSection.QUERIES,
+                testTag = "ws_nav_search",
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.QUERIES) },
               ),
             )
-          DevPrimaryTab.HUB ->
+          AdminSection.SYNC_JSON ->
             listOf(
               DevNavItemSpec(
                 key = "sync",
-                label = strings.devSubSync,
+                label = "Sync",
                 icon = Icons.Outlined.Sync,
                 selectedIcon = Icons.Filled.Sync,
                 selected = !showLogsPane && admin.section == DeveloperSection.SETUP,
@@ -324,13 +327,9 @@ fun DeveloperPortalShell(
                 selectedIcon = Icons.Filled.AutoAwesome,
                 selected = !showLogsPane && admin.section == DeveloperSection.ASSISTANT,
                 testTag = "ws_nav_ai",
-                onClick = {
-                  showLogsPane = false
-                  viewModel.setDeveloperSection(DeveloperSection.ASSISTANT)
-                },
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.ASSISTANT) },
               ),
             )
-          else -> emptyList()
         }
 
       BoxWithConstraints(
@@ -612,7 +611,7 @@ fun DeveloperPortalShell(
               }
 
               // Show KPI status strip on wide screens or inside Releases & Hub to preserve vertical room on phones
-              if (isWide || activeTab == DevPrimaryTab.RELEASES || activeTab == DevPrimaryTab.HUB) {
+              if (isWide || activeTab == AdminSection.RELEASES || activeTab == AdminSection.SYNC_JSON) {
                 HorizontalDivider(color = palette.hairline)
                 DevWorkspaceStatusStrip(
                   palette = palette,
@@ -798,10 +797,7 @@ fun DeveloperPortalShell(
                         onExportShareLink = viewModel::exportShareConfigDeepLink,
                         onImportShareConfig = viewModel::importShareConfig,
                         onCopied = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
-                        onNavigateSection = { sec ->
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(sec)
-                        },
+                        onNavigateSection = viewModel::setDeveloperSection,
                         onAiApiKeyChange = viewModel::updateAiApiKeyInput,
                         onAiBaseUrlChange = viewModel::updateAiBaseUrlInput,
                         onToggleShowAiApiKey = viewModel::toggleShowAiApiKey,
@@ -809,10 +805,25 @@ fun DeveloperPortalShell(
                         onClearAiApiKey = viewModel::clearAiApiKey,
                         diagnosticClassification = diagnosticClassification,
                         diagnosticLogCount = diagnosticLogs.size,
-                        onOpenDiagnostics = { showLogsPane = true },
+                        onOpenDiagnostics = openLogs,
                         onBuildDiagnosticReport = viewModel::buildDiagnosticReport,
                         onBuildDiagnosticBundle = viewModel::buildRedactedDiagnosticBundle,
                         onClearDiagnostics = viewModel::clearDiagnostics,
+                        manifestSyncCard = {
+                          SyncAndJsonSectionCard(
+                            stagedManifests = admin.stagedManifests.values.toList(),
+                            activeManifestPath = admin.activeManifestPath,
+                            hasSavedToken = admin.hasSavedToken,
+                            isSyncing = admin.isSyncingGitHub,
+                            onSelectActivePath = viewModel::setActiveManifestPath,
+                            onUpdateJson = viewModel::updateEditableJson,
+                            onUpdateCommitMessage = viewModel::updateCommitMessage,
+                            onFormatJson = viewModel::formatStagedJson,
+                            onDiscardJson = viewModel::discardStagedJsonChanges,
+                            onRefreshSha = viewModel::refreshShaForManifest,
+                            onCommitManifest = viewModel::commitManifest,
+                          )
+                        },
                       )
                     }
                     DeveloperSection.DEVICES -> {
@@ -838,10 +849,7 @@ fun DeveloperPortalShell(
                         onScanRepoTree = viewModel::scanRepositoryTree,
                         onSyncUnlistedDevices = viewModel::syncUnlistedDevicesFromScan,
                         onPullDiscoveredDevice = viewModel::pullDiscoveredManifestsForDevice,
-                        onNavigateSection = { sec ->
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(sec)
-                        },
+                        onNavigateSection = viewModel::setDeveloperSection,
                       )
                     }
                     DeveloperSection.AUTHORING -> {
@@ -863,10 +871,7 @@ fun DeveloperPortalShell(
                         livePreviewResolution = livePreview,
                         currentUtcIso = viewModel::currentUtcIso,
                         onSaveLocalDraft = { viewModel.stageBuilderReleasesAndInspect(DeveloperSection.AUTHORING) },
-                        onContinueToRollout = {
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(DeveloperSection.ROLLOUT)
-                        },
+                        onContinueToRollout = { viewModel.setDeveloperSection(DeveloperSection.ROLLOUT) },
                         onStageAndOpenRollout = { viewModel.stageBuilderReleasesAndInspect(DeveloperSection.ROLLOUT) },
                         onReleaseAndCommitNow = { viewModel.releaseAndCommitFromBuilder() },
                         onAddFullRomFallback = { dev, reg ->
@@ -878,7 +883,6 @@ fun DeveloperPortalShell(
                               fromIncremental = "*",
                             )
                           }
-                          showLogsPane = false
                           viewModel.setDeveloperSection(DeveloperSection.AUTHORING)
                           scope.launch {
                             snackbarHostState.showSnackbar(
@@ -886,10 +890,7 @@ fun DeveloperPortalShell(
                             )
                           }
                         },
-                        onNavigateSection = { sec ->
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(sec)
-                        },
+                        onNavigateSection = viewModel::setDeveloperSection,
                       )
                     }
                     DeveloperSection.ROLLOUT -> {
@@ -929,10 +930,7 @@ fun DeveloperPortalShell(
                         onUpdateTrackControl = viewModel::updateTrackControl,
                         livePreviewResolution = livePreview,
                         currentUtcIso = viewModel::currentUtcIso,
-                        onNavigateSection = { sec ->
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(sec)
-                        },
+                        onNavigateSection = viewModel::setDeveloperSection,
                       )
                     }
                     DeveloperSection.QUERIES -> {
@@ -946,11 +944,8 @@ fun DeveloperPortalShell(
                         onToggleStop = viewModel::toggleGlobalKillSwitch,
                         onLogActivity = viewModel::logAdminActivity,
                         onRunPhoneTestDiagnostics = viewModel::runAdminPhoneTestDiagnostics,
-                        onOpenDiagnostics = { showLogsPane = true },
-                        onNavigateSection = { sec ->
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(sec)
-                        },
+                        onOpenDiagnostics = openLogs,
+                        onNavigateSection = viewModel::setDeveloperSection,
                         onMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                       )
                     }
@@ -965,7 +960,6 @@ fun DeveloperPortalShell(
                         onEditRelease = viewModel::loadReleaseIntoBuilder,
                         onInspectDevice = { devCode ->
                           viewModel.updateQueryFilter { it.copy(deviceFilter = devCode) }
-                          showLogsPane = false
                           viewModel.setDeveloperSection(DeveloperSection.QUERIES)
                         },
                         onReviewApplication = viewModel::reviewBetaApplication,
@@ -975,10 +969,7 @@ fun DeveloperPortalShell(
                         onUpdateTrackControl = viewModel::updateTrackControl,
                         onAddAllowlistEntry = viewModel::addClosedBetaAllowlistEntry,
                         onRemoveAllowlistEntry = viewModel::removeClosedBetaAllowlistEntry,
-                        onNavigateSection = { sec ->
-                          showLogsPane = false
-                          viewModel.setDeveloperSection(sec)
-                        },
+                        onNavigateSection = viewModel::setDeveloperSection,
                       )
                     }
                     DeveloperSection.ASSISTANT -> {
@@ -1166,14 +1157,12 @@ private fun EmbeddedWorkspaceLogsPane(
             style = MaterialTheme.typography.bodySmall,
             color = palette.onSurfaceMuted,
           )
-          if (!classification?.reasons.isNullOrEmpty()) {
-            classification!!.reasons.take(4).forEach { reason ->
-              Text(
-                text = "• $reason",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.onSurface,
-              )
-            }
+          classification?.reasons?.take(4)?.forEach { reason ->
+            Text(
+              text = "• $reason",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.onSurface,
+            )
           }
         }
       }

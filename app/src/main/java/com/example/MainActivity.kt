@@ -150,10 +150,10 @@ fun NextOsRootScreen(
   }
 
   BackHandler(enabled = uiState.portalRoute != PortalRoute.ENTRY) {
-    if (uiState.portalRoute == PortalRoute.DEVELOPER &&
-        uiState.admin.isDeveloperUnlocked &&
-        uiState.admin.section != DeveloperSection.DEVICES) {
-      viewModel.setDeveloperSection(DeveloperSection.DEVICES)
+    if (uiState.portalRoute == PortalRoute.DEVELOPER && uiState.admin.isDeveloperUnlocked) {
+      if (!viewModel.navigateBackFromDeveloper()) {
+        viewModel.navigateToPortal(PortalRoute.ENTRY)
+      }
     } else {
       viewModel.navigateToPortal(PortalRoute.ENTRY)
     }

@@ -8,14 +8,14 @@ import java.util.concurrent.ConcurrentHashMap
  * cache migration versioning, and external release labels.
  */
 object OtaV5Version {
-  // NextOS clean external version scheme: SemVer 1.1.0-canary.1, internal build 112.
+  // NextOS clean external version scheme: SemVer 1.2.0-canary.1, internal build 120.
   const val MAJOR_VERSION: Int = 1
-  const val SERVICE_PACK: Int = 1
-  const val SERVICE_PACK_LABEL: String = "SP1"
-  const val APP_VERSION_NAME: String = "1.1.0-canary.1"
-  const val SHORT_DISPLAY_VERSION: String = "1.1 Canary 1"
+  const val SERVICE_PACK: Int = 2
+  const val SERVICE_PACK_LABEL: String = "SP2"
+  const val APP_VERSION_NAME: String = "1.2.0-canary.1"
+  const val SHORT_DISPLAY_VERSION: String = "1.2 Canary 1"
   const val CHANNEL_LABEL: String = "Canary"
-  const val APP_VERSION_CODE: Int = 112
+  const val APP_VERSION_CODE: Int = 120
   const val DISPLAY_VERSION: String = APP_VERSION_NAME
   const val RELEASE_LABEL: String = DISPLAY_VERSION
   const val OFFICIAL_RELEASE_SHA256: String =
