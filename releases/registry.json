@@ -76,11 +76,9 @@
       "code": "glbal",
       "carrier_tag": "GLBAL",
       "active": true
-    },
-    {
-      "code": "in",
-      "carrier_tag": "IN",
-      "active": true
     }
+  ],
+  "deleted_ids": [
+    "in"
   ]
 }
