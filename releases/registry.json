@@ -12,8 +12,8 @@
   ],
   "regions": [
     {
-      "code": "eu",
-      "carrier_tag": "EEA-GDPR",
+      "code": "id",
+      "carrier_tag": "ID-TKDN",
       "active": true
     },
     {
@@ -69,7 +69,7 @@
     }
   ],
   "deleted_ids": [
-    "id",
+    "eu",
     "in",
     "pk"
   ]
