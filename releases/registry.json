@@ -62,23 +62,19 @@
       "active": true
     },
     {
-      "code": "pk",
-      "carrier_tag": "PK-PTA",
-      "active": true
-    },
-    {
       "code": "global",
       "carrier_tag": "ROW-GLOBAL",
       "notes": "Primary global rollout region",
       "active": true
     },
     {
-      "code": "in",
-      "carrier_tag": "IN",
+      "code": "glbal",
+      "carrier_tag": "GLBAL",
       "active": true
     }
   ],
   "deleted_ids": [
-    "glbal"
+    "in",
+    "pk"
   ]
 }
