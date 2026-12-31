@@ -2,7 +2,7 @@
   "schema": "nextos.user_downloads.v1",
   "device": "dev1",
   "region": "global",
-  "updated_at": "2026-12-31T17:32:15Z",
+  "updated_at": "2026-12-31T17:34:09Z",
   "package_count": 1,
   "packages": [
     {
@@ -18,7 +18,7 @@
       "rom_version": "NextOS 1.0",
       "android_version": "15",
       "security_patch": "2026-12-05",
-      "channel": "stable",
+      "channel": "staged",
       "file_name": "05aac66ff095472a97dea09a8a88b9fa.zip",
       "url": "https://gauss-compota-c-in.allawnofs.com/remove-ff9cb95ce0b4c4a3a69da8042884a5cb/g-95bc9aa1d724a66899f5fa7f922f4df0/component-ota/26/12/04/05aac66ff095472a97dea09a8a88b9fa.zip?sign=e5275010b7e57d2aa29d3f9c806454a4&t=6b368ee8&x-oss-signature=h3YC36DfjZ4sbQhlzQrJFRxXINmCCOlplVv1AER9hc4%3D&x-oss-signature-version=OSS2&x-oss-expires=1798739440&x-oss-access-key-id=LTAI5t5ge1E3Rog1ZYoZ6GjW",
       "size_bytes": 21044142,

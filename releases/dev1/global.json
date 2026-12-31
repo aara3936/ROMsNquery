@@ -4,7 +4,7 @@
     "build_id": "AP3A.261205.001",
     "device": "dev1",
     "region": "global",
-    "channel": "stable",
+    "channel": "staged",
     "type": "full",
     "package_type": "full",
     "from_incremental": "*",
@@ -52,7 +52,6 @@
             "end_percent": 10
           },
           "offset_hours": 0,
-          "activate_at": "2026-12-31T16:32:09Z",
           "label": "Early Access (0–10%)"
         },
         {
@@ -63,7 +62,6 @@
             "end_percent": 5
           },
           "offset_hours": 48,
-          "activate_at": "2026-12-31T17:32:09Z",
           "label": "Stable (0–5%)"
         },
         {
@@ -74,7 +72,6 @@
             "end_percent": 10
           },
           "offset_hours": 96,
-          "activate_at": "2026-12-31T17:32:11Z",
           "label": "Stable (0–10%)"
         },
         {
@@ -85,7 +82,6 @@
             "end_percent": 25
           },
           "offset_hours": 144,
-          "activate_at": "2026-12-31T17:32:12Z",
           "label": "Stable Wave 1 (0–25%)"
         },
         {
@@ -96,7 +92,6 @@
             "end_percent": 50
           },
           "offset_hours": 192,
-          "activate_at": "2026-12-31T17:32:12Z",
           "label": "Stable Wave 2 (0–50%)"
         },
         {
@@ -107,7 +102,6 @@
             "end_percent": 100
           },
           "offset_hours": 240,
-          "activate_at": "2026-12-31T17:32:12Z",
           "label": "Stable Full (0–100%)"
         }
       ]
