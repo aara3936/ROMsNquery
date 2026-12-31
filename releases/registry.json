@@ -17,13 +17,13 @@
       "active": true
     },
     {
-      "code": "id",
-      "carrier_tag": "ID-TKDN",
+      "code": "tr",
+      "carrier_tag": "TR-BTK",
       "active": true
     },
     {
-      "code": "tr",
-      "carrier_tag": "TR-BTK",
+      "code": "ru",
+      "carrier_tag": "RU-EAC",
       "active": true
     },
     {
@@ -69,8 +69,8 @@
     }
   ],
   "deleted_ids": [
+    "id",
     "in",
-    "pk",
-    "ru"
+    "pk"
   ]
 }
