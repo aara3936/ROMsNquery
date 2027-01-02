@@ -266,11 +266,11 @@ class OtaV5Phase34HardeningTest {
 
   @Test
   fun leakGuardRedactsIpv4WhilePreservingSemver_andIntegrityGateChecksPromotionPipeline() {
-    val logWithIpAndVersion = "NextOS 1.2.0-canary.2 client error from 203.0.113.42 internal host 10.0.4.18"
+    val logWithIpAndVersion = "NextOS 1.2.0-canary.3 client error from 203.0.113.42 internal host 10.0.4.18"
     val report = com.example.data.security.SecretAndPathLeakGuard.scanAndSanitize(logWithIpAndVersion)
     assertFalse(report.sanitizedText.contains("203.0.113.42"))
     assertFalse(report.sanitizedText.contains("10.0.4.18"))
-    assertTrue(report.sanitizedText.contains("1.2.0-canary.2"))
+    assertTrue(report.sanitizedText.contains("1.2.0-canary.3"))
 
     val invalidPipelineRelease =
       sampleRelease().copy(

@@ -44,17 +44,29 @@ object Formatters {
 
   fun isValidHttpsUrl(url: String): Boolean {
     val trimmed = url.trim()
-    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.code < 0x20 }) return false
     return try {
       val uri = java.net.URI(trimmed)
       val scheme = uri.scheme?.lowercase(Locale.US)
       val host = uri.host?.trim().orEmpty()
       scheme == "https" &&
+        uri.userInfo.isNullOrEmpty() &&
         host.isNotEmpty() &&
+        !host.startsWith('.') &&
+        !host.endsWith('.') &&
         (host.equals("localhost", ignoreCase = true) || host.contains('.'))
     } catch (_: Exception) {
       false
     }
+  }
+
+  /**
+   * Returns a safe, trimmed HTTPS URL for external browser opening or null if invalid/insecure.
+   */
+  fun sanitizeExternalHttpsUrl(rawUrl: String): String? {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return null
+    return trimmed.takeIf { isValidHttpsUrl(it) }
   }
 
   fun isValidSha256(sha: String): Boolean {

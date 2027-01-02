@@ -107,6 +107,14 @@ class IndependentDownloadManager(
       .newBuilder()
       .followRedirects(true)
       .followSslRedirects(true)
+      .addNetworkInterceptor { chain ->
+        val req = chain.request()
+        val reqUrl = req.url.toString()
+        if (!SafeJsonGuard.isSafeHttpsUrl(reqUrl, allowLocalhostForTests = true)) {
+          throw IOException("Blocked insecure redirect to non-HTTPS link.")
+        }
+        chain.proceed(req)
+      }
       .connectTimeout(25, TimeUnit.SECONDS)
       .readTimeout(120, TimeUnit.SECONDS)
       .writeTimeout(60, TimeUnit.SECONDS)
@@ -444,10 +452,18 @@ class IndependentDownloadManager(
                         throw IOException("HTTP 416 Range Not Satisfiable; retrying fresh download")
                       }
                     }
+                    val friendly =
+                      when (response.code) {
+                        403 -> "Host refused access (HTTP 403). Link may be expired or private."
+                        404, 410 -> "Package link not found or expired (HTTP ${response.code})."
+                        429 -> "Host rate-limited downloads (HTTP 429). Try again shortly."
+                        in 500..599 -> "Package host is temporarily down (HTTP ${response.code})."
+                        else -> "HTTP ${response.code}: ${response.message}"
+                      }
                     if (response.code in 500..599 || response.code == 429) {
-                      throw IOException("HTTP ${response.code}: ${response.message}")
+                      throw IOException(friendly)
                     }
-                    throw IllegalStateException("HTTP ${response.code}: ${response.message}")
+                    throw IllegalStateException(friendly)
                   }
 
                   val contentType = response.header("Content-Type").orEmpty()
@@ -585,11 +601,18 @@ class IndependentDownloadManager(
         } catch (_: CancellationException) {
           // Pause or cancel already updated state
         } catch (e: Exception) {
+          val friendlyMsg =
+            when (e) {
+              is java.net.UnknownHostException -> "Link host could not be reached. Check internet or mirror URL."
+              is java.net.SocketTimeoutException -> "Connection timed out while contacting the package host."
+              is javax.net.ssl.SSLException -> "Secure HTTPS check failed for this link."
+              else -> e.message?.takeIf { it.isNotBlank() } ?: "Download failed"
+            }
           updateSlot(type) {
             it.copy(
               status = DownloadStatus.FAILED,
               speedBytesPerSec = 0L,
-              statusMessage = e.message ?: "Download failed",
+              statusMessage = friendlyMsg,
             )
           }
           addHistory(
@@ -732,12 +755,17 @@ class IndependentDownloadManager(
           val uri =
             resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
               ?: throw IllegalStateException("Unable to create Downloads entry")
-          resolver.openOutputStream(uri)?.use { out ->
-            FileInputStream(sourceFile).use { input -> input.copyTo(out) }
-          } ?: throw IllegalStateException("Unable to write to Downloads")
-          values.clear()
-          values.put(MediaStore.Downloads.IS_PENDING, 0)
-          resolver.update(uri, values, null, null)
+          try {
+            resolver.openOutputStream(uri)?.use { out ->
+              FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Unable to write to Downloads")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+          } catch (ioErr: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw ioErr
+          }
           "Download/NextOS/${sourceFile.name}"
         } else {
           val destDir =

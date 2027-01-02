@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" dir="ltr" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,15 +7,15 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://challenges.cloudflare.com https:; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'none';"
   />
-  <meta name="description" content="NextOS v5 — Clean OS Android updater & release portal with SHA-256 integrity checks, 30% battery safety, EN / Urdu (RTL) / Chinese localization, and offline history." />
-  <title>NextOS v5 — Clean OS Updates</title>
+  <meta name="description" content="NextOS — Prism Glass Android system updater &amp; release portal with SHA-256 integrity checks, 30% battery safety, full EN / Urdu (RTL) / Chinese localization, and offline history." />
+  <title>NextOS — Prism Glass Updates</title>
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="workspace.css" />
 </head>
 <body>
-  <div class="rnq-v5sp3-progress" aria-hidden="true">
-    <div class="rnq-v5sp3-progress-bar" id="rnqReadingProgress"></div>
+  <div class="rnq-progress" aria-hidden="true">
+    <div class="rnq-progress-bar" id="rnqReadingProgress"></div>
   </div>
   <div class="ambient-canvas" aria-hidden="true">
     <div class="orb orb-a"></div>
@@ -33,15 +33,21 @@
       </a>
 
       <div class="nav-links">
-        <a href="#telemetry">Telemetry</a>
-        <a href="#channels">Channels</a>
-        <a href="#integrity">Integrity</a>
-        <a href="#history">History</a>
-        <a href="#access">Beta &amp; Studio</a>
-        <a href="#faq">FAQ</a>
+        <a href="#telemetry" data-i18n="nav_telemetry">Telemetry</a>
+        <a href="#channels" data-i18n="nav_channels">Channels</a>
+        <a href="#integrity" data-i18n="nav_integrity">Integrity</a>
+        <a href="#history" data-i18n="nav_history">History</a>
+        <a href="#access" data-i18n="nav_access">Beta &amp; Studio</a>
+        <a href="#faq" data-i18n="nav_faq">FAQ</a>
       </div>
 
       <div class="nav-actions">
+        <label for="navLangSelect" class="rnq-hidden">Language</label>
+        <select id="navLangSelect" class="nav-lang-select" aria-label="Select page language">
+          <option value="en">EN</option>
+          <option value="ur">اردو</option>
+          <option value="zh">中文</option>
+        </select>
         <button type="button" class="theme-toggle" id="themeToggle" aria-label="Toggle light or dark glass theme" aria-pressed="false">
           <span class="icon-moon" aria-hidden="true">&#9790;</span>
           <span class="icon-sun" aria-hidden="true">&#9728;</span>
@@ -51,39 +57,42 @@
   </header>
 
   <main id="top" class="container">
-    <!-- Hero & Brand Showcase -->
+    <!-- Hero & Voxel Guardian Showcase -->
     <section class="hero">
       <div class="reveal">
         <div class="hero-brand-row">
-          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>1.2.0-canary.2</span>
+          <span class="badge badge-cyan" id="heroVersionBadge"><span class="badge-dot"></span>1.2.0-canary.3</span>
           <span class="badge badge-amber" id="dataSourceBadge">Cached Fallback</span>
         </div>
-        <h1>Updates built for <span class="gradient-text">clarity &amp; trust.</span></h1>
-        <p class="hero-lead">
-          NextOS v5 delivers verified Android system packages with PAT-free public downloads, SHA-256 checksum validation, 30% battery safety gating, offline release history, and native English, Urdu (RTL), and Chinese interfaces.
+        <h1>
+          <span data-i18n="hero_title_a">Updates built for</span>
+          <span class="gradient-text" data-i18n="hero_title_b">clarity &amp; trust.</span>
+        </h1>
+        <p class="hero-lead" data-i18n="hero_lead">
+          NextOS delivers verified Android system packages with PAT-free public downloads, SHA-256 checksum validation, live staged rollout waves, 30% battery safety gating, offline history, and full English, Urdu (RTL), and Chinese interfaces.
         </p>
 
         <div class="hero-cta-row">
           <a class="btn btn-primary" id="heroDownloadBtn" href="#telemetry">
             <span aria-hidden="true">&#8681;</span>
-            <span id="heroDownloadLabel">Download APK / Bundle</span>
+            <span id="heroDownloadLabel" data-i18n="hero_dl_btn">Download APK / Bundle</span>
           </a>
-          <a class="btn btn-secondary" href="#channels">Compare Channels</a>
+          <a class="btn btn-secondary" href="#channels" data-i18n="hero_compare_btn">Compare Channels</a>
         </div>
 
         <div class="quick-jump">
-          <span>Jump to:</span>
-          <a href="#channels">Channels</a>
-          <a href="#integrity">Integrity</a>
-          <a href="#faq">FAQ</a>
+          <span data-i18n="jump_label">Jump to:</span>
+          <a href="#channels" data-i18n="nav_channels">Channels</a>
+          <a href="#integrity" data-i18n="nav_integrity">Integrity</a>
+          <a href="#faq" data-i18n="nav_faq">FAQ</a>
         </div>
 
-        <div class="locale-strip" role="group" aria-label="Preview localized tagline">
+        <div class="locale-strip" role="group" aria-label="Switch portal language">
           <button type="button" class="locale-btn" data-lang="en" aria-pressed="true">English</button>
           <button type="button" class="locale-btn" data-lang="ur" aria-pressed="false">اردو</button>
           <button type="button" class="locale-btn" data-lang="zh" aria-pressed="false">中文</button>
         </div>
-        <p class="locale-tagline" id="localeTagline" data-locale="en">
+        <p class="locale-tagline" id="localeTagline" data-locale="en" data-i18n="locale_tagline">
           Calm, verified Android updates ready for everyday devices.
         </p>
         <p class="hero-meta" id="heroMetaNote">
@@ -96,19 +105,32 @@
           <div class="hero-logo-lockup">
             <img src="assets/logo.svg" alt="NextOS geometric emblem" width="44" height="44" />
             <div>
-              <strong>NextOS v5</strong>
-              <span>Clean OS Release Engine</span>
+              <strong>NextOS</strong>
+              <span data-i18n="hero_card_sub">Prism Glass Release Engine</span>
             </div>
           </div>
-          <span class="badge badge-emerald">SHA-256</span>
+          <span class="badge badge-emerald">Build 122</span>
         </div>
-        <img
-          class="showcase-shot"
-          src="assets/portal-overview.png"
-          alt="NextOS v5 system update overview with Clean OS status cards"
-          loading="eager"
-          decoding="async"
-        />
+
+        <div class="mascot-stage">
+          <img
+            class="mascot-img"
+            src="assets/voxel-mascot.svg"
+            alt="NextOS animated voxel guardian mascot holding an emerald SHA-256 verification shield"
+            width="240"
+            height="258"
+            loading="eager"
+            decoding="async"
+          />
+          <div class="mascot-pills">
+            <span class="badge badge-emerald">SHA-256</span>
+            <span class="badge badge-cyan">HTTPS Only</span>
+            <span class="badge badge-indigo">PAT-Free</span>
+          </div>
+          <p class="mascot-caption" data-i18n="mascot_caption">
+            Voxel Guardian checks every download before install — zero tracking, zero exposed secrets.
+          </p>
+        </div>
       </aside>
     </section>
 
@@ -116,34 +138,34 @@
     <section id="telemetry" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">Release Telemetry</span>
-          <h2>Verified downloads &amp; estimated adoption</h2>
+          <span class="eyebrow" data-i18n="telemetry_eyebrow">Release Telemetry</span>
+          <h2 data-i18n="telemetry_title">Verified downloads &amp; estimated adoption</h2>
           <p id="releaseStatusSummary">Showing safe cached fallback metadata until a public GitHub Release is available.</p>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="refreshReleaseBtn">Refresh Live Data</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="refreshReleaseBtn" data-i18n="refresh_btn">Refresh Live Data</button>
       </div>
 
       <div class="telemetry-grid">
         <article class="glass-panel interactive-glass metric-card reveal">
-          <span class="metric-tag">Latest Tag</span>
-          <strong class="mono" id="metaTag">1.2.0-canary.2</strong>
+          <span class="metric-tag" data-i18n="metric_tag">Latest Tag</span>
+          <strong class="mono" id="metaTag">1.2.0-canary.3</strong>
           <span class="metric-note" id="metaChannel">Canary track</span>
         </article>
 
         <article class="glass-panel interactive-glass metric-card reveal">
-          <span class="metric-tag">Published Date</span>
-          <strong id="metaDate">Dec 31, 2026</strong>
+          <span class="metric-tag" data-i18n="metric_date">Published Date</span>
+          <strong id="metaDate">Jan 2, 2027</strong>
           <span class="metric-note" id="metaSourceSub">Cached fallback snapshot</span>
         </article>
 
         <article class="glass-panel interactive-glass metric-card reveal">
-          <span class="metric-tag">Asset Size</span>
+          <span class="metric-tag" data-i18n="metric_size">Asset Size</span>
           <strong class="mono" id="metaSize">&mdash;</strong>
           <span class="metric-note" id="metaAssetCount">1 package listed</span>
         </article>
 
         <article class="glass-panel interactive-glass metric-card reveal">
-          <span class="metric-tag">Verified Download Totals</span>
+          <span class="metric-tag" data-i18n="metric_downloads">Verified Download Totals</span>
           <strong class="mono" id="metaDownloads">Offline</strong>
           <span class="metric-note" id="metaDownloadsSub">Exact API asset sum when online</span>
         </article>
@@ -152,21 +174,21 @@
       <div class="split-grid">
         <article class="glass-panel interactive-glass panel-pad reveal">
           <div class="panel-top">
-            <h3>Integrity &amp; Rollout Estimate</h3>
-            <span class="badge badge-emerald">Strict Gate</span>
+            <h3 data-i18n="integrity_box_title">Integrity &amp; Rollout Estimate</h3>
+            <span class="badge badge-emerald" data-i18n="strict_gate_badge">Strict Gate</span>
           </div>
 
           <div class="integrity-box">
             <div class="box-row">
-              <span>SHA-256 Checksum</span>
-              <button type="button" class="copy-btn" id="copyShaBtn" aria-label="Copy SHA-256 checksum">Copy</button>
+              <span data-i18n="sha_label">SHA-256 Checksum</span>
+              <button type="button" class="copy-btn" id="copyShaBtn" aria-label="Copy SHA-256 checksum" data-i18n="copy_btn">Copy</button>
             </div>
             <code class="mono checksum-text" id="metaSha256">f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076</code>
           </div>
 
           <div class="adoption-box">
             <div class="box-row">
-              <span>Estimated Rollout / Adoption</span>
+              <span data-i18n="adoption_label">Estimated Rollout / Adoption</span>
               <span class="badge badge-amber" id="adoptionBadge">Estimated / Cached</span>
             </div>
             <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="adoptionBarWrap">
@@ -180,8 +202,8 @@
 
         <article class="glass-panel interactive-glass panel-pad reveal">
           <div class="panel-top">
-            <h3>Release Notes</h3>
-            <a class="inline-link" id="viewReleaseLink" href="#history">All versions</a>
+            <h3 data-i18n="notes_title">Release Notes</h3>
+            <a class="inline-link" id="viewReleaseLink" href="#history" data-i18n="all_versions_link">All versions</a>
           </div>
           <div class="notes-list" id="releaseNotesContainer">
             <p class="small-note">Loading release notes...</p>
@@ -192,10 +214,10 @@
       <article class="glass-panel interactive-glass panel-pad reveal">
         <div class="panel-top">
           <div>
-            <h3>Downloadable Assets</h3>
-            <p class="small-note">Per-asset verified download count, size, and SHA-256 checksum status.</p>
+            <h3 data-i18n="assets_title">Downloadable Assets</h3>
+            <p class="small-note" data-i18n="assets_sub">Per-asset verified download count, size, and SHA-256 checksum status.</p>
           </div>
-          <span class="badge badge-cyan">PAT-Free Public Reads</span>
+          <span class="badge badge-cyan" data-i18n="pat_free_badge">PAT-Free Public Reads</span>
         </div>
         <div class="assets-list" id="assetsListContainer"></div>
       </article>
@@ -205,16 +227,16 @@
     <section id="channels" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">Channel Comparison</span>
-          <h2>Choose how fast you receive updates</h2>
-          <p>Switch tracks below to inspect eligibility, rollout pacing, and Closed Beta access stages.</p>
+          <span class="eyebrow" data-i18n="channels_eyebrow">Channel Comparison</span>
+          <h2 data-i18n="channels_title">Choose how fast you receive updates</h2>
+          <p data-i18n="channels_sub">Switch tracks below to inspect eligibility, staged rollout waves, and Closed Beta access stages.</p>
         </div>
       </div>
 
       <div class="channel-tabs reveal" role="tablist" aria-label="Update channels">
-        <button type="button" class="channel-tab" role="tab" aria-selected="true" data-channel="stable" id="tab-stable">Stable</button>
-        <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="early" id="tab-early">Early Access</button>
-        <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="beta" id="tab-beta">Closed Beta</button>
+        <button type="button" class="channel-tab" role="tab" aria-selected="true" data-channel="stable" id="tab-stable" data-i18n="ch_stable">Stable</button>
+        <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="early" id="tab-early" data-i18n="ch_early">Early Access</button>
+        <button type="button" class="channel-tab" role="tab" aria-selected="false" data-channel="beta" id="tab-beta" data-i18n="ch_beta">Closed Beta</button>
       </div>
 
       <div class="channel-stage">
@@ -227,49 +249,49 @@
 
         <article class="glass-panel panel-pad reveal">
           <div class="panel-top">
-            <h3>Side-by-Side Overview</h3>
-            <span class="badge badge-cyan">v5 Architecture</span>
+            <h3 data-i18n="table_title">Side-by-Side Overview</h3>
+            <span class="badge badge-cyan">Prism Glass</span>
           </div>
           <div class="compare-table-wrap">
             <table class="compare-table">
               <thead>
                 <tr>
-                  <th>Feature</th>
-                  <th>Stable</th>
-                  <th>Early Access</th>
-                  <th>Closed Beta</th>
+                  <th data-i18n="th_feature">Feature</th>
+                  <th data-i18n="ch_stable">Stable</th>
+                  <th data-i18n="ch_early">Early Access</th>
+                  <th data-i18n="ch_beta">Closed Beta</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td>Access</td>
-                  <td>Public</td>
-                  <td>Menu Opt-in</td>
-                  <td>Open CB / Gated</td>
+                  <td data-i18n="td_access">Access</td>
+                  <td data-i18n="td_public">Public</td>
+                  <td data-i18n="td_optin">Menu Opt-in</td>
+                  <td data-i18n="td_gated">Open CB / Gated</td>
                 </tr>
                 <tr>
-                  <td>PAT Required</td>
-                  <td>No</td>
-                  <td>No</td>
-                  <td>No (public read)</td>
+                  <td data-i18n="td_pat">PAT Required</td>
+                  <td data-i18n="td_no">No</td>
+                  <td data-i18n="td_no">No</td>
+                  <td data-i18n="td_no_public">No (public read)</td>
                 </tr>
                 <tr>
-                  <td>SHA-256 Gate</td>
-                  <td>Enforced</td>
-                  <td>Enforced</td>
-                  <td>Enforced</td>
+                  <td data-i18n="td_sha">SHA-256 Gate</td>
+                  <td data-i18n="td_enforced">Enforced</td>
+                  <td data-i18n="td_enforced">Enforced</td>
+                  <td data-i18n="td_enforced">Enforced</td>
                 </tr>
                 <tr>
-                  <td>Battery Check</td>
+                  <td data-i18n="td_battery">Battery Check</td>
                   <td>&ge; 30%</td>
                   <td>&ge; 30%</td>
                   <td>&ge; 30%</td>
                 </tr>
                 <tr>
-                  <td>Rollout Waves</td>
-                  <td>Full / Staged</td>
-                  <td>Preview wave</td>
-                  <td>Tester wave</td>
+                  <td data-i18n="td_waves">Rollout Waves</td>
+                  <td data-i18n="td_full_staged">Full / Staged</td>
+                  <td data-i18n="td_preview_wave">Preview wave</td>
+                  <td data-i18n="td_tester_wave">Tester wave</td>
                 </tr>
               </tbody>
             </table>
@@ -282,35 +304,35 @@
     <section id="integrity" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">Safety &amp; Integrity Guide</span>
-          <h2>Four gates protect every update</h2>
-          <p>Every package is checked automatically before flashing so corrupted or unsafe downloads are stopped early.</p>
+          <span class="eyebrow" data-i18n="safety_eyebrow">Safety &amp; Integrity Guide</span>
+          <h2 data-i18n="safety_title">Four gates protect every update</h2>
+          <p data-i18n="safety_sub">Every package is checked automatically before flashing so corrupted or unsafe downloads are stopped early.</p>
         </div>
       </div>
 
       <div class="safety-grid">
         <article class="glass-panel interactive-glass safety-card reveal">
           <div class="safety-icon emerald" aria-hidden="true">&#10003;</div>
-          <h3>1. SHA-256 Digest</h3>
-          <p>Matches the package hash against published release metadata and flags mismatches before export or install.</p>
+          <h3 data-i18n="gate1_title">1. SHA-256 Digest</h3>
+          <p data-i18n="gate1_desc">Matches the package hash against published release metadata and blocks mismatches before export or install.</p>
         </article>
 
         <article class="glass-panel interactive-glass safety-card reveal">
           <div class="safety-icon amber" aria-hidden="true">&#9889;</div>
-          <h3>2. 30% Battery Floor</h3>
-          <p>Blocks risky install prompts when charge drops below 30% to prevent power loss during partition updates.</p>
+          <h3 data-i18n="gate2_title">2. 30% Battery Floor</h3>
+          <p data-i18n="gate2_desc">Blocks risky install prompts when charge drops below 30% to prevent power loss during partition updates.</p>
         </article>
 
         <article class="glass-panel interactive-glass safety-card reveal">
           <div class="safety-icon" aria-hidden="true">&#9729;</div>
-          <h3>3. Offline History</h3>
-          <p>Locally cached release records stay readable offline or during API rate limits without losing past milestones.</p>
+          <h3 data-i18n="gate3_title">3. Offline History</h3>
+          <p data-i18n="gate3_desc">Locally cached release records stay readable offline or during API rate limits without losing past milestones.</p>
         </article>
 
         <article class="glass-panel interactive-glass safety-card reveal">
           <div class="safety-icon indigo" aria-hidden="true">&#128274;</div>
-          <h3>4. Zero-Leak Separation</h3>
-          <p>User downloads need zero tokens. Admin writes, purge receipts, and redacted diagnostic bundles stay strictly locked.</p>
+          <h3 data-i18n="gate4_title">4. Zero-Leak Separation</h3>
+          <p data-i18n="gate4_desc">Public downloads need zero tokens. Admin writes and diagnostics stay strictly locked behind build-provisioned authentication.</p>
         </article>
       </div>
     </section>
@@ -319,9 +341,9 @@
     <section id="history" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">Offline History Preview</span>
-          <h2>Recent milestones &amp; snapshots</h2>
-          <p>Populated automatically from public GitHub Releases with a safe local fallback when offline.</p>
+          <span class="eyebrow" data-i18n="history_eyebrow">Offline History Preview</span>
+          <h2 data-i18n="history_title">Recent milestones &amp; snapshots</h2>
+          <p data-i18n="history_sub">Populated automatically from public GitHub Releases with a safe local fallback when offline.</p>
         </div>
       </div>
 
@@ -332,9 +354,9 @@
     <section id="showcase" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">UI Showcase Gallery</span>
-          <h2>Crafted soft-glass surfaces</h2>
-          <p>High-contrast light and dark modes with localized Plus Jakarta Sans, Inter, Noto Nastaliq Urdu, and Noto Sans SC typography.</p>
+          <span class="eyebrow" data-i18n="gallery_eyebrow">UI Showcase Gallery</span>
+          <h2 data-i18n="gallery_title">Crafted Prism Glass surfaces</h2>
+          <p data-i18n="gallery_sub">High-contrast light and dark modes with localized Space Grotesk, Inter, Noto Nastaliq Urdu, and Noto Sans SC typography.</p>
         </div>
       </div>
 
@@ -342,13 +364,13 @@
         <figure class="glass-panel interactive-glass gallery-card reveal">
           <img
             src="assets/portal-overview.png"
-            alt="NextOS Clean OS update portal overview"
+            alt="NextOS system update portal overview"
             loading="lazy"
             decoding="async"
           />
           <figcaption>
-            <strong>System Update Hub</strong>
-            <span>Clear status hierarchy, luminous rim highlights, and instant language switching.</span>
+            <strong data-i18n="gal1_title">System Update Hub</strong>
+            <span data-i18n="gal1_desc">Clear status hierarchy, live staged wave progress, and instant language switching.</span>
           </figcaption>
         </figure>
 
@@ -360,8 +382,8 @@
             decoding="async"
           />
           <figcaption>
-            <strong>Channel Lifecycle</strong>
-            <span>Stable by default, optional Early Access, and Open or Gated Closed Beta control.</span>
+            <strong data-i18n="gal2_title">Channel Lifecycle</strong>
+            <span data-i18n="gal2_desc">Stable by default, optional Early Access, and Open or Gated Closed Beta control.</span>
           </figcaption>
         </figure>
 
@@ -373,8 +395,8 @@
             decoding="async"
           />
           <figcaption>
-            <strong>History &amp; Safety</strong>
-            <span>Offline-ready timeline paired with SHA-256 verification and 30% battery safety.</span>
+            <strong data-i18n="gal3_title">History &amp; Safety</strong>
+            <span data-i18n="gal3_desc">Offline-ready timeline paired with SHA-256 verification and 30% battery safety.</span>
           </figcaption>
         </figure>
       </div>
@@ -385,31 +407,31 @@
       <div class="rnq-editorial-band reveal">
         <div class="rnq-editorial-header">
           <div>
-            <span class="rnq-editorial-kicker">Required Reading &middot; 1.2 Canary 2</span>
-            <h2 class="rnq-editorial-title">Four-Block Safety Handbook</h2>
+            <span class="rnq-editorial-kicker">Required Reading &middot; 1.2 Canary 3</span>
+            <h2 class="rnq-editorial-title" data-i18n="handbook_title">Four-Block Safety Handbook</h2>
           </div>
           <span class="rnq-editorial-meta" id="rnqReadPercentLabel">0% read</span>
         </div>
         <div class="rnq-editorial-grid">
           <article class="rnq-editorial-chapter">
             <span class="rnq-editorial-num">01</span>
-            <h3>Status &amp; Active Track</h3>
-            <p>Stable is active by default with zero login required. Switch to Early Access or Closed Beta whenever published.</p>
+            <h3 data-i18n="hb1_title">Status &amp; Active Track</h3>
+            <p data-i18n="hb1_desc">Stable is active by default with zero login required. Switch to Early Access or Closed Beta whenever published.</p>
           </article>
           <article class="rnq-editorial-chapter">
             <span class="rnq-editorial-num">02</span>
-            <h3>Device &amp; Region Match</h3>
-            <p>Confirm lowercase device alias and region settings, plus optional ambient light and background alerts in aligned toggle columns.</p>
+            <h3 data-i18n="hb2_title">Device &amp; Region Match</h3>
+            <p data-i18n="hb2_desc">Confirm device alias and region settings, plus live staged rollout batch percentages and next-wave schedule ETAs.</p>
           </article>
           <article class="rnq-editorial-chapter">
             <span class="rnq-editorial-num">03</span>
-            <h3>30% Battery &amp; SHA-256</h3>
-            <p>One unified safety panel enforces charge level &ge; 30% and strict 64-character SHA-256 verification before install or export.</p>
+            <h3 data-i18n="hb3_title">30% Battery &amp; SHA-256</h3>
+            <p data-i18n="hb3_desc">One unified safety panel enforces charge level &ge; 30%, HTTPS-only redirects, and strict 64-character SHA-256 verification.</p>
           </article>
           <article class="rnq-editorial-chapter">
             <span class="rnq-editorial-num">04</span>
-            <h3>Downloads &amp; History</h3>
-            <p>Pause, resume, verify local ZIPs, inspect release notes, and browse offline cached history even when rate-limited.</p>
+            <h3 data-i18n="hb4_title">Downloads &amp; History</h3>
+            <p data-i18n="hb4_desc">Pause, resume, verify local ZIPs, inspect release notes, and browse offline cached history even when rate-limited.</p>
           </article>
         </div>
       </div>
@@ -419,9 +441,9 @@
     <section id="access" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">Server-Proxied Gateway</span>
-          <h2>Closed Beta &amp; Developer Studio</h2>
-          <p>Public OTA telemetry above is strictly read-only. Closed Beta applications and Developer Mode writes verify through your Cloudflare Worker proxy so zero secrets or passcodes exist in browser code.</p>
+          <span class="eyebrow" data-i18n="access_eyebrow">Server-Proxied Gateway</span>
+          <h2 data-i18n="access_title">Closed Beta &amp; Developer Studio</h2>
+          <p data-i18n="access_sub">Public OTA telemetry above is strictly read-only. Closed Beta applications and Developer Mode writes verify through your Cloudflare Worker proxy so zero secrets or passcodes exist in browser code.</p>
         </div>
         <span class="badge badge-amber" id="proxyConnectionBadge">Read-Only &middot; Proxy Unset</span>
       </div>
@@ -429,23 +451,23 @@
       <article class="glass-panel panel-pad reveal">
         <div class="panel-top">
           <div>
-            <h3>Proxy Endpoint Settings (Non-Secret)</h3>
-            <p class="small-note">Optional public Cloudflare Worker URL and Cloudflare Turnstile Site Key. Secret keys stay strictly in Worker / GitHub Repository Secrets.</p>
+            <h3 data-i18n="proxy_title">Proxy Endpoint Settings (Non-Secret)</h3>
+            <p class="small-note" data-i18n="proxy_sub">Optional public Cloudflare Worker URL and Cloudflare Turnstile Site Key. Secret keys stay strictly in Worker / GitHub Repository Secrets.</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="clearProxyBtn">Disconnect Proxy</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="clearProxyBtn" data-i18n="disconnect_btn">Disconnect Proxy</button>
         </div>
         <div class="rnq-form-row">
           <div class="rnq-field">
-            <label for="proxyOriginInput">Worker Proxy Origin (HTTPS)</label>
+            <label for="proxyOriginInput" data-i18n="proxy_origin_label">Worker Proxy Origin (HTTPS)</label>
             <input class="rnq-input mono" id="proxyOriginInput" type="url" placeholder="https://nextos-ota-proxy.example.workers.dev" autocomplete="off" />
           </div>
           <div class="rnq-field">
-            <label for="turnstileSiteKeyInput">Cloudflare Turnstile Site Key (Public)</label>
+            <label for="turnstileSiteKeyInput" data-i18n="turnstile_label">Cloudflare Turnstile Site Key (Public)</label>
             <input class="rnq-input mono" id="turnstileSiteKeyInput" type="text" placeholder="0x4AAAAAAA..." autocomplete="off" />
           </div>
         </div>
         <div style="margin-top: 0.75rem; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
-          <button type="button" class="btn btn-primary btn-sm" id="connectProxyBtn">Connect Proxy &amp; Load Bot Check</button>
+          <button type="button" class="btn btn-primary btn-sm" id="connectProxyBtn" data-i18n="connect_proxy_btn">Connect Proxy &amp; Load Bot Check</button>
           <span class="small-note" id="proxyConfigStatus">No proxy configured. Public portal remains strictly read-only.</span>
         </div>
       </article>
@@ -454,8 +476,8 @@
         <article class="glass-panel interactive-glass panel-pad reveal">
           <div class="panel-top">
             <div>
-              <h3>Closed Beta Application</h3>
-              <p class="small-note">Input-validated, rate-limited, and bot-protected before reaching server workflow dispatch.</p>
+              <h3 data-i18n="beta_title">Closed Beta Application</h3>
+              <p class="small-note" data-i18n="beta_sub">Input-validated, rate-limited, and bot-protected before reaching server workflow dispatch.</p>
             </div>
             <span class="badge badge-indigo">Turnstile Gate</span>
           </div>
@@ -463,44 +485,44 @@
           <form id="betaApplyForm" class="rnq-form-stack" novalidate>
             <div class="rnq-form-row">
               <div class="rnq-field">
-                <label for="betaDeviceInput">Device Codename *</label>
+                <label for="betaDeviceInput" data-i18n="beta_device_label">Device Codename *</label>
                 <input class="rnq-input mono" id="betaDeviceInput" type="text" maxlength="32" placeholder="e.g., dev1" required autocomplete="off" />
               </div>
               <div class="rnq-field">
-                <label for="betaRegionInput">Region Code *</label>
+                <label for="betaRegionInput" data-i18n="beta_region_label">Region Code *</label>
                 <input class="rnq-input mono" id="betaRegionInput" type="text" maxlength="16" placeholder="e.g., global" required autocomplete="off" />
               </div>
             </div>
 
             <div class="rnq-form-row">
               <div class="rnq-field">
-                <label for="betaBuildInput">Current Build</label>
-                <input class="rnq-input mono" id="betaBuildInput" type="text" maxlength="32" placeholder="120" autocomplete="off" />
+                <label for="betaBuildInput" data-i18n="beta_build_label">Current Build</label>
+                <input class="rnq-input mono" id="betaBuildInput" type="text" maxlength="32" placeholder="122" autocomplete="off" />
               </div>
               <div class="rnq-field">
-                <label for="betaHandleInput">Tester Handle *</label>
+                <label for="betaHandleInput" data-i18n="beta_handle_label">Tester Handle *</label>
                 <input class="rnq-input mono" id="betaHandleInput" type="text" maxlength="40" placeholder="tester_id" autocomplete="off" />
               </div>
             </div>
 
             <div class="rnq-field">
-              <label for="betaEmailInput">Optional Email (or use Tester Handle above)</label>
-              <input class="rnq-input" id="betaEmailInput" type="email" maxlength="160" placeholder="optional-contact@example.com" autocomplete="off" />
+              <label for="betaEmailInput" data-i18n="beta_email_label">Optional Email (or use Tester Handle above)</label>
+              <input class="rnq-input" id="betaEmailInput" type="email" maxlength="160" placeholder="optional@example.com" autocomplete="off" />
             </div>
 
             <div class="rnq-field">
-              <label for="betaNoteInput">Testing Notes (Optional)</label>
+              <label for="betaNoteInput" data-i18n="beta_note_label">Testing Notes (Optional)</label>
               <input class="rnq-input" id="betaNoteInput" type="text" maxlength="400" placeholder="Daily driver device, log feedback..." autocomplete="off" />
             </div>
 
             <label class="rnq-checkbox-row" for="betaConsentCheck">
               <input id="betaConsentCheck" type="checkbox" />
-              <span>I understand Closed Beta builds are pre-release and verified by SHA-256 before flashing.</span>
+              <span data-i18n="beta_consent">I understand Closed Beta builds are pre-release and verified by SHA-256 before flashing.</span>
             </label>
 
             <div class="rnq-turnstile-slot" id="betaTurnstileMount"></div>
 
-            <button type="submit" class="btn btn-primary" id="betaSubmitBtn">Submit Closed Beta Request</button>
+            <button type="submit" class="btn btn-primary" id="betaSubmitBtn" data-i18n="beta_submit_btn">Submit Closed Beta Request</button>
             <div class="rnq-status-box rnq-hidden" id="betaStatusBanner" role="status" aria-live="polite"></div>
           </form>
         </article>
@@ -508,23 +530,23 @@
         <article class="glass-panel interactive-glass panel-pad reveal">
           <div class="panel-top">
             <div>
-              <h3>Developer Mode (Server Auth)</h3>
-              <p class="small-note">Passcode is hashed and verified strictly inside Cloudflare Worker Secrets. Session lives in memory only.</p>
+              <h3 data-i18n="dev_title">Developer Mode (Server Auth)</h3>
+              <p class="small-note" data-i18n="dev_sub">Passcode is hashed and verified strictly inside Cloudflare Worker Secrets. Session lives in memory only.</p>
             </div>
             <span class="badge badge-emerald" id="devSessionBadge">Locked</span>
           </div>
 
           <form id="devLoginForm" class="rnq-form-stack" novalidate>
             <div class="rnq-field">
-              <label for="devPasscodeInput">Private Developer Passcode</label>
+              <label for="devPasscodeInput" data-i18n="dev_passcode_label">Private Developer Passcode</label>
               <input class="rnq-input" id="devPasscodeInput" type="password" maxlength="128" placeholder="Enter your private passcode" autocomplete="off" />
             </div>
 
             <div class="rnq-turnstile-slot" id="devTurnstileMount"></div>
 
             <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
-              <button type="submit" class="btn btn-primary" id="devLoginBtn">Verify via Worker Proxy</button>
-              <button type="button" class="btn btn-secondary rnq-hidden" id="devLockBtn">Lock Session</button>
+              <button type="submit" class="btn btn-primary" id="devLoginBtn" data-i18n="dev_login_btn">Verify via Worker Proxy</button>
+              <button type="button" class="btn btn-secondary rnq-hidden" id="devLockBtn" data-i18n="dev_lock_btn">Lock Session</button>
             </div>
             <div class="rnq-status-box rnq-hidden" id="devStatusBanner" role="status" aria-live="polite"></div>
           </form>
@@ -550,7 +572,7 @@
               </div>
               <div class="rnq-field">
                 <label for="devDispatchReleaseInput">Release ID</label>
-                <input class="rnq-input mono" id="devDispatchReleaseInput" type="text" maxlength="64" placeholder="dev1-gl-120" autocomplete="off" />
+                <input class="rnq-input mono" id="devDispatchReleaseInput" type="text" maxlength="64" placeholder="dev1-gl-122" autocomplete="off" />
               </div>
             </div>
             <div class="rnq-field">
@@ -567,57 +589,57 @@
     <section id="faq" class="section">
       <div class="section-head reveal">
         <div>
-          <span class="eyebrow">FAQ</span>
-          <h2>Common questions</h2>
-          <p>Quick answers on privacy, downloads, channels, and verification.</p>
+          <span class="eyebrow" data-i18n="faq_eyebrow">FAQ</span>
+          <h2 data-i18n="faq_title">Common questions</h2>
+          <p data-i18n="faq_sub">Quick answers on privacy, downloads, channels, and verification.</p>
         </div>
       </div>
 
       <div class="faq-list">
         <article class="glass-panel faq-item reveal">
           <button type="button" class="faq-trigger" aria-expanded="true" aria-controls="faq-1">
-            <span>Do I need a token or login to check and download updates?</span>
+            <span data-i18n="faq1_q">Do I need a token or login to check and download updates?</span>
             <span class="faq-chevron" aria-hidden="true">+</span>
           </button>
           <div class="faq-panel" id="faq-1" data-open="true">
             <div class="faq-panel-inner">
-              <p>No. Public update checks and package downloads are completely PAT-free. Tokens are restricted strictly to authenticated maintainer write operations inside the locked Developer/Admin portal.</p>
+              <p data-i18n="faq1_a">No. Public update checks and package downloads are completely PAT-free. Tokens are restricted strictly to authenticated maintainer write operations inside the locked Developer Studio.</p>
             </div>
           </div>
         </article>
 
         <article class="glass-panel faq-item reveal">
           <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-2">
-            <span>What is the difference between Verified Download Totals and Estimated Adoption?</span>
+            <span data-i18n="faq2_q">What is the difference between Verified Download Totals and Estimated Adoption?</span>
             <span class="faq-chevron" aria-hidden="true">+</span>
           </button>
           <div class="faq-panel" id="faq-2" data-open="false">
             <div class="faq-panel-inner">
-              <p>Verified Download Totals are exact cumulative counts summed from public GitHub Releases assets. Estimated Rollout / Adoption is explicitly labeled as an estimate based on cumulative release share — NextOS never collects live active-user telemetry.</p>
+              <p data-i18n="faq2_a">Verified Download Totals are exact cumulative counts summed from public GitHub Releases assets. Estimated Rollout / Adoption is explicitly labeled as an estimate — NextOS never collects live active-user telemetry.</p>
             </div>
           </div>
         </article>
 
         <article class="glass-panel faq-item reveal">
           <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-3">
-            <span>How does the 30% battery check and SHA-256 gate keep my phone safe?</span>
+            <span data-i18n="faq3_q">How does the 30% battery check and SHA-256 gate keep my phone safe?</span>
             <span class="faq-chevron" aria-hidden="true">+</span>
           </button>
           <div class="faq-panel" id="faq-3" data-open="false">
             <div class="faq-panel-inner">
-              <p>Before installing, the app checks that battery charge is at least 30% and verifies every package over HTTPS with a valid size and matching SHA-256 digest. If a checksum fails, export is gated behind an explicit warning.</p>
+              <p data-i18n="faq3_a">Before installing, the app checks that battery charge is at least 30%, enforces HTTPS-only redirects, and verifies every package with a matching SHA-256 digest.</p>
             </div>
           </div>
         </article>
 
         <article class="glass-panel faq-item reveal">
           <button type="button" class="faq-trigger" aria-expanded="false" aria-controls="faq-4">
-            <span>Which languages and display directions are supported?</span>
+            <span data-i18n="faq4_q">Which languages and display directions are supported?</span>
             <span class="faq-chevron" aria-hidden="true">+</span>
           </button>
           <div class="faq-panel" id="faq-4" data-open="false">
             <div class="faq-panel-inner">
-              <p>The User Portal ships bundled typography for English (Plus Jakarta Sans &amp; Inter), Urdu RTL (Noto Nastaliq Urdu with generous line spacing), and Simplified Chinese (Noto Sans SC), plus JetBrains Mono for checksums.</p>
+              <p data-i18n="faq4_a">Both the Android app and this release portal support English, Urdu (full right-to-left layout), and Simplified Chinese, plus monospace formatting for checksums.</p>
             </div>
           </div>
         </article>
@@ -627,8 +649,8 @@
 
   <footer class="site-footer container">
     <div class="glass-bar footer-bar">
-      <span><strong>NextOS v5</strong> &middot; Clean OS verified release portal</span>
-      <span class="footer-muted">Static GitHub Pages &middot; Zero secrets &middot; Zero tracking</span>
+      <span><strong>NextOS</strong> &middot; <span data-i18n="footer_brand">Prism Glass verified release portal</span></span>
+      <span class="footer-muted" data-i18n="footer_meta">Static GitHub Pages &middot; Zero secrets &middot; Zero tracking</span>
     </div>
   </footer>
 

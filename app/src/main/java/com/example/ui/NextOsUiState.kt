@@ -50,22 +50,24 @@ enum class PortalRoute(val routeSlug: String, val label: String) {
 }
 
 enum class AdminSection(val label: String) {
+  SETUP("Setup"),
   DEVICES("Devices"),
   RELEASES("Releases"),
-  SYNC_JSON("Sync / JSON");
+  TOOLS("Tools");
 
   companion object {
     fun fromDeveloperSection(section: DeveloperSection): AdminSection =
       when (section) {
+        DeveloperSection.SETUP -> SETUP
         DeveloperSection.DEVICES, DeveloperSection.HEALTH -> DEVICES
         DeveloperSection.AUTHORING, DeveloperSection.ROLLOUT, DeveloperSection.QUERIES -> RELEASES
-        DeveloperSection.SETUP, DeveloperSection.ASSISTANT -> SYNC_JSON
+        DeveloperSection.ASSISTANT -> TOOLS
       }
   }
 }
 
 enum class DeveloperSection(val label: String, val navLabel: String) {
-  SETUP("Setup", "Sync"),
+  SETUP("Setup", "Setup"),
   DEVICES("Devices", "Devices"),
   AUTHORING("Build", "Build"),
   ROLLOUT("Releases", "Releases"),
@@ -74,8 +76,8 @@ enum class DeveloperSection(val label: String, val navLabel: String) {
   ASSISTANT("AI Helper", "AI");
 
   companion object {
-    /** Clean 3-section primary navigation for Admin (Devices, Releases, Sync / JSON). */
-    val PRIMARY_SECTIONS: List<DeveloperSection> = listOf(DEVICES, ROLLOUT, SETUP)
+    /** Primary workflow order for Admin: Setup (GitHub) -> Devices -> Releases. */
+    val PRIMARY_SECTIONS: List<DeveloperSection> = listOf(SETUP, DEVICES, ROLLOUT)
   }
 }
 
@@ -399,8 +401,8 @@ data class ReleaseFilterState(
 )
 
 data class AdminUiState(
-  val section: DeveloperSection = DeveloperSection.DEVICES,
-  val activeAdminTab: AdminSection = AdminSection.DEVICES,
+  val section: DeveloperSection = DeveloperSection.SETUP,
+  val activeAdminTab: AdminSection = AdminSection.SETUP,
   val showLogsPane: Boolean = false,
   // Zero-Leak Security Access Gate
   val isDeveloperUnlocked: Boolean = false,

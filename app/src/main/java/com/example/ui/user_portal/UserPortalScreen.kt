@@ -75,6 +75,7 @@ import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
+import com.example.ui.components.StatusBadge
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
@@ -497,7 +498,10 @@ fun UserPortalScreen(
           }
         }
         if (updater.resolution != null) {
-          UserResolutionCard(resolution = updater.resolution)
+          UserResolutionCard(
+            resolution = updater.resolution,
+            clientBucket = updater.clientBucket,
+          )
         }
         if (activeTrack == ReleaseChannel.STAGED || activeTrack == ReleaseChannel.BETA) {
           ActiveTrackIndicatorBanner(
@@ -1074,6 +1078,12 @@ fun UserPortalScreen(
                       PackageTypeBadge(rel.packageType)
                       ChannelBadge(rel.channel)
                       ReleaseStatusBadge(rel.status)
+                      if (rel.rolloutSlab.endPercent < 100 || rel.rolloutSlab.startPercent > 0) {
+                        StatusBadge(
+                          text = "Batch ${rel.rolloutSlab.formattedWindow()}",
+                          color = StatusAmber,
+                        )
+                      }
                     }
                     Text(
                       text =

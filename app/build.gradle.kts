@@ -1,12 +1,25 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import java.io.File
+import java.util.Base64
 import java.util.Properties
 
-fun resolvePbkdf2SecretHash(
+fun decodeStrictBase64Bytes(raw: String): ByteArray? {
+  val padded =
+    when (raw.length % 4) {
+      2 -> "$raw=="
+      3 -> "$raw="
+      0 -> raw
+      else -> return null
+    }
+  return runCatching { Base64.getDecoder().decode(padded) }.getOrNull()
+    ?: runCatching { Base64.getUrlDecoder().decode(padded) }.getOrNull()
+}
+
+fun resolvePbkdf2SecretHashWithState(
   rootDir: File,
   secretName: String,
   gradlePropertyValue: String? = null,
-): String {
+): Pair<String, String> {
   var candidateHash = System.getenv(secretName)?.trim().orEmpty()
   if (candidateHash.isEmpty()) {
     candidateHash = gradlePropertyValue?.trim().orEmpty()
@@ -18,26 +31,43 @@ fun resolvePbkdf2SecretHash(
     candidateHash = props.getProperty(secretName, "").trim()
   }
   candidateHash = candidateHash.removeSurrounding("\"").removeSurrounding("'").trim()
+  if (candidateHash.isEmpty()) {
+    return "" to "MISSING"
+  }
   val parts = candidateHash.split('$')
   if (parts.size != 4 || parts[0] != "pbkdf2_sha256") {
-    return ""
+    return "" to "INVALID_FORMAT"
   }
-  val iterations = parts[1].toIntOrNull() ?: return ""
-  val saltHex = parts[2].lowercase()
-  val digestHex = parts[3].lowercase()
-  val hex = Regex("^[0-9a-f]+$")
-  val valid =
-    iterations in 100_000..1_000_000 &&
-      saltHex.length in 16..128 &&
-      saltHex.length % 2 == 0 &&
-      digestHex.length == 64 &&
-      hex.matches(saltHex) &&
-      hex.matches(digestHex)
-  if (!valid) {
-    return ""
+  val iterations = parts[1].toIntOrNull() ?: return "" to "INVALID_FORMAT"
+  if (iterations !in 100_000..1_000_000) {
+    return "" to "INVALID_FORMAT"
   }
+  val rawSalt = parts[2].trim()
+  val rawDigest = parts[3].trim()
+  val hexRegex = Regex("^[0-9a-fA-F]+$")
+  val isHex =
+    rawSalt.length in 16..128 &&
+      rawSalt.length % 2 == 0 &&
+      rawDigest.length == 64 &&
+      hexRegex.matches(rawSalt) &&
+      hexRegex.matches(rawDigest)
+  if (isHex) {
+    val joined =
+      listOf("pbkdf2_sha256", iterations.toString(), rawSalt.lowercase(), rawDigest.lowercase())
+        .joinToString("$")
+    return joined to "PROVISIONED"
+  }
+  // Also accept Base64/Base64URL-encoded PBKDF2-SHA256 salt (8..64 bytes) & digest (32 bytes)
+  // and normalize to canonical lowercase hex at build time (zero bypass, identical hash security).
+  val saltBytes = decodeStrictBase64Bytes(rawSalt) ?: return "" to "INVALID_FORMAT"
+  val digestBytes = decodeStrictBase64Bytes(rawDigest) ?: return "" to "INVALID_FORMAT"
+  if (saltBytes.size !in 8..64 || digestBytes.size != 32) {
+    return "" to "INVALID_FORMAT"
+  }
+  val saltHex = saltBytes.joinToString("") { "%02x".format(it) }
+  val digestHex = digestBytes.joinToString("") { "%02x".format(it) }
   val joined = listOf("pbkdf2_sha256", iterations.toString(), saltHex, digestHex).joinToString("$")
-  return joined.replace("$", "\\$")
+  return joined to "PROVISIONED"
 }
 
 plugins {
@@ -56,23 +86,24 @@ android {
     applicationId = "com.aistudio.otaforge.krmvxq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 121
-    versionName = "1.2.0-canary.2"
+    versionCode = 122
+    versionName = "1.2.0-canary.3"
 
-    val devCodeHash =
-      resolvePbkdf2SecretHash(
+    val (devCodeHash, devCodeHashState) =
+      resolvePbkdf2SecretHashWithState(
         rootDir,
         "NEXTOS_DEV_CODE_HASH",
         providers.gradleProperty("NEXTOS_DEV_CODE_HASH").orNull,
       )
-    val devRecoveryHash =
-      resolvePbkdf2SecretHash(
+    val (devRecoveryHash, _) =
+      resolvePbkdf2SecretHashWithState(
         rootDir,
         "NEXTOS_DEV_RECOVERY_HASH",
         providers.gradleProperty("NEXTOS_DEV_RECOVERY_HASH").orNull,
       )
 
     buildConfigField("String", "NEXTOS_DEV_CODE_HASH", "\"$devCodeHash\"")
+    buildConfigField("String", "NEXTOS_DEV_CODE_HASH_STATE", "\"$devCodeHashState\"")
     buildConfigField("String", "NEXTOS_DEV_RECOVERY_HASH", "\"$devRecoveryHash\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

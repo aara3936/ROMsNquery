@@ -90,6 +90,8 @@ fun DeveloperLockScreen(
   snackbarHostState: SnackbarHostState,
 ) {
   val isProvisioned = DeveloperAccessConfig.hasBuildDefaultPin()
+  val hashState = remember { DeveloperAccessConfig.BUILD_DEV_CODE_HASH_STATE }
+  val isInvalidFormat = !isProvisioned && hashState == "INVALID_FORMAT"
   val hasDedicatedRecovery = remember { DeveloperAccessConfig.hasDedicatedRecoverySecret() }
   val reducedMotion = LocalPrefersReducedMotion.current
   var showRecoveryPanel by remember { mutableStateOf(false) }
@@ -194,10 +196,14 @@ fun DeveloperLockScreen(
               )
               Text(
                 text =
-                  if (isProvisioned)
-                    "Enter your Developer Access PIN to manage sync settings, devices, releases, and rollout waves."
-                  else
-                    "This build has no provisioned salted PBKDF2-SHA256 hash (NEXTOS_DEV_CODE_HASH). Developer Mode stays locked by default.",
+                  when {
+                    isProvisioned ->
+                      "Enter your Developer Access PIN to manage sync settings, devices, releases, and rollout waves."
+                    isInvalidFormat ->
+                      "NEXTOS_DEV_CODE_HASH was found in this build, but its format is invalid. Developer Mode stays locked."
+                    else ->
+                      "This APK build has no NEXTOS_DEV_CODE_HASH secret injected. Install a build compiled via GitHub Actions with that secret set."
+                  },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -211,11 +217,12 @@ fun DeveloperLockScreen(
             StatusBadge(
               text =
                 when {
+                  !isProvisioned && isInvalidFormat -> "INVALID HASH FORMAT"
                   !isProvisioned -> "UNPROVISIONED LOCKED"
                   admin.hasCustomPin -> "PBKDF2 + Keystore"
                   else -> "PBKDF2 Build Secret"
                 },
-              color = if (isProvisioned) StatusEmerald else StatusAmber,
+              color = if (isProvisioned) StatusEmerald else if (isInvalidFormat) StatusCoral else StatusAmber,
             )
             StatusBadge(
               text =
@@ -226,14 +233,23 @@ fun DeveloperLockScreen(
           }
 
           if (!isProvisioned) {
-            ForgeGlassBanner(accentColor = StatusAmber) {
+            ForgeGlassBanner(accentColor = if (isInvalidFormat) StatusCoral else StatusAmber) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = StatusAmber)
+                Icon(
+                  Icons.Filled.Lock,
+                  contentDescription = null,
+                  tint = if (isInvalidFormat) StatusCoral else StatusAmber,
+                )
                 Text(
-                  text = "First-time PIN setup and biometric bypass are disabled. Inject NEXTOS_DEV_CODE_HASH (salted pbkdf2_sha256) via GitHub Actions secrets at build time to enable Developer Mode.",
+                  text =
+                    if (isInvalidFormat) {
+                      "Regenerate NEXTOS_DEV_CODE_HASH using the updated 'Generate Dev Hash' workflow (salted pbkdf2_sha256, 100k–1M iterations, hex or Base64), update the GitHub Secret, and re-run 'Build NextOS APK'."
+                    } else {
+                      "First-time PIN setup and biometric bypass are disabled. Set NEXTOS_DEV_CODE_HASH (salted pbkdf2_sha256) in GitHub Repository Secrets, run 'Build NextOS APK', and install that APK."
+                    },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurface,
                 )

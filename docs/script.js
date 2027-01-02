@@ -3,12 +3,13 @@
   const toggle = document.getElementById("themeToggle");
   const pointerGlow = document.getElementById("pointerGlow");
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const themeStorageKey = "romsnquery_docs_theme";
-  const cacheStorageKey = "romsnquery_release_cache_v5";
-  const legacyCacheKeys = ["romsnquery_release_cache_v1", "romsnquery_release_cache_v2", "romsnquery_release_cache_v4"];
+  const themeStorageKey = "nextos_docs_theme";
+  const langStorageKey = "nextos_docs_lang";
+  const cacheStorageKey = "nextos_release_cache";
+  const legacyCacheKeys = ["romsnquery_release_cache_v1", "romsnquery_release_cache_v2", "romsnquery_release_cache_v4", "romsnquery_release_cache_v5"];
   const FALLBACK_URL = "data/latest.json";
 
-  // Purge legacy cache entries on v5 load so stale metadata never resurrects.
+  // Purge legacy cache entries so stale metadata never resurrects.
   try {
     legacyCacheKeys.forEach(function (legacyKey) {
       window.localStorage.removeItem(legacyKey);
@@ -168,73 +169,520 @@
     });
   }
 
-  // Locale tagline preview (EN / Urdu RTL / Chinese)
-  const localeCopy = {
-    en: "Calm, verified Android updates ready for everyday devices.",
-    ur: "روزمرہ ڈیوائسز کے لیے پرسکون اور تصدیق شدہ اینڈرائیڈ اپ ڈیٹس۔",
-    zh: "为日常设备打造的安静、可验证的 Android 系统更新体验。",
+  // Full EN / Urdu (RTL) / Chinese localization engine (safe textContent only)
+  const i18n = {
+    en: {
+      page_title: "NextOS — Prism Glass Updates",
+      nav_telemetry: "Telemetry",
+      nav_channels: "Channels",
+      nav_integrity: "Integrity",
+      nav_history: "History",
+      nav_access: "Beta & Studio",
+      nav_faq: "FAQ",
+      hero_title_a: "Updates built for",
+      hero_title_b: "clarity & trust.",
+      hero_lead: "NextOS delivers verified Android system packages with PAT-free public downloads, SHA-256 checksum validation, live staged rollout waves, 30% battery safety gating, offline history, and full English, Urdu (RTL), and Chinese interfaces.",
+      hero_dl_btn: "Download APK / Bundle",
+      hero_compare_btn: "Compare Channels",
+      jump_label: "Jump to:",
+      locale_tagline: "Calm, verified Android updates ready for everyday devices.",
+      hero_card_sub: "Prism Glass Release Engine",
+      mascot_caption: "Voxel Guardian checks every download before install — zero tracking, zero exposed secrets.",
+      telemetry_eyebrow: "Release Telemetry",
+      telemetry_title: "Verified downloads & estimated adoption",
+      refresh_btn: "Refresh Live Data",
+      metric_tag: "Latest Tag",
+      metric_date: "Published Date",
+      metric_size: "Asset Size",
+      metric_downloads: "Verified Download Totals",
+      integrity_box_title: "Integrity & Rollout Estimate",
+      strict_gate_badge: "Strict Gate",
+      sha_label: "SHA-256 Checksum",
+      copy_btn: "Copy",
+      adoption_label: "Estimated Rollout / Adoption",
+      notes_title: "Release Notes",
+      all_versions_link: "All versions",
+      assets_title: "Downloadable Assets",
+      assets_sub: "Per-asset verified download count, size, and SHA-256 checksum status.",
+      pat_free_badge: "PAT-Free Public Reads",
+      channels_eyebrow: "Channel Comparison",
+      channels_title: "Choose how fast you receive updates",
+      channels_sub: "Switch tracks below to inspect eligibility, staged rollout waves, and Closed Beta access stages.",
+      ch_stable: "Stable",
+      ch_early: "Early Access",
+      ch_beta: "Closed Beta",
+      table_title: "Side-by-Side Overview",
+      th_feature: "Feature",
+      td_access: "Access",
+      td_public: "Public",
+      td_optin: "Menu Opt-in",
+      td_gated: "Open CB / Gated",
+      td_pat: "PAT Required",
+      td_no: "No",
+      td_no_public: "No (public read)",
+      td_sha: "SHA-256 Gate",
+      td_enforced: "Enforced",
+      td_battery: "Battery Check",
+      td_waves: "Rollout Waves",
+      td_full_staged: "Full / Staged",
+      td_preview_wave: "Preview wave",
+      td_tester_wave: "Tester wave",
+      safety_eyebrow: "Safety & Integrity Guide",
+      safety_title: "Four gates protect every update",
+      safety_sub: "Every package is checked automatically before flashing so corrupted or unsafe downloads are stopped early.",
+      gate1_title: "1. SHA-256 Digest",
+      gate1_desc: "Matches the package hash against published release metadata and blocks mismatches before export or install.",
+      gate2_title: "2. 30% Battery Floor",
+      gate2_desc: "Blocks risky install prompts when charge drops below 30% to prevent power loss during partition updates.",
+      gate3_title: "3. Offline History",
+      gate3_desc: "Locally cached release records stay readable offline or during API rate limits without losing past milestones.",
+      gate4_title: "4. Zero-Leak Separation",
+      gate4_desc: "Public downloads need zero tokens. Admin writes and diagnostics stay strictly locked behind build-provisioned authentication.",
+      history_eyebrow: "Offline History Preview",
+      history_title: "Recent milestones & snapshots",
+      history_sub: "Populated automatically from public GitHub Releases with a safe local fallback when offline.",
+      gallery_eyebrow: "UI Showcase Gallery",
+      gallery_title: "Crafted Prism Glass surfaces",
+      gallery_sub: "High-contrast light and dark modes with localized Space Grotesk, Inter, Noto Nastaliq Urdu, and Noto Sans SC typography.",
+      gal1_title: "System Update Hub",
+      gal1_desc: "Clear status hierarchy, live staged wave progress, and instant language switching.",
+      gal2_title: "Channel Lifecycle",
+      gal2_desc: "Stable by default, optional Early Access, and Open or Gated Closed Beta control.",
+      gal3_title: "History & Safety",
+      gal3_desc: "Offline-ready timeline paired with SHA-256 verification and 30% battery safety.",
+      handbook_title: "Four-Block Safety Handbook",
+      hb1_title: "Status & Active Track",
+      hb1_desc: "Stable is active by default with zero login required. Switch to Early Access or Closed Beta whenever published.",
+      hb2_title: "Device & Region Match",
+      hb2_desc: "Confirm device alias and region settings, plus live staged rollout batch percentages and next-wave schedule ETAs.",
+      hb3_title: "30% Battery & SHA-256",
+      hb3_desc: "One unified safety panel enforces charge level >= 30%, HTTPS-only redirects, and strict 64-character SHA-256 verification.",
+      hb4_title: "Downloads & History",
+      hb4_desc: "Pause, resume, verify local ZIPs, inspect release notes, and browse offline cached history even when rate-limited.",
+      access_eyebrow: "Server-Proxied Gateway",
+      access_title: "Closed Beta & Developer Studio",
+      access_sub: "Public OTA telemetry above is strictly read-only. Closed Beta applications and Developer Mode writes verify through your Cloudflare Worker proxy so zero secrets or passcodes exist in browser code.",
+      proxy_title: "Proxy Endpoint Settings (Non-Secret)",
+      proxy_sub: "Optional public Cloudflare Worker URL and Cloudflare Turnstile Site Key. Secret keys stay strictly in Worker / GitHub Repository Secrets.",
+      disconnect_btn: "Disconnect Proxy",
+      proxy_origin_label: "Worker Proxy Origin (HTTPS)",
+      turnstile_label: "Cloudflare Turnstile Site Key (Public)",
+      connect_proxy_btn: "Connect Proxy & Load Bot Check",
+      beta_title: "Closed Beta Application",
+      beta_sub: "Input-validated, rate-limited, and bot-protected before reaching server workflow dispatch.",
+      beta_device_label: "Device Codename *",
+      beta_region_label: "Region Code *",
+      beta_build_label: "Current Build",
+      beta_handle_label: "Tester Handle *",
+      beta_email_label: "Optional Email (or use Tester Handle above)",
+      beta_note_label: "Testing Notes (Optional)",
+      beta_consent: "I understand Closed Beta builds are pre-release and verified by SHA-256 before flashing.",
+      beta_submit_btn: "Submit Closed Beta Request",
+      dev_title: "Developer Mode (Server Auth)",
+      dev_sub: "Passcode is hashed and verified strictly inside Cloudflare Worker Secrets. Session lives in memory only.",
+      dev_passcode_label: "Private Developer Passcode",
+      dev_login_btn: "Verify via Worker Proxy",
+      dev_lock_btn: "Lock Session",
+      faq_eyebrow: "FAQ",
+      faq_title: "Common questions",
+      faq_sub: "Quick answers on privacy, downloads, channels, and verification.",
+      faq1_q: "Do I need a token or login to check and download updates?",
+      faq1_a: "No. Public update checks and package downloads are completely PAT-free. Tokens are restricted strictly to authenticated maintainer write operations inside the locked Developer Studio.",
+      faq2_q: "What is the difference between Verified Download Totals and Estimated Adoption?",
+      faq2_a: "Verified Download Totals are exact cumulative counts summed from public GitHub Releases assets. Estimated Rollout / Adoption is explicitly labeled as an estimate — NextOS never collects live active-user telemetry.",
+      faq3_q: "How does the 30% battery check and SHA-256 gate keep my phone safe?",
+      faq3_a: "Before installing, the app checks that battery charge is at least 30%, enforces HTTPS-only redirects, and verifies every package with a matching SHA-256 digest.",
+      faq4_q: "Which languages and display directions are supported?",
+      faq4_a: "Both the Android app and this release portal support English, Urdu (full right-to-left layout), and Simplified Chinese, plus monospace formatting for checksums.",
+      footer_brand: "Prism Glass verified release portal",
+      footer_meta: "Static GitHub Pages · Zero secrets · Zero tracking",
+    },
+    ur: {
+      page_title: "NextOS — پرزم گلاس اپ ڈیٹس",
+      nav_telemetry: "اعداد و شمار",
+      nav_channels: "چینلز",
+      nav_integrity: "تحفظ",
+      nav_history: "تاریخچہ",
+      nav_access: "بیٹا اور اسٹوڈیو",
+      nav_faq: "سوالات",
+      hero_title_a: "ایسی اپ ڈیٹس جن میں ہو",
+      hero_title_b: "وضاحت اور بھروسہ۔",
+      hero_lead: "NextOS تصدیق شدہ اینڈرائیڈ سسٹم پیکجز فراہم کرتا ہے جن میں بغیر ٹوکن پبلک ڈاؤن لوڈز، SHA-256 تصدیق، لائیو مرحلہ وار بیچ معلومات، 30% بیٹری حفاظتی گیٹ، آف لائن تاریخچہ، اور مکمل انگریزی، اردو (RTL)، اور چینی زبان کی سہولت شامل ہے۔",
+      hero_dl_btn: "APK / بنڈل ڈاؤن لوڈ کریں",
+      hero_compare_btn: "چینلز کا موازنہ",
+      jump_label: "فوری جائیں:",
+      locale_tagline: "روزمرہ ڈیوائسز کے لیے پرسکون اور تصدیق شدہ اینڈرائیڈ اپ ڈیٹس۔",
+      hero_card_sub: "پرزم گلاس ریلیز انجن",
+      mascot_caption: "ووکسل گارڈین ہر ڈاؤن لوڈ کی انسٹال سے پہلے تصدیق کرتا ہے — صفر ٹریکنگ، صفر خفیہ ڈیٹا۔",
+      telemetry_eyebrow: "ریلیز ٹیلی میٹری",
+      telemetry_title: "تصدیق شدہ ڈاؤن لوڈز اور متوقع استعمال",
+      refresh_btn: "لائیو ڈیٹا تازہ کریں",
+      metric_tag: "تازہ ترین ورژن",
+      metric_date: "تاریخ اشاعت",
+      metric_size: "فائل سائز",
+      metric_downloads: "کل تصدیق شدہ ڈاؤن لوڈز",
+      integrity_box_title: "سالمیت اور رول آؤٹ کا اندازہ",
+      strict_gate_badge: "سخت حفاظتی گیٹ",
+      sha_label: "SHA-256 چیک سم",
+      copy_btn: "کاپی کریں",
+      adoption_label: "متوقع رول آؤٹ / استعمال",
+      notes_title: "ریلیز نوٹس",
+      all_versions_link: "تمام ورژنز",
+      assets_title: "ڈاؤن لوڈ کے قابل فائلیں",
+      assets_sub: "ہر فائل کے تصدیق شدہ ڈاؤن لوڈز، سائز اور SHA-256 کی صورتحال۔",
+      pat_free_badge: "بغیر ٹوکن پبلک رسائی",
+      channels_eyebrow: "چینل موازنہ",
+      channels_title: "اپنی رفتار سے اپ ڈیٹس منتخب کریں",
+      channels_sub: "اہلیت، مرحلہ وار بیچز اور کلوزڈ بیٹا رسائی دیکھنے کے لیے چینل بدلیں۔",
+      ch_stable: "اسٹیبل",
+      ch_early: "ارلی ایکسیس",
+      ch_beta: "کلوزڈ بیٹا",
+      table_title: "مختصر موازنہ",
+      th_feature: "خصوصیت",
+      td_access: "رسائی",
+      td_public: "عوامی",
+      td_optin: "مینو سے انتخاب",
+      td_gated: "اوپن یا درخواست کے ساتھ",
+      td_pat: "ٹوکن کی ضرورت",
+      td_no: "نہیں",
+      td_no_public: "نہیں (عوامی مطالعہ)",
+      td_sha: "SHA-256 تصدیق",
+      td_enforced: "لازمی",
+      td_battery: "بیٹری چیک",
+      td_waves: "رول آؤٹ مراحل",
+      td_full_staged: "مکمل / مرحلہ وار",
+      td_preview_wave: "پری ویو بیچ",
+      td_tester_wave: "ٹیسٹر بیچ",
+      safety_eyebrow: "حفاظتی رہنما",
+      safety_title: "چار حفاظتی گیٹس ہر اپ ڈیٹ کو محفوظ رکھتے ہیں",
+      safety_sub: "ہر پیکج انسٹال سے پہلے خودکار جانچ سے گزرتا ہے تاکہ خراب یا غیر محفوظ فائلیں روکی جا سکیں۔",
+      gate1_title: "1. SHA-256 تصدیق",
+      gate1_desc: "پیکج کے ہیش کا شائع شدہ میٹا ڈیٹا سے موازنہ کرتا ہے اور غلطی کی صورت میں انسٹال روک دیتا ہے۔",
+      gate2_title: "2. 30% بیٹری حد",
+      gate2_desc: "بیٹری 30% سے کم ہونے پر انسٹال پرامپٹ روک دیتا ہے تاکہ اپ ڈیٹ کے دوران فون بند نہ ہو۔",
+      gate3_title: "3. آف لائن تاریخچہ",
+      gate3_desc: "انٹرنیٹ نہ ہونے یا API کی حد پوری ہونے پر بھی محفوظ شدہ ریلیز ریکارڈ نظر آتے ہیں۔",
+      gate4_title: "4. صفر راز علیحدگی",
+      gate4_desc: "عوامی ڈاؤن لوڈز کے لیے کسی ٹوکن کی ضرورت نہیں۔ ایڈمن کارروائیاں محفوظ تصدیق کے پیچھے بند رہتی ہیں۔",
+      history_eyebrow: "آف لائن تاریخچہ",
+      history_title: "حالیہ ریلیز سنگِ میل",
+      history_sub: "عوامی GitHub Releases سے خودکار لوڈ ہوتا ہے اور آف لائن ہونے پر محفوظ کاپی دکھاتا ہے۔",
+      gallery_eyebrow: "یو آئی جھلک",
+      gallery_title: "پرزم گلاس انٹرفیس",
+      gallery_sub: "ڈارک اور لائٹ تھیمز کے ساتھ اردو، انگریزی اور چینی فونٹس کی خوبصورت ترتیب۔",
+      gal1_title: "سسٹم اپ ڈیٹ حب",
+      gal1_desc: "واضح صورتحال، لائیو مرحلہ وار بیچ پیش رفت، اور فوری زبان تبدیلی۔",
+      gal2_title: "چینل لائف سائیکل",
+      gal2_desc: "پہلے سے اسٹیبل، اختیاری ارلی ایکسیس، اور کنٹرولڈ کلوزڈ بیٹا۔",
+      gal3_title: "تاریخچہ اور تحفظ",
+      gal3_desc: "آف لائن ٹائم لائن، SHA-256 تصدیق اور 30% بیٹری تحفظ۔",
+      handbook_title: "چار حصوں کی حفاظتی گائیڈ",
+      hb1_title: "صورتحال اور فعال چینل",
+      hb1_desc: "اسٹیبل چینل بغیر لاگ ان پہلے سے فعال ہوتا ہے۔ دستیاب ہونے پر ارلی ایکسیس یا بیٹا میں منتقل ہوں۔",
+      hb2_title: "ڈیوائس اور علاقہ مطابقت",
+      hb2_desc: "ڈیوائس کوڈ، علاقہ، لائیو رول آؤٹ بیچ فیصد اور اگلے بیچ کا متوقع وقت دیکھیں۔",
+      hb3_title: "30% بیٹری اور SHA-256",
+      hb3_desc: "یکساں حفاظتی پینل 30% بیٹری، صرف HTTPS روابط اور مکمل SHA-256 چیک کو لازمی بناتا ہے۔",
+      hb4_title: "ڈاؤن لوڈز اور تاریخچہ",
+      hb4_desc: "فائل روکیں، دوبارہ شروع کریں، مقامی ZIP کی تصدیق کریں اور آف لائن تاریخچہ دیکھیں۔",
+      access_eyebrow: "سرور پراکسی گیٹ وے",
+      access_title: "کلوزڈ بیٹا اور ڈویلپر اسٹوڈیو",
+      access_sub: "اوپر دی گئی عوامی معلومات صرف مطالعے کے لیے ہیں۔ بیٹا درخواستیں اور ڈویلپر تصدیق آپ کی Cloudflare Worker پراکسی سے گزرتی ہے۔",
+      proxy_title: "پراکسی سیٹنگز (غیر خفیہ)",
+      proxy_sub: "اختیاری Worker URL اور Turnstile Site Key۔ تمام خفیہ چابیاں صرف سرور سیکرٹس میں رہتی ہیں۔",
+      disconnect_btn: "پراکسی منقطع کریں",
+      proxy_origin_label: "Worker پراکسی URL (HTTPS)",
+      turnstile_label: "Cloudflare Turnstile سائٹ کی",
+      connect_proxy_btn: "پراکسی جوڑیں اور چیک لوڈ کریں",
+      beta_title: "کلوزڈ بیٹا درخواست",
+      beta_sub: "سرور پر بھیجنے سے پہلے ان پٹ چیک، ریٹ لیمٹ اور بوٹ تحفظ لاگو ہوتا ہے۔",
+      beta_device_label: "ڈیوائس کوڈ *",
+      beta_region_label: "علاقہ کوڈ *",
+      beta_build_label: "موجودہ بلڈ",
+      beta_handle_label: "ٹیسٹر ہینڈل *",
+      beta_email_label: "اختیاری ای میل (یا اوپر ہینڈل لکھیں)",
+      beta_note_label: "ٹیسٹنگ نوٹس (اختیاری)",
+      beta_consent: "میں سمجھتا ہوں کہ کلوزڈ بیٹا پری ریلیز بلڈز ہیں اور انسٹال سے پہلے SHA-256 تصدیق ہوتی ہے۔",
+      beta_submit_btn: "کلوزڈ بیٹا درخواست جمع کریں",
+      dev_title: "ڈویلپر موڈ (سرور تصدیق)",
+      dev_sub: "پاس کوڈ صرف سرور سیکرٹس میں تصدیق ہوتا ہے۔ سیشن صرف میموری میں رہتا ہے۔",
+      dev_passcode_label: "نجی ڈویلپر پاس کوڈ",
+      dev_login_btn: "پراکسی کے ذریعے تصدیق",
+      dev_lock_btn: "سیشن لاک کریں",
+      faq_eyebrow: "عام سوالات",
+      faq_title: "اکثر پوچھے جانے والے سوالات",
+      faq_sub: "رازداری، ڈاؤن لوڈز، چینلز اور تصدیق کے بارے میں مختصر جوابات۔",
+      faq1_q: "کیا اپ ڈیٹس چیک اور ڈاؤن لوڈ کرنے کے لیے ٹوکن یا لاگ ان ضروری ہے؟",
+      faq1_a: "نہیں۔ تمام عوامی اپ ڈیٹ چیکس اور ڈاؤن لوڈز مکمل طور پر بغیر ٹوکن ہیں۔",
+      faq2_q: "تصدیق شدہ ڈاؤن لوڈز اور متوقع استعمال میں کیا فرق ہے؟",
+      faq2_a: "تصدیق شدہ ڈاؤن لوڈز عوامی GitHub Releases کی اصل گنتی ہیں، جبکہ رول آؤٹ فیصد صرف تخمینہ ہے۔ صارفین کی لائیو ٹریکنگ نہیں کی جاتی۔",
+      faq3_q: "30% بیٹری اور SHA-256 چیک فون کو کیسے محفوظ رکھتے ہیں؟",
+      faq3_a: "انسٹال سے پہلے ایپ کم از کم 30% بیٹری، صرف HTTPS روابط اور مکمل SHA-256 ہیش کی تصدیق کرتی ہے۔",
+      faq4_q: "کون سی زبانیں دستیاب ہیں؟",
+      faq4_a: "اینڈرائیڈ ایپ اور یہ ویب پورٹل دونوں انگریزی، اردو (مکمل RTL لے آؤٹ) اور چینی زبان کی حمایت کرتے ہیں۔",
+      footer_brand: "پرزم گلاس تصدیق شدہ ریلیز پورٹل",
+      footer_meta: "اسٹیٹک GitHub Pages · صفر خفیہ ڈیٹا · صفر ٹریکنگ",
+    },
+    zh: {
+      page_title: "NextOS — 棱镜玻璃系统更新",
+      nav_telemetry: "统计数据",
+      nav_channels: "更新通道",
+      nav_integrity: "安全校验",
+      nav_history: "历史记录",
+      nav_access: "内测与工作室",
+      nav_faq: "常见问题",
+      hero_title_a: "专为清晰与信任打造的",
+      hero_title_b: "系统更新体验。",
+      hero_lead: "NextOS 提供经过验证的 Android 系统包，支持免 Token 公开下载、SHA-256 校验、实时分批推送进度、30% 电量安全保护、离线更新历史，以及完整的英文、乌尔都语（RTL）和中文界面。",
+      hero_dl_btn: "下载 APK / 更新包",
+      hero_compare_btn: "对比更新通道",
+      jump_label: "快速跳转：",
+      locale_tagline: "为日常设备打造的安静、可验证的 Android 系统更新体验。",
+      hero_card_sub: "棱镜玻璃发布引擎",
+      mascot_caption: "方块守卫在每次安装前校验下载完整性 — 零追踪、零密钥泄露。",
+      telemetry_eyebrow: "发布统计",
+      telemetry_title: "已验证下载量与预估覆盖率",
+      refresh_btn: "刷新实时数据",
+      metric_tag: "最新标签",
+      metric_date: "发布日期",
+      metric_size: "文件大小",
+      metric_downloads: "已验证总下载量",
+      integrity_box_title: "完整性与推送预估",
+      strict_gate_badge: "严格校验",
+      sha_label: "SHA-256 校验值",
+      copy_btn: "复制",
+      adoption_label: "预估推送 / 覆盖率",
+      notes_title: "更新说明",
+      all_versions_link: "全部版本",
+      assets_title: "可下载文件",
+      assets_sub: "每个安装包显示已验证下载次数、文件大小及 SHA-256 状态。",
+      pat_free_badge: "免 Token 公开读取",
+      channels_eyebrow: "通道对比",
+      channels_title: "选择适合你的更新节奏",
+      channels_sub: "切换下方通道以查看参与资格、分批推送波次及内测阶段。",
+      ch_stable: "正式版",
+      ch_early: "抢先体验",
+      ch_beta: "封闭内测",
+      table_title: "对比总览",
+      th_feature: "特性",
+      td_access: "获取方式",
+      td_public: "公开",
+      td_optin: "菜单切换",
+      td_gated: "开放内测 / 审批",
+      td_pat: "需要 Token",
+      td_no: "不需要",
+      td_no_public: "不需要（公开读取）",
+      td_sha: "SHA-256 校验",
+      td_enforced: "强制执行",
+      td_battery: "电量检查",
+      td_waves: "推送方式",
+      td_full_staged: "全量 / 分批",
+      td_preview_wave: "预览波次",
+      td_tester_wave: "测试波次",
+      safety_eyebrow: "安全与完整性指南",
+      safety_title: "四重安全防线保护每次更新",
+      safety_sub: "每个更新包在安装前均自动校验，提前拦截损坏或不安全的下载。",
+      gate1_title: "1. SHA-256 摘要校验",
+      gate1_desc: "将安装包哈希与官方发布元数据比对，不匹配时立即拦截导出或安装。",
+      gate2_title: "2. 30% 电量下限",
+      gate2_desc: "当电量低于 30% 时阻止安装提示，防止刷写分区期间意外断电。",
+      gate3_title: "3. 离线历史记录",
+      gate3_desc: "本地缓存的发布记录在离线或接口限流时仍可随时浏览。",
+      gate4_title: "4. 零泄露权限隔离",
+      gate4_desc: "公开下载无需任何密钥。管理写入与诊断功能严格锁定在安全认证之后。",
+      history_eyebrow: "离线历史预览",
+      history_title: "近期版本里程碑",
+      history_sub: "自动从公开 GitHub Releases 拉取，离线时平滑回退至本地快照。",
+      gallery_eyebrow: "界面展示",
+      gallery_title: "精致的棱镜玻璃界面",
+      gallery_sub: "高对比度深浅色主题，搭配 Space Grotesk、Inter、Noto Nastaliq Urdu 与 Noto Sans SC 字体。",
+      gal1_title: "系统更新中心",
+      gal1_desc: "清晰的状态层级、实时分批推送进度与即时语言切换。",
+      gal2_title: "通道生命周期",
+      gal2_desc: "默认正式版，按需开启抢先体验或封闭内测。",
+      gal3_title: "历史与安全",
+      gal3_desc: "离线时间轴结合 SHA-256 校验与 30% 电量保护。",
+      handbook_title: "四模块安全手册",
+      hb1_title: "状态与当前通道",
+      hb1_desc: "正式版默认启用，无需登录即可检查和下载更新。",
+      hb2_title: "设备与地区匹配",
+      hb2_desc: "核对设备代号与地区设置，并实时查看当前分批推送比例与下一波时间。",
+      hb3_title: "30% 电量与 SHA-256",
+      hb3_desc: "统一安全面板强制校验电量 >= 30%、仅 HTTPS 重定向及完整 SHA-256。",
+      hb4_title: "下载管理与历史",
+      hb4_desc: "支持暂停、断点续传、校验本地 ZIP 以及离线查阅更新说明。",
+      access_eyebrow: "服务端代理网关",
+      access_title: "封闭内测与开发者工作室",
+      access_sub: "上方公开数据严格只读。内测申请与开发者验证通过 Cloudflare Worker 代理执行，浏览器中绝不包含任何密钥。",
+      proxy_title: "代理端点设置（无密钥）",
+      proxy_sub: "可选填入公开 Worker URL 与 Turnstile Site Key。密钥严格保存在服务端。",
+      disconnect_btn: "断开代理",
+      proxy_origin_label: "Worker 代理地址 (HTTPS)",
+      turnstile_label: "Cloudflare Turnstile 站点密钥",
+      connect_proxy_btn: "连接代理并加载验证",
+      beta_title: "封闭内测申请",
+      beta_sub: "提交前经过严格格式校验、限流与人机验证保护。",
+      beta_device_label: "设备代号 *",
+      beta_region_label: "地区代码 *",
+      beta_build_label: "当前版本号",
+      beta_handle_label: "测试者标识 *",
+      beta_email_label: "可选邮箱（或使用上方测试者标识）",
+      beta_note_label: "测试备注（可选）",
+      beta_consent: "我了解封闭内测属于预发布版本，安装前会经过 SHA-256 校验。",
+      beta_submit_btn: "提交内测申请",
+      dev_title: "开发者模式（服务端验证）",
+      dev_sub: "口令仅在 Cloudflare Worker Secrets 中校验，会话仅存于内存。",
+      dev_passcode_label: "私有开发者口令",
+      dev_login_btn: "通过代理验证",
+      dev_lock_btn: "锁定会话",
+      faq_eyebrow: "常见问题",
+      faq_title: "快速解答",
+      faq_sub: "关于隐私、下载、更新通道与安全校验的常见疑问。",
+      faq1_q: "检查和下载更新需要 Token 或登录吗？",
+      faq1_a: "不需要。公开更新检查与下载完全免 Token。",
+      faq2_q: "已验证下载量与预估覆盖率有什么区别？",
+      faq2_a: "已验证下载量直接统计自 GitHub Releases；覆盖率仅为估算值，NextOS 绝不收集活跃用户隐私。",
+      faq3_q: "30% 电量检查与 SHA-256 如何保护手机？",
+      faq3_a: "安装前应用会强制核验电量不低于 30%、仅允许 HTTPS 链接并校验完整 SHA-256 摘要。",
+      faq4_q: "支持哪些语言和排版方向？",
+      faq4_a: "Android 应用与本门户均完整支持英文、乌尔都语（全页 RTL）和简体中文。",
+      footer_brand: "棱镜玻璃已验证发布门户",
+      footer_meta: "静态 GitHub Pages · 零密钥 · 零追踪",
+    },
   };
+
+  let activeLang = "en";
   const localeBtns = document.querySelectorAll(".locale-btn");
+  const navLangSelect = document.getElementById("navLangSelect");
   const localeTagline = document.getElementById("localeTagline");
-  localeBtns.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      const lang = btn.getAttribute("data-lang") || "en";
-      localeBtns.forEach(function (other) {
-        other.setAttribute("aria-pressed", String(other === btn));
-      });
-      if (localeTagline) {
-        localeTagline.setAttribute("data-locale", lang);
-        localeTagline.textContent = localeCopy[lang] || localeCopy.en;
-      }
-    });
-  });
 
-  // Interactive Channel Comparison tabs
+  // Interactive Channel Comparison tabs (localized per active language)
   const channelData = {
-    stable: {
-      badge: "Default Track",
-      badgeClass: "badge badge-emerald",
-      title: "Stable Channel",
-      desc: "Recommended for everyday phones. Verified public releases with automatic SHA-256 checksum checks and 30% battery safety gating.",
-      items: [
-        "No sign-up, token, or application required",
-        "HTTPS delivery with strict SHA-256 digest gate",
-        "Offline release history preserved automatically",
-        "Clear pause/halt safety messaging whenever needed",
-      ],
+    en: {
+      stable: {
+        badge: "Default Track",
+        badgeClass: "badge badge-emerald",
+        title: "Stable Channel",
+        desc: "Recommended for everyday phones. Verified public releases with automatic SHA-256 checksum checks and 30% battery safety gating.",
+        items: [
+          "No sign-up, token, or application required",
+          "HTTPS delivery with strict SHA-256 digest gate",
+          "Live staged batch percentage & next wave schedule",
+          "Offline release history preserved automatically",
+        ],
+      },
+      early: {
+        badge: "Opt-In Preview",
+        badgeClass: "badge badge-cyan",
+        title: "Early Access Channel",
+        desc: "Try upcoming verified features ahead of broad rollout. Unlocks right from the overflow menu when published for your device and region.",
+        items: [
+          "Direct one-tap opt-in from the User Portal menu",
+          "Zero application form required to participate",
+          "Identical SHA-256 and 30% battery protection",
+          "Switch back to Stable anytime in one tap",
+        ],
+      },
+      beta: {
+        badge: "Open CB or Gated",
+        badgeClass: "badge badge-indigo",
+        title: "Closed Beta Channel",
+        desc: "Flexible preview track supporting both Open CB (direct tester access) and Application-Gated rounds managed by maintainers.",
+        items: [
+          "Configurable in-app Beta application form",
+          "Clear 4-stage lifecycle: Pending, Approved, Rejected, Revoked",
+          "Public reads remain PAT-free even for gated rounds",
+          "Maintainer reviews stay strictly inside locked Developer Mode",
+        ],
+      },
     },
-    early: {
-      badge: "Opt-In Preview",
-      badgeClass: "badge badge-cyan",
-      title: "Early Access Channel",
-      desc: "Try upcoming verified features ahead of broad rollout. Unlocks right from the overflow menu when published for your device and region.",
-      items: [
-        "Direct one-tap opt-in from the User Portal menu",
-        "Zero application form required to participate",
-        "Identical SHA-256 and 30% battery protection",
-        "Switch back to Stable anytime in one tap",
-      ],
+    ur: {
+      stable: {
+        badge: "بنیادی چینل",
+        badgeClass: "badge badge-emerald",
+        title: "اسٹیبل چینل",
+        desc: "روزمرہ فونز کے لیے بہترین۔ خودکار SHA-256 تصدیق اور 30% بیٹری حفاظتی گیٹ کے ساتھ تصدیق شدہ عوامی ریلیزز۔",
+        items: [
+          "کسی لاگ ان، ٹوکن یا درخواست کی ضرورت نہیں",
+          "سخت SHA-256 تصدیق کے ساتھ HTTPS ڈاؤن لوڈ",
+          "لائیو مرحلہ وار بیچ فیصد اور اگلے بیچ کا وقت",
+          "آف لائن ریلیز تاریخچہ خودکار محفوظ رہتا ہے",
+        ],
+      },
+      early: {
+        badge: "پری ویو چینل",
+        badgeClass: "badge badge-cyan",
+        title: "ارلی ایکسیس چینل",
+        desc: "وسیع رول آؤٹ سے پہلے نئی تصدیق شدہ خصوصیات آزمائیں۔ دستیاب ہونے پر مینو سے ایک کلک میں شامل ہوں۔",
+        items: [
+          "یوزر پورٹل مینو سے فوری شمولیت",
+          "کوئی درخواست فارم درکار نہیں",
+          "وہی SHA-256 اور 30% بیٹری تحفظ",
+          "کسی بھی وقت اسٹیبل پر واپس جائیں",
+        ],
+      },
+      beta: {
+        badge: "اوپن یا محدود",
+        badgeClass: "badge badge-indigo",
+        title: "کلوزڈ بیٹا چینل",
+        desc: "لچکدار پری ویو ٹریک جو اوپن اور درخواست پر مبنی دونوں مراحل کی حمایت کرتا ہے۔",
+        items: [
+          "ایپ میں قابلِ ترتیب بیٹا درخواست فارم",
+          "واضح 4 مراحل: زیرِ التوا، منظور، مسترد، منسوخ",
+          "عوامی مطالعہ ہمیشہ بغیر ٹوکن رہتا ہے",
+          "جائزے صرف لاک شدہ ڈویلپر موڈ میں ہوتے ہیں",
+        ],
+      },
     },
-    beta: {
-      badge: "Open CB or Gated",
-      badgeClass: "badge badge-indigo",
-      title: "Closed Beta Channel",
-      desc: "Flexible preview track supporting both Open CB (direct tester access) and Application-Gated rounds managed by maintainers.",
-      items: [
-        "Configurable in-app Beta application form",
-        "Clear 4-stage lifecycle: Pending, Approved, Rejected, Revoked",
-        "Public reads remain PAT-free even for gated rounds",
-        "Maintainer reviews stay strictly inside locked Admin Mode",
-      ],
+    zh: {
+      stable: {
+        badge: "默认通道",
+        badgeClass: "badge badge-emerald",
+        title: "正式版通道",
+        desc: "适合日常主力机使用。默认启用自动 SHA-256 校验与 30% 电量安全门禁。",
+        items: [
+          "无需注册、Token 或提交申请",
+          "仅通过 HTTPS 分发并强制校验 SHA-256",
+          "实时显示分批推送比例与下一波计划时间",
+          "自动保留离线更新历史记录",
+        ],
+      },
+      early: {
+        badge: "自选预览",
+        badgeClass: "badge badge-cyan",
+        title: "抢先体验通道",
+        desc: "在全面推送前抢先体验已验证的新功能，发布后可从菜单一键加入。",
+        items: [
+          "在用户门户菜单中一键切换",
+          "无需填写任何申请表单",
+          "享有相同的 SHA-256 与 30% 电量保护",
+          "可随时一键切回正式版",
+        ],
+      },
+      beta: {
+        badge: "开放或审批",
+        badgeClass: "badge badge-indigo",
+        title: "封闭内测通道",
+        desc: "同时支持开放内测（直接加入）与审批制内测轮次。",
+        items: [
+          "内置可配置的内测申请表单",
+          "清晰四状态：待审核、已通过、已拒绝、已撤销",
+          "公开读取始终免 Token",
+          "审核操作仅限受保护的开发者模式",
+        ],
+      },
     },
   };
 
+  let activeChannel = "stable";
   const channelTabs = document.querySelectorAll(".channel-tab");
   const channelPanel = document.getElementById("channelDetailPanel");
   const channelChecklist = document.getElementById("channelChecklist");
 
   function renderChannel(key) {
-    const info = channelData[key] || channelData.stable;
+    activeChannel = key;
+    const langPack = channelData[activeLang] || channelData.en;
+    const info = langPack[key] || langPack.stable;
     const badgeEl = document.getElementById("channelBadge");
     if (badgeEl) {
       badgeEl.className = info.badgeClass;
@@ -256,7 +704,57 @@
     }
   }
 
-  renderChannel("stable");
+  function applyLanguage(lang) {
+    const valid = i18n[lang] ? lang : "en";
+    activeLang = valid;
+    const dict = i18n[valid];
+
+    root.setAttribute("lang", valid);
+    root.setAttribute("dir", valid === "ur" ? "rtl" : "ltr");
+    if (dict.page_title) document.title = dict.page_title;
+
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      const key = el.getAttribute("data-i18n");
+      if (key && Object.prototype.hasOwnProperty.call(dict, key)) {
+        el.textContent = dict[key];
+      }
+    });
+
+    localeBtns.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-lang") === valid));
+    });
+    if (navLangSelect) navLangSelect.value = valid;
+    if (localeTagline) localeTagline.setAttribute("data-locale", valid);
+
+    renderChannel(activeChannel);
+
+    try {
+      window.localStorage.setItem(langStorageKey, valid);
+    } catch (_) {
+      // Ignore storage access errors.
+    }
+  }
+
+  localeBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      applyLanguage(btn.getAttribute("data-lang") || "en");
+    });
+  });
+  if (navLangSelect) {
+    navLangSelect.addEventListener("change", function () {
+      applyLanguage(navLangSelect.value || "en");
+    });
+  }
+
+  let initialLang = "en";
+  try {
+    const savedLang = window.localStorage.getItem(langStorageKey);
+    if (savedLang && i18n[savedLang]) initialLang = savedLang;
+  } catch (_) {
+    // Ignore storage access errors.
+  }
+  applyLanguage(initialLang);
+
   channelTabs.forEach(function (tab) {
     tab.addEventListener("click", function () {
       const key = tab.getAttribute("data-channel") || "stable";
@@ -351,7 +849,7 @@
     const isLive = payload.data_source === "github_releases_live";
     const isCachedStorage = payload.data_source === "browser_cache";
 
-    const tag = latest.tag_name || "1.2.0-canary.2";
+    const tag = latest.tag_name || "1.2.0-canary.3";
     const channel = latest.channel || "Stable";
     const publishedText = formatDate(latest.published_at);
     const totalDownloads = typeof latest.total_downloads === "number" ? latest.total_downloads : null;
@@ -545,7 +1043,7 @@
           const card = makeEl("article", "glass-panel interactive-glass history-item");
           const top = makeEl("div", "history-row");
           const head = makeEl("div", "history-head");
-          head.appendChild(makeEl("h3", "mono", item.tag_name || "1.2.0-canary.2"));
+          head.appendChild(makeEl("h3", "mono", item.tag_name || "1.2.0-canary.3"));
           head.appendChild(makeEl("span", channelBadgeClass(item.channel), item.channel || "Stable"));
           if (item.name && item.name !== item.tag_name) {
             head.appendChild(makeEl("span", "history-meta", item.name));
@@ -684,7 +1182,7 @@
       is_estimated: true,
       history_total_downloads: historyTotalDownloads,
       latest: {
-        tag_name: latestRaw.tag_name || "1.2.0-canary.2",
+        tag_name: latestRaw.tag_name || "1.2.0-canary.3",
         name: latestRaw.name || latestRaw.tag_name || "Latest Release",
         channel: inferChannel(latestRaw),
         published_at: latestRaw.published_at || "",

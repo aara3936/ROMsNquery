@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 280" width="260" height="280" role="img" aria-label="NextOS Voxel Guardian Mascot">
+  <defs>
+    <linearGradient id="bgGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#8b5cf6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="visorGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="50%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <style>
+      .float-body {
+        animation: voxelFloat 3.4s ease-in-out infinite;
+        transform-origin: 130px 150px;
+      }
+      .shadow-pulse {
+        animation: shadowPulse 3.4s ease-in-out infinite;
+        transform-origin: 130px 248px;
+      }
+      .eye-blink {
+        animation: eyeBlink 4.8s ease-in-out infinite;
+        transform-origin: 130px 110px;
+      }
+      .shield-bob {
+        animation: shieldBob 2.6s ease-in-out infinite;
+        transform-origin: 196px 175px;
+      }
+      .cube-a {
+        animation: driftA 4.2s ease-in-out infinite;
+      }
+      .cube-b {
+        animation: driftB 3.8s ease-in-out infinite;
+      }
+      .antenna-ping {
+        animation: pingGlow 2s ease-in-out infinite;
+      }
+      @keyframes voxelFloat {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-10px); }
+      }
+      @keyframes shadowPulse {
+        0%, 100% { transform: scaleX(1); opacity: 0.45; }
+        50% { transform: scaleX(0.84); opacity: 0.28; }
+      }
+      @keyframes eyeBlink {
+        0%, 44%, 50%, 100% { transform: scaleY(1); }
+        47% { transform: scaleY(0.14); }
+      }
+      @keyframes shieldBob {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-6px); }
+      }
+      @keyframes driftA {
+        0%, 100% { transform: translateY(0px) rotate(0deg); }
+        50% { transform: translateY(-12px) rotate(6deg); }
+      }
+      @keyframes driftB {
+        0%, 100% { transform: translateY(0px) rotate(0deg); }
+        50% { transform: translateY(-9px) rotate(-6deg); }
+      }
+      @keyframes pingGlow {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.42; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .float-body, .shadow-pulse, .eye-blink, .shield-bob, .cube-a, .cube-b, .antenna-ping {
+          animation: none;
+        }
+      }
+    </style>
+  </defs>
+
+  <!-- Soft ambient aura -->
+  <circle cx="130" cy="142" r="108" fill="url(#bgGlow)"/>
+
+  <!-- Floating voxel particles -->
+  <g class="cube-a">
+    <rect x="26" y="66" width="16" height="16" rx="2" fill="#38bdf8" fill-opacity="0.88"/>
+    <rect x="26" y="66" width="16" height="5" fill="#bae6fd" fill-opacity="0.85"/>
+    <rect x="34" y="71" width="8" height="11" fill="#0284c7" fill-opacity="0.72"/>
+  </g>
+  <g class="cube-b">
+    <rect x="210" y="54" width="14" height="14" rx="2" fill="#a78bfa" fill-opacity="0.9"/>
+    <rect x="210" y="54" width="14" height="4" fill="#ddd6fe" fill-opacity="0.85"/>
+    <rect x="217" y="58" width="7" height="10" fill="#6d28d9" fill-opacity="0.7"/>
+  </g>
+  <g class="cube-a">
+    <rect x="34" y="188" width="12" height="12" rx="2" fill="#34d399" fill-opacity="0.9"/>
+    <rect x="34" y="188" width="12" height="4" fill="#a7f3d0" fill-opacity="0.85"/>
+  </g>
+
+  <!-- Ground voxel shadow -->
+  <rect class="shadow-pulse" x="66" y="242" width="128" height="12" rx="6" fill="#020617"/>
+
+  <!-- Main Voxel Character (Minecraft-inspired block proportions) -->
+  <g class="float-body" shape-rendering="crispEdges">
+    <!-- Antenna stem + glowing signal block -->
+    <rect x="124" y="34" width="12" height="22" fill="#334155"/>
+    <rect x="126" y="34" width="4" height="22" fill="#64748b"/>
+    <g class="antenna-ping">
+      <rect x="118" y="18" width="24" height="20" rx="2" fill="#2dd4bf"/>
+      <rect x="118" y="18" width="24" height="6" fill="#99f6e4"/>
+      <rect x="130" y="24" width="12" height="14" fill="#0d9488"/>
+    </g>
+
+    <!-- Legs (chunky boots) -->
+    <rect x="94" y="198" width="28" height="36" fill="#1e293b"/>
+    <rect x="94" y="198" width="14" height="36" fill="#334155"/>
+    <rect x="94" y="222" width="28" height="12" fill="#0f172a"/>
+    <rect x="94" y="228" width="28" height="6" fill="#38bdf8"/>
+
+    <rect x="138" y="198" width="28" height="36" fill="#1e293b"/>
+    <rect x="138" y="198" width="14" height="36" fill="#334155"/>
+    <rect x="138" y="222" width="28" height="12" fill="#0f172a"/>
+    <rect x="138" y="228" width="28" height="6" fill="#38bdf8"/>
+
+    <!-- Left arm -->
+    <rect x="64" y="142" width="26" height="54" fill="#1e293b"/>
+    <rect x="64" y="142" width="10" height="54" fill="#334155"/>
+    <rect x="64" y="142" width="26" height="14" fill="#4f46e5"/>
+    <rect x="64" y="142" width="10" height="14" fill="#818cf8"/>
+    <rect x="64" y="184" width="26" height="12" fill="#94a3b8"/>
+
+    <!-- Torso (NextOS Prism Armor) -->
+    <rect x="90" y="138" width="80" height="62" fill="#0f172a"/>
+    <rect x="90" y="138" width="40" height="62" fill="#1e293b"/>
+    <!-- Chestplate trim -->
+    <rect x="98" y="146" width="64" height="40" fill="#1e1b4b"/>
+    <rect x="98" y="146" width="64" height="6" fill="#6366f1"/>
+    <!-- Pixel 'N' emblem on chest -->
+    <rect x="114" y="156" width="6" height="24" fill="#38bdf8"/>
+    <rect x="120" y="160" width="6" height="6" fill="#2dd4bf"/>
+    <rect x="126" y="166" width="6" height="6" fill="#2dd4bf"/>
+    <rect x="132" y="172" width="6" height="6" fill="#a78bfa"/>
+    <rect x="138" y="156" width="6" height="24" fill="#818cf8"/>
+    <!-- Belt -->
+    <rect x="90" y="188" width="80" height="10" fill="#334155"/>
+    <rect x="120" y="188" width="20" height="10" fill="#fbbf24"/>
+    <rect x="124" y="191" width="12" height="4" fill="#fef08a"/>
+
+    <!-- Head (classic 8x8 voxel block) -->
+    <rect x="78" y="56" width="104" height="82" fill="#0f172a"/>
+    <rect x="78" y="56" width="52" height="82" fill="#1e293b"/>
+    <!-- Helmet top hair/cap bevel -->
+    <rect x="78" y="56" width="104" height="16" fill="#2563eb"/>
+    <rect x="78" y="56" width="52" height="16" fill="#38bdf8"/>
+    <rect x="150" y="72" width="32" height="10" fill="#1d4ed8"/>
+    <rect x="78" y="72" width="22" height="10" fill="#0284c7"/>
+    <!-- Ear headphones blocks -->
+    <rect x="68" y="92" width="10" height="26" fill="#4f46e5"/>
+    <rect x="68" y="98" width="6" height="14" fill="#2dd4bf"/>
+    <rect x="182" y="92" width="10" height="26" fill="#3730a3"/>
+    <rect x="186" y="98" width="6" height="14" fill="#2dd4bf"/>
+
+    <!-- Faceplate screen -->
+    <rect x="92" y="88" width="76" height="36" fill="#020617"/>
+    <rect x="92" y="88" width="76" height="4" fill="url(#visorGrad)"/>
+    <!-- Pixel eyes with blink -->
+    <g class="eye-blink">
+      <rect x="102" y="98" width="18" height="16" fill="#38bdf8"/>
+      <rect x="106" y="102" width="6" height="6" fill="#e0f2fe"/>
+      <rect x="140" y="98" width="18" height="16" fill="#2dd4bf"/>
+      <rect x="144" y="102" width="6" height="6" fill="#ccfbf1"/>
+    </g>
+    <!-- Subtle pixel smile -->
+    <rect x="122" y="118" width="16" height="4" fill="#38bdf8" fill-opacity="0.72"/>
+
+    <!-- Right arm holding emerald SHA-256 shield -->
+    <rect x="170" y="142" width="26" height="48" fill="#1e293b"/>
+    <rect x="170" y="142" width="26" height="14" fill="#4338ca"/>
+    <rect x="170" y="178" width="26" height="12" fill="#94a3b8"/>
+
+    <!-- Voxel Emerald SHA-256 Shield -->
+    <g class="shield-bob">
+      <rect x="176" y="144" width="44" height="52" fill="#065f46"/>
+      <rect x="176" y="144" width="22" height="52" fill="#059669"/>
+      <rect x="182" y="196" width="32" height="8" fill="#064e3b"/>
+      <rect x="188" y="204" width="20" height="6" fill="#022c22"/>
+      <!-- Shield rim -->
+      <rect x="176" y="144" width="44" height="6" fill="#6ee7b7"/>
+      <rect x="176" y="144" width="6" height="48" fill="#6ee7b7"/>
+      <!-- Checkmark pixel icon -->
+      <rect x="186" y="172" width="6" height="6" fill="#ecfdf5"/>
+      <rect x="192" y="178" width="6" height="6" fill="#ecfdf5"/>
+      <rect x="198" y="172" width="6" height="6" fill="#ecfdf5"/>
+      <rect x="204" y="164" width="6" height="8" fill="#ecfdf5"/>
+    </g>
+  </g>
+</svg>

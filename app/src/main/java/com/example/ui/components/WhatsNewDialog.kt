@@ -80,6 +80,19 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = OtaV5Version.RELEASE_LABEL,
+        title = "NextOS Prism Glass 1.2.0-canary.3",
+        badge = "BUILD 122",
+        accent = Color(0xFF2DD4BF),
+        highlights =
+          listOf(
+            "Developer Mode defaults directly to GitHub Setup with a streamlined 4-tab layout (Setup, Devices, Releases, Tools) and no stacked navigation bars.",
+            "Live Staged Rollout batch progress: view the active wave percentage, device bucket inclusion, and next scheduled expansion time directly in the updater.",
+            "Hardened link and redirect checks: strict HTTPS sanitization, HTTPS-to-HTTP downgrade blocking, and clean MediaStore failure cleanup.",
+            "Build-time PBKDF2-SHA256 verification accepts both hex and strict Base64 hashes with clear missing vs. invalid diagnostics (no bypasses).",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "1.2.0-canary.2",
         title = "NextOS GlassOS 1.2.0-canary.2",
         badge = "BUILD 121",
         accent = Color(0xFF34D399),

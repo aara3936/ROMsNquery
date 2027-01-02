@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +51,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import com.example.data.model.OtaRelease
+import com.example.domain.PromotionPipelineEngine
 import com.example.domain.UpdateResolution
 import com.example.ui.NextOsUiState
 import com.example.ui.components.ChannelBadge
@@ -292,7 +296,10 @@ internal fun SystemUpdateHeroCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserResolutionCard(resolution: UpdateResolution) {
+internal fun UserResolutionCard(
+  resolution: UpdateResolution,
+  clientBucket: Int? = null,
+) {
   val s = com.example.ui.i18n.LocalOtaStrings.current
   when (resolution) {
     is UpdateResolution.UpdateAvailable -> {
@@ -336,6 +343,17 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           Spacer(modifier = Modifier.height(10.dp))
           Text(text = rel.changelog, style = MaterialTheme.typography.bodySmall)
         }
+        val showBatchDetails =
+          rel.rolloutSlab.endPercent < 100 || rel.rolloutSlab.startPercent > 0 ||
+            rel.promotionPipeline?.enabled == true
+        if (showBatchDetails) {
+          Spacer(modifier = Modifier.height(10.dp))
+          StagedRolloutBatchPanel(
+            release = rel,
+            clientBucket = clientBucket,
+            accentColor = StatusEmerald,
+          )
+        }
       }
     }
     is UpdateResolution.ScheduledComingSoon -> {
@@ -376,6 +394,7 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
       }
     }
     is UpdateResolution.StagedNotInSlab -> {
+      val primaryHeld = resolution.heldReleases.firstOrNull()
       SectionCard(
         title = s.resStagedTitle,
         subtitle = s.rollingOutGroups,
@@ -386,6 +405,14 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (primaryHeld != null) {
+          Spacer(modifier = Modifier.height(10.dp))
+          StagedRolloutBatchPanel(
+            release = primaryHeld,
+            clientBucket = resolution.clientBucket,
+            accentColor = StatusAmber,
+          )
+        }
       }
     }
     is UpdateResolution.BuildHalted -> {
@@ -416,6 +443,92 @@ internal fun UserResolutionCard(resolution: UpdateResolution) {
         subtitle = resolution.reason.ifBlank { s.noReleasesYet },
         accentColor = StatusSlate,
       ) {}
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StagedRolloutBatchPanel(
+  release: OtaRelease,
+  clientBucket: Int?,
+  accentColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  var nowMillis by remember(release.releaseId) { mutableLongStateOf(System.currentTimeMillis()) }
+  val pipelineState =
+    remember(release, nowMillis) {
+      PromotionPipelineEngine.resolveEffectiveState(release, nowMillis)
+    }
+  LaunchedEffect(release.releaseId, pipelineState.nextStep?.activatesAtMillis) {
+    if (pipelineState.nextStep?.activatesAtMillis != null) {
+      while (true) {
+        delay(30_000L)
+        nowMillis = System.currentTimeMillis()
+      }
+    }
+  }
+
+  val activeSlab = pipelineState.effectiveSlab
+  val activeStart = activeSlab.startPercent.coerceIn(0, 100)
+  val activeEnd = activeSlab.endPercent.coerceIn(0, 100)
+  val activeShare = (activeEnd - activeStart).coerceAtLeast(0)
+  val isBucketIncluded = clientBucket != null && activeSlab.containsBucket(clientBucket)
+  val nextStep = pipelineState.nextStep
+  val nextBatchLabel =
+    when {
+      nextStep != null -> {
+        val eta = pipelineState.countdownLabel?.let { " in $it" }.orEmpty()
+        val timeNote = nextStep.activatesAtIso.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        "Next batch: ${nextStep.step.displayLabel()}$eta$timeNote"
+      }
+      activeEnd < 100 ->
+        "Next planned wave: ${activeSlab.nextPromotedSlab().formattedWindow()} (schedule time not set yet)"
+      else -> "Full rollout (0–100%) is active."
+    }
+
+  LiquidGlassSurface(
+    shape = ForgeShapeTokens.Small,
+    cornerRadius = ForgeCornerRadius.Small,
+    glowColor = accentColor,
+    contentPadding = 12.dp,
+    modifier = modifier.fillMaxWidth().testTag("staged_rollout_batch_panel"),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        StatusBadge(
+          text = "Batch ${activeSlab.formattedWindow()} ($activeShare%)",
+          color = accentColor,
+        )
+        if (clientBucket != null) {
+          StatusBadge(
+            text =
+              if (isBucketIncluded) "Device #${clientBucket.coerceIn(0, 99)} • Included"
+              else "Device #${clientBucket.coerceIn(0, 99)} • Waiting",
+            color = if (isBucketIncluded) StatusEmerald else StatusAmber,
+          )
+        }
+      }
+      LinearProgressIndicator(
+        progress = { (activeEnd / 100f).coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth().height(6.dp).clip(ForgeShapeTokens.ExtraSmall),
+        color = accentColor,
+        trackColor = accentColor.copy(alpha = 0.2f),
+      )
+      Text(
+        text = "Current stage: ${pipelineState.effectiveChannel.label} • Build ${release.toIncremental.ifBlank { release.romVersion }}",
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        text = nextBatchLabel,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }

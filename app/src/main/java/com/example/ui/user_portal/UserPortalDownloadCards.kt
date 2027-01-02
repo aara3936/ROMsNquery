@@ -400,18 +400,26 @@ fun openExternalUrl(
   url: String,
   onError: (String) -> Unit,
 ) {
-  if (!Formatters.isValidHttpUrl(url)) {
-    onError("Invalid download URL (must begin with https:// or http://)")
+  val safeUrl = Formatters.sanitizeExternalHttpsUrl(url)
+  if (safeUrl == null) {
+    onError("Blocked broken or insecure link. Download links must use a valid https:// address.")
     return
   }
   runCatching {
     val intent =
-      Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
+      Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
     context.startActivity(intent)
-  }.onFailure {
-    onError("No browser available to open URL")
+  }.onFailure { err ->
+    onError(
+      if (err is android.content.ActivityNotFoundException) {
+        "No browser app available to open this link."
+      } else {
+        "Unable to open link safely on this device."
+      }
+    )
   }
 }
 

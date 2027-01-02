@@ -274,6 +274,18 @@ class OtaResolverTest {
       DeveloperAccessConfig.isValidStoredHash(BuildConfig.NEXTOS_DEV_RECOVERY_HASH),
       DeveloperAccessConfig.hasDedicatedRecoverySecret(),
     )
+    assertTrue(
+      DeveloperAccessConfig.BUILD_DEV_CODE_HASH_STATE in
+        setOf("PROVISIONED", "INVALID_FORMAT", "MISSING")
+    )
+    assertEquals(
+      "https://example.com/ota/NextOS.zip",
+      Formatters.sanitizeExternalHttpsUrl("  https://example.com/ota/NextOS.zip  "),
+    )
+    assertNull(Formatters.sanitizeExternalHttpsUrl("http://example.com/ota/NextOS.zip"))
+    assertNull(Formatters.sanitizeExternalHttpsUrl("https://user:pass@example.com/ota.zip"))
+    assertNull(Formatters.sanitizeExternalHttpsUrl("javascript:alert(1)"))
+    assertNull(Formatters.sanitizeExternalHttpsUrl("https://bad..host./ota.zip".replace("..", ".")))
   }
 
   @Test

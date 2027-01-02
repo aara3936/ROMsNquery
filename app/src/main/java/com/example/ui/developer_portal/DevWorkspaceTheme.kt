@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -201,7 +202,7 @@ internal fun DevWorkspaceRailItem(
 }
 
 /**
- * Thumb-friendly 5-tab bottom navigation bar for compact phones, honoring system navigation bar insets.
+ * Clean 4-tab bottom navigation bar for compact phones, honoring system navigation bar insets.
  */
 @Composable
 internal fun DevWorkspaceBottomNavBar(
@@ -247,12 +248,12 @@ internal fun DevWorkspaceBottomNavBar(
           Box(
             modifier =
               Modifier
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(15.dp))
                 .background(pillBg)
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
           ) {
-            Box(contentAlignment = Alignment.TopEnd) {
+            Box(contentAlignment = Alignment.Center) {
               Icon(
                 imageVector = if (item.selected) item.selectedIcon else item.icon,
                 contentDescription = item.label,
@@ -263,7 +264,7 @@ internal fun DevWorkspaceBottomNavBar(
                 Surface(
                   shape = CircleShape,
                   color = StatusAmber,
-                  modifier = Modifier.align(Alignment.TopEnd),
+                  modifier = Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-5).dp),
                 ) {
                   Text(
                     text = if (item.badgeCount > 9) "9+" else item.badgeCount.toString(),
@@ -281,7 +282,7 @@ internal fun DevWorkspaceBottomNavBar(
               }
             }
           }
-          Spacer(modifier = Modifier.height(2.dp))
+          Spacer(modifier = Modifier.height(3.dp))
           Text(
             text = item.label,
             style =
@@ -299,7 +300,7 @@ internal fun DevWorkspaceBottomNavBar(
 }
 
 /**
- * Clean segmented sub-tab bar displayed under the top bar for grouped tabs (Releases & Hub).
+ * Lightweight single-line underline sub-tab bar shown only for grouped tabs (Devices, Releases, Tools).
  */
 @Composable
 internal fun DevWorkspaceSubTabBar(
@@ -308,64 +309,59 @@ internal fun DevWorkspaceSubTabBar(
   modifier: Modifier = Modifier,
 ) {
   val reducedMotion = LocalPrefersReducedMotion.current
-  Surface(
-    shape = DevWorkspaceTokens.ItemCorner,
-    color = palette.surfaceMuted,
-    border = BorderStroke(1.dp, palette.hairline),
-    modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(palette.topBar),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    Row(
-      modifier = Modifier.fillMaxWidth().padding(4.dp),
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      items.forEach { item ->
-        val bg by
-          animateColorAsState(
-            targetValue = if (item.selected) palette.surface else Color.Transparent,
-            animationSpec = forgeSnappySpring(reducedMotion),
-            label = "dev_subtab_bg_${item.key}",
-          )
-        val border =
-          if (item.selected) BorderStroke(1.dp, palette.activeBorder.copy(alpha = 0.5f)) else null
-        Surface(
-          shape = RoundedCornerShape(9.dp),
-          color = bg,
-          border = border,
-          modifier =
-            Modifier
-              .weight(1f)
-              .heightIn(min = 48.dp)
-              .clip(RoundedCornerShape(9.dp))
-              .clickable(onClick = item.onClick)
-              .testTag(item.testTag),
+    items.forEach { item ->
+      val indicatorColor by
+        animateColorAsState(
+          targetValue = if (item.selected) palette.accent else Color.Transparent,
+          animationSpec = forgeSnappySpring(reducedMotion),
+          label = "dev_subtab_ind_${item.key}",
+        )
+      Box(
+        modifier =
+          Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp)
+            .clickable(onClick = item.onClick)
+            .testTag(item.testTag),
+        contentAlignment = Alignment.Center,
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Icon(
-              imageVector = if (item.selected) item.selectedIcon else item.icon,
-              contentDescription = null,
-              tint = if (item.selected) palette.accent else palette.onSurfaceMuted,
-              modifier = Modifier.size(15.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text = item.label,
-              style =
-                MaterialTheme.typography.labelMedium.copy(
-                  fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
-                ),
-              color = if (item.selected) palette.onSurface else palette.onSurfaceMuted,
-              maxLines = 1,
-              softWrap = false,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f, fill = false),
-            )
-            if (item.badgeCount != null && item.badgeCount > 0) {
-              Spacer(modifier = Modifier.width(3.dp))
+          Icon(
+            imageVector = if (item.selected) item.selectedIcon else item.icon,
+            contentDescription = null,
+            tint = if (item.selected) palette.accent else palette.onSurfaceMuted,
+            modifier = Modifier.size(16.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = item.label,
+            style =
+              MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
+              ),
+            color = if (item.selected) palette.onSurface else palette.onSurfaceMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          if (item.badgeCount != null && item.badgeCount > 0) {
+            Spacer(modifier = Modifier.width(5.dp))
+            Surface(
+              shape = DevWorkspaceTokens.BadgeCorner,
+              color = palette.activeTint,
+            ) {
               Text(
                 text = if (item.badgeCount > 99) "99+" else "${item.badgeCount}",
                 style =
@@ -376,10 +372,20 @@ internal fun DevWorkspaceSubTabBar(
                 color = palette.accent,
                 maxLines = 1,
                 softWrap = false,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
               )
             }
           }
         }
+        Box(
+          modifier =
+            Modifier
+              .align(Alignment.BottomCenter)
+              .fillMaxWidth(0.72f)
+              .height(2.5.dp)
+              .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+              .background(indicatorColor),
+        )
       }
     }
   }

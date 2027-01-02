@@ -114,12 +114,23 @@ class AdminUpgradeAndQueriesTest {
   }
 
   @Test
-  fun developerSections_useThreePrimaryNonOverlappingTabs_withTopBarSetupAndLogs() {
+  fun developerSections_defaultToSetupFirst_withCleanFourTabLayout() {
     val primary = DeveloperSection.PRIMARY_SECTIONS
     assertEquals(3, primary.size)
     assertEquals(
-      listOf(DeveloperSection.DEVICES, DeveloperSection.ROLLOUT, DeveloperSection.SETUP),
+      listOf(DeveloperSection.SETUP, DeveloperSection.DEVICES, DeveloperSection.ROLLOUT),
       primary,
+    )
+    assertEquals(DeveloperSection.SETUP, com.example.ui.AdminUiState().section)
+    assertEquals(com.example.ui.AdminSection.SETUP, com.example.ui.AdminUiState().activeAdminTab)
+    assertEquals(
+      listOf(
+        com.example.ui.AdminSection.SETUP,
+        com.example.ui.AdminSection.DEVICES,
+        com.example.ui.AdminSection.RELEASES,
+        com.example.ui.AdminSection.TOOLS,
+      ),
+      com.example.ui.AdminSection.entries,
     )
     assertEquals("Devices", DeveloperSection.DEVICES.label)
     assertEquals("Beta", DeveloperSection.HEALTH.label)
@@ -1024,7 +1035,7 @@ class AdminUpgradeAndQueriesTest {
     assertTrue(parsedLegacy.trackControls.first().acceptingApplications)
 
     // What's New metadata & side button presence
-    assertEquals("1.2.0-canary.2", com.example.ui.NextOsUiState.CURRENT_APP_UPDATE_VERSION)
+    assertEquals("1.2.0-canary.3", com.example.ui.NextOsUiState.CURRENT_APP_UPDATE_VERSION)
     val mainActivity = File("src/main/java/com/example/MainActivity.kt").readText()
     assertTrue(mainActivity.contains("WhatsNewDialog"))
     assertTrue(mainActivity.contains("WhatsNewSideButton"))

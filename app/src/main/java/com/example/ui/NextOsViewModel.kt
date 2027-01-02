@@ -507,28 +507,33 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
   fun selectAdminSection(tab: AdminSection) {
     touchDeveloperActivity()
     val current = _uiState.value.admin.section
+    val currentLogs = _uiState.value.admin.showLogsPane
     val targetSection =
       when (tab) {
+        AdminSection.SETUP -> DeveloperSection.SETUP
         AdminSection.DEVICES ->
-          if (current == DeveloperSection.DEVICES || current == DeveloperSection.HEALTH) current
+          if (!currentLogs && (current == DeveloperSection.DEVICES || current == DeveloperSection.HEALTH)) current
           else DeveloperSection.DEVICES
         AdminSection.RELEASES ->
-          if (current == DeveloperSection.AUTHORING ||
-            current == DeveloperSection.ROLLOUT ||
-            current == DeveloperSection.QUERIES
+          if (!currentLogs && (
+              current == DeveloperSection.AUTHORING ||
+                current == DeveloperSection.ROLLOUT ||
+                current == DeveloperSection.QUERIES
+              )
           ) current
           else DeveloperSection.ROLLOUT
-        AdminSection.SYNC_JSON ->
-          if (current == DeveloperSection.SETUP || current == DeveloperSection.ASSISTANT) current
-          else DeveloperSection.SETUP
+        AdminSection.TOOLS ->
+          if (!currentLogs && current == DeveloperSection.ASSISTANT) DeveloperSection.ASSISTANT
+          else current
       }
+    val openLogs = tab == AdminSection.TOOLS && targetSection != DeveloperSection.ASSISTANT
     _uiState.update {
       it.copy(
         admin =
           it.admin.copy(
             section = targetSection,
             activeAdminTab = tab,
-            showLogsPane = false,
+            showLogsPane = openLogs,
           )
       )
     }
@@ -541,7 +546,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
         admin =
           it.admin.copy(
             showLogsPane = show,
-            activeAdminTab = if (show) AdminSection.SYNC_JSON else AdminSection.fromDeveloperSection(it.admin.section),
+            activeAdminTab = if (show) AdminSection.TOOLS else AdminSection.fromDeveloperSection(it.admin.section),
           )
       )
     }
@@ -549,7 +554,7 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
 
   /**
    * Deterministic back navigation inside Developer Mode.
-   * Returns true if handled internally, or false when already at root (DEVICES).
+   * Returns true if handled internally, or false when already at root (SETUP).
    */
   fun navigateBackFromDeveloper(): Boolean {
     val admin = _uiState.value.admin
@@ -557,8 +562,8 @@ class NextOsViewModel(application: Application) : AndroidViewModel(application) 
       setShowLogsPane(false)
       return true
     }
-    if (admin.activeAdminTab != AdminSection.DEVICES || admin.section != DeveloperSection.DEVICES) {
-      setDeveloperSection(DeveloperSection.DEVICES)
+    if (admin.activeAdminTab != AdminSection.SETUP || admin.section != DeveloperSection.SETUP) {
+      setDeveloperSection(DeveloperSection.SETUP)
       return true
     }
     return false

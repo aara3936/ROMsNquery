@@ -8,32 +8,33 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  actions: write
+permissions: {}
 
 jobs:
   generate-hash:
     runs-on: ubuntu-latest
     steps:
-      - name: Generate salted PBKDF2-SHA256 hash
+      - name: Generate salted PBKDF2-SHA256 hex hash
         env:
           RAW_PASSCODE: ${{ inputs.passcode }}
         run: |
           python3 - <<'EOF' > hash_output.txt
-          import base64, hashlib, os
-          raw = os.environ["RAW_PASSCODE"].encode("utf-8")
+          import hashlib, os, re, sys
+          raw_str = os.environ.get("RAW_PASSCODE", "").strip()
+          if not raw_str:
+              print("ERROR: passcode input must not be empty", file=sys.stderr)
+              sys.exit(1)
           salt = os.urandom(16)
-          iterations = 210000
-          digest = hashlib.pbkdf2_hmac("sha256", raw, salt, iterations)
-          out = (
-              f"pbkdf2_sha256${iterations}$"
-              f"{base64.b64encode(salt).decode()}$"
-              f"{base64.b64encode(digest).decode()}"
-          )
+          # 100000 iterations works identically across Android, Gradle, and Cloudflare Worker WebCrypto.
+          iterations = 100000
+          digest = hashlib.pbkdf2_hmac("sha256", raw_str.encode("utf-8"), salt, iterations, dklen=32)
+          out = f"pbkdf2_sha256${iterations}${salt.hex()}${digest.hex()}"
+          if not re.fullmatch(r"pbkdf2_sha256\$100000\$[0-9a-f]{32}\$[0-9a-f]{64}", out):
+              sys.exit(1)
           print(out)
           EOF
-          echo "::add-mask::$(cat hash_output.txt)"
+          echo "::add-mask::$(tr -d '\r\n' < hash_output.txt)"
+          echo "Generated valid hex pbkdf2_sha256 hash (100000 iterations). Download artifact, copy to GitHub Secret NEXTOS_DEV_CODE_HASH, then delete the artifact." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload hash artifact
         uses: actions/upload-artifact@v4

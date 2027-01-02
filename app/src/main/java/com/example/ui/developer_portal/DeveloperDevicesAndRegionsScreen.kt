@@ -69,7 +69,6 @@ import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.NextStepActionBar
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.WorkflowStepBanner
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
@@ -251,18 +250,6 @@ fun DeveloperDevicesAndRegionsScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item(key = "devices_banner") {
-      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-        WorkflowStepBanner(
-          currentSection = DeveloperSection.DEVICES,
-          isConnected = isConnected,
-          hasDevicesAndRegions = admin.devices.isNotEmpty() && admin.regions.isNotEmpty(),
-          hasStagedManifests = admin.stagedManifests.isNotEmpty(),
-          onSelectSection = onNavigateSection,
-        )
-      }
-    }
-
     item(key = "devices_view_switcher") {
       Row(
         modifier =

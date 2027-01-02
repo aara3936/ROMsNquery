@@ -519,7 +519,8 @@ class NextOsFullAppSmokeTest {
     assertEquals(1, draftStaged.releases.size)
     assertEquals(null, draftStaged.jsonParseError)
     assertTrue(draftStaged.editableJson.contains("comet-eu-full-105"))
-    assertEquals(3, com.example.ui.AdminSection.entries.size)
+    assertEquals(4, com.example.ui.AdminSection.entries.size)
+    assertEquals(com.example.ui.AdminSection.SETUP, com.example.ui.AdminSection.entries.first())
   }
 
   @Test

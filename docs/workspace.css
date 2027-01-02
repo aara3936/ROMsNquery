@@ -1,8 +1,6 @@
-/* NextOS v5 — Scoped Editorial Reading & Workspace Layer
- * Scoped layout helpers for progress bar and editorial handbook.
- */
+/* NextOS Prism Glass — Scoped Workspace, Voxel Mascot & Full RTL/i18n Layer */
 
-.rnq-v5sp3-progress {
+.rnq-progress {
   position: fixed;
   top: 0;
   left: 0;
@@ -13,13 +11,97 @@
   pointer-events: none;
 }
 
-.rnq-v5sp3-progress-bar {
+.rnq-progress-bar {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 55%, #10b981 100%);
+  background: linear-gradient(90deg, #0ea5e9 0%, #a78bfa 55%, #2dd4bf 100%);
   transition: width 120ms ease-out;
 }
 
+/* Compact top-bar language switcher */
+.nav-lang-select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 36px;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--glass-soft);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease;
+}
+
+.nav-lang-select:hover,
+.nav-lang-select:focus-visible {
+  border-color: var(--cyan);
+  outline: none;
+}
+
+/* Voxel Guardian Mascot Hero Stage */
+.mascot-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  border-radius: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(56, 189, 248, 0.16), transparent 60%),
+    radial-gradient(circle at 75% 75%, rgba(167, 139, 250, 0.16), transparent 55%),
+    rgba(2, 6, 23, 0.56);
+  overflow: hidden;
+}
+
+html[data-theme="light"] .mascot-stage {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(2, 132, 199, 0.12), transparent 60%),
+    radial-gradient(circle at 75% 75%, rgba(99, 102, 241, 0.1), transparent 55%),
+    rgba(241, 245, 253, 0.88);
+  border-color: rgba(2, 132, 199, 0.22);
+}
+
+.mascot-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
+  pointer-events: none;
+}
+
+.mascot-img {
+  position: relative;
+  width: min(240px, 100%);
+  height: auto;
+  filter: drop-shadow(0 18px 34px rgba(14, 165, 233, 0.24));
+}
+
+.mascot-pills {
+  position: relative;
+  margin-top: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.mascot-caption {
+  position: relative;
+  margin: 0.65rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* Editorial Handbook */
 .rnq-editorial-band {
   margin-top: 2rem;
   border-radius: 20px;
@@ -152,23 +234,6 @@ html[data-theme="light"] .rnq-editorial-chapter p {
   color: #475569;
 }
 
-@media (max-width: 640px) {
-  .rnq-editorial-band {
-    padding: 1.25rem;
-    border-radius: 16px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rnq-v5sp3-progress-bar,
-  .rnq-editorial-chapter {
-    transition: none;
-  }
-  .rnq-editorial-chapter:hover {
-    transform: none;
-  }
-}
-
 /* Scoped Zero-Secret Proxy Forms & Developer Studio Gate */
 .rnq-access-grid {
   display: grid;
@@ -282,3 +347,62 @@ html[data-theme="light"] .rnq-status-box {
   display: none !important;
 }
 
+/* Full Page RTL & Multilingual Typography */
+html[lang="ur"] body {
+  font-family: var(--font-ur);
+  line-height: 1.95;
+}
+
+html[lang="ur"] h1,
+html[lang="ur"] h2,
+html[lang="ur"] h3,
+html[lang="ur"] h4 {
+  font-family: var(--font-ur);
+  letter-spacing: 0;
+  line-height: 1.55;
+}
+
+html[lang="zh"] body,
+html[lang="zh"] h1,
+html[lang="zh"] h2,
+html[lang="zh"] h3,
+html[lang="zh"] h4 {
+  font-family: var(--font-zh);
+  letter-spacing: 0;
+}
+
+html[dir="rtl"] .faq-trigger,
+html[dir="rtl"] .compare-table th,
+html[dir="rtl"] .compare-table td {
+  text-align: right;
+}
+
+html[dir="rtl"] .channel-checklist li {
+  flex-direction: row;
+}
+
+html[dir="rtl"] .mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html[dir="rtl"] .locale-tagline {
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .rnq-editorial-band {
+    padding: 1.25rem;
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rnq-progress-bar,
+  .rnq-editorial-chapter {
+    transition: none;
+  }
+  .rnq-editorial-chapter:hover {
+    transform: none;
+  }
+}

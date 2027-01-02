@@ -74,7 +74,6 @@ import com.example.ui.components.ForgeTextField
 import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.WorkflowStepBanner
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
@@ -159,18 +158,6 @@ fun DeveloperAuthoringScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item(key = "author_banner") {
-      Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-        WorkflowStepBanner(
-          currentSection = DeveloperSection.AUTHORING,
-          isConnected = isConnected,
-          hasDevicesAndRegions = admin.devices.isNotEmpty() && admin.regions.isNotEmpty(),
-          hasStagedManifests = admin.stagedManifests.isNotEmpty(),
-          onSelectSection = onNavigateSection,
-        )
-      }
-    }
-
     if (stagedReleases.isNotEmpty()) {
       item(key = "author_clone_picker") {
         Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {

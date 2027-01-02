@@ -35,6 +35,14 @@ object DeveloperAccessConfig {
     get() =
       BuildConfig.NEXTOS_DEV_CODE_HASH.trim().takeIf { isValidStoredHash(it) } ?: ""
 
+  val BUILD_DEV_CODE_HASH_STATE: String
+    get() =
+      when {
+        hasBuildDefaultPin() -> "PROVISIONED"
+        BuildConfig.NEXTOS_DEV_CODE_HASH_STATE == "INVALID_FORMAT" -> "INVALID_FORMAT"
+        else -> "MISSING"
+      }
+
   val BUILD_OWNER_RECOVERY_HASH: String
     get() =
       BuildConfig.NEXTOS_DEV_RECOVERY_HASH.trim().takeIf { isValidStoredHash(it) } ?: ""

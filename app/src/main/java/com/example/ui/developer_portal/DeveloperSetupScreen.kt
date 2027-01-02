@@ -73,7 +73,6 @@ import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.NextStepActionBar
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.WorkflowStepBanner
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
@@ -141,22 +140,30 @@ fun DeveloperSetupScreen(
     verticalArrangement = Arrangement.spacedBy(16.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item(key = "setup_banner") {
+    // Compact overview metrics replacing the stacked top status strip on phones
+    item(key = "setup_summary") {
+      val unsavedCount = admin.stagedManifests.values.count { it.hasUnsavedChanges }
+      val pendingBetaCount =
+        admin.applications.count {
+          it.status == com.example.data.model.BetaApplicationStatus.PENDING
+        }
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-        WorkflowStepBanner(
-          currentSection = DeveloperSection.SETUP,
-          isConnected = isConnected,
-          hasDevicesAndRegions = admin.devices.isNotEmpty() && admin.regions.isNotEmpty(),
-          hasStagedManifests = admin.stagedManifests.isNotEmpty(),
-          onSelectSection = onNavigateSection,
-        )
-      }
-    }
-
-    if (manifestSyncCard != null) {
-      item(key = "setup_manifest_sync_json") {
-        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
-          manifestSyncCard()
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          StatusBadge(
+            text = if (isConnected) "GitHub Ready" else "Setup Needed",
+            color = if (isConnected) StatusEmerald else StatusAmber,
+          )
+          KeyValueChip(label = "Devices", value = admin.devices.size.toString())
+          KeyValueChip(label = "Staged", value = admin.stagedManifests.size.toString())
+          if (unsavedCount > 0) {
+            StatusBadge(text = "$unsavedCount Unpushed", color = StatusAmber)
+          }
+          if (pendingBetaCount > 0) {
+            StatusBadge(text = "$pendingBetaCount Beta Pending", color = StatusAmber)
+          }
         }
       }
     }
@@ -179,16 +186,16 @@ fun DeveloperSetupScreen(
               shape = ForgeShapeTokens.Small,
               cornerRadius = ForgeCornerRadius.Small,
               glowColor = StatusAmber,
-              contentPadding = 12.dp,
+              contentPadding = 10.dp,
               modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("admin_readonly_notice"),
             ) {
               Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Warning, contentDescription = null, tint = StatusAmber, modifier = Modifier.size(16.dp))
                 Text(
-                  text = "Read-Only Mode (UI Unlock Decoupled): Unlocking Developer Mode does not embed write credentials. Use GitHub Actions workflow_dispatch or an authorized maintainer PAT stored strictly in Android Keystore for writes; public /user checks stay PAT-free.",
+                  text = "Read-Only until you save a maintainer PAT or publish via GitHub Actions. Public /user checks stay PAT-free.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -823,6 +830,14 @@ fun DeveloperSetupScreen(
       }
     }
 
+    if (manifestSyncCard != null) {
+      item(key = "setup_manifest_sync_json") {
+        Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
+          manifestSyncCard()
+        }
+      }
+    }
+
     item(key = "setup_diagnostics") {
       val verdict = diagnosticClassification?.verdict ?: RootCauseVerdict.UNKNOWN
       val diagAccent =
@@ -834,7 +849,7 @@ fun DeveloperSetupScreen(
         }
       Column(modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth()) {
         SectionCard(
-          title = "5. Live Logs & Root Cause (Admin Only)",
+          title = "6. Live Logs & Root Cause (Admin Only)",
           subtitle = "Inspect ETag, rate-limit headers, HTTP status & verdicts. PATs, keys, emails & private repo URLs are masked as ***.",
           accentColor = diagAccent,
           badges = {

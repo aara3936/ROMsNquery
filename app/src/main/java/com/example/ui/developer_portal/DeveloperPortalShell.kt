@@ -127,28 +127,31 @@ import kotlinx.coroutines.launch
 
 private fun AdminSection.icon(): ImageVector =
   when (this) {
+    AdminSection.SETUP -> Icons.Outlined.Settings
     AdminSection.DEVICES -> Icons.Outlined.Devices
     AdminSection.RELEASES -> Icons.Outlined.RocketLaunch
-    AdminSection.SYNC_JSON -> Icons.Outlined.Sync
+    AdminSection.TOOLS -> Icons.Outlined.Terminal
   }
 
 private fun AdminSection.selectedIcon(): ImageVector =
   when (this) {
+    AdminSection.SETUP -> Icons.Filled.Settings
     AdminSection.DEVICES -> Icons.Filled.Devices
     AdminSection.RELEASES -> Icons.Filled.RocketLaunch
-    AdminSection.SYNC_JSON -> Icons.Filled.Sync
+    AdminSection.TOOLS -> Icons.Filled.Terminal
   }
 
 private fun AdminSection.testTag(): String =
   when (this) {
+    AdminSection.SETUP -> "ws_nav_hub"
     AdminSection.DEVICES -> "ws_nav_profiles"
     AdminSection.RELEASES -> "ws_nav_release_queue"
-    AdminSection.SYNC_JSON -> "ws_nav_hub"
+    AdminSection.TOOLS -> "ws_nav_tools"
   }
 
 /**
- * Dedicated full-width Developer Mode shell with 3 deterministic Admin sections
- * (Devices, Releases, Sync / JSON) driven solely by ViewModel AdminUiState.
+ * Dedicated full-width Developer Mode shell with 4 workflow-ordered sections
+ * (Setup, Devices, Releases, Tools) defaulting to GitHub Setup.
  */
 @Composable
 fun DeveloperPortalShell(
@@ -213,15 +216,16 @@ fun DeveloperPortalShell(
 
       val showLogsPane = admin.showLogsPane
       val activeTab: AdminSection =
-        if (showLogsPane) AdminSection.SYNC_JSON else admin.activeAdminTab
+        if (showLogsPane) AdminSection.TOOLS else admin.activeAdminTab
 
       fun tabLabel(tab: AdminSection): String = tab.label
 
       fun tabBadge(tab: AdminSection): Int? =
         when (tab) {
+          AdminSection.SETUP -> if (!isConnected) 1 else null
           AdminSection.DEVICES -> pendingBetaCount.takeIf { it > 0 }
           AdminSection.RELEASES -> unsavedCount.takeIf { it > 0 }
-          AdminSection.SYNC_JSON -> diagnosticLogs.size.takeIf { it > 0 }
+          AdminSection.TOOLS -> diagnosticLogs.size.takeIf { it > 0 }
         }
 
       val selectTab: (AdminSection) -> Unit = { tab ->
@@ -247,6 +251,7 @@ fun DeveloperPortalShell(
 
       val subTabItems: List<DevNavItemSpec> =
         when (activeTab) {
+          AdminSection.SETUP -> emptyList()
           AdminSection.DEVICES ->
             listOf(
               DevNavItemSpec(
@@ -272,15 +277,6 @@ fun DeveloperPortalShell(
           AdminSection.RELEASES ->
             listOf(
               DevNavItemSpec(
-                key = "build",
-                label = strings.devSubBuild,
-                icon = Icons.Outlined.Build,
-                selectedIcon = Icons.Filled.Build,
-                selected = !showLogsPane && admin.section == DeveloperSection.AUTHORING,
-                testTag = "ws_nav_build",
-                onClick = { viewModel.setDeveloperSection(DeveloperSection.AUTHORING) },
-              ),
-              DevNavItemSpec(
                 key = "rollout",
                 label = strings.devSubRollout,
                 icon = Icons.Outlined.RocketLaunch,
@@ -289,6 +285,15 @@ fun DeveloperPortalShell(
                 badgeCount = unsavedCount.takeIf { it > 0 },
                 testTag = "ws_sub_rollout",
                 onClick = { viewModel.setDeveloperSection(DeveloperSection.ROLLOUT) },
+              ),
+              DevNavItemSpec(
+                key = "build",
+                label = strings.devSubBuild,
+                icon = Icons.Outlined.Build,
+                selectedIcon = Icons.Filled.Build,
+                selected = !showLogsPane && admin.section == DeveloperSection.AUTHORING,
+                testTag = "ws_nav_build",
+                onClick = { viewModel.setDeveloperSection(DeveloperSection.AUTHORING) },
               ),
               DevNavItemSpec(
                 key = "check",
@@ -300,17 +305,8 @@ fun DeveloperPortalShell(
                 onClick = { viewModel.setDeveloperSection(DeveloperSection.QUERIES) },
               ),
             )
-          AdminSection.SYNC_JSON ->
+          AdminSection.TOOLS ->
             listOf(
-              DevNavItemSpec(
-                key = "sync",
-                label = "Sync",
-                icon = Icons.Outlined.Sync,
-                selectedIcon = Icons.Filled.Sync,
-                selected = !showLogsPane && admin.section == DeveloperSection.SETUP,
-                testTag = "ws_nav_sync",
-                onClick = openSync,
-              ),
               DevNavItemSpec(
                 key = "logs",
                 label = strings.devSubLogs,
@@ -564,22 +560,6 @@ fun DeveloperPortalShell(
                           onToggleTheme()
                         },
                       )
-                      DropdownMenuItem(
-                        text = { Text(strings.devSubLogs) },
-                        leadingIcon = { Icon(Icons.Filled.Terminal, contentDescription = null) },
-                        onClick = {
-                          showOverflowMenu = false
-                          openLogs()
-                        },
-                      )
-                      DropdownMenuItem(
-                        text = { Text(strings.devSubSync) },
-                        leadingIcon = { Icon(Icons.Filled.Sync, contentDescription = null) },
-                        onClick = {
-                          showOverflowMenu = false
-                          openSync()
-                        },
-                      )
                       HorizontalDivider()
                       DropdownMenuItem(
                         text = { Text(strings.devLockMode) },
@@ -602,7 +582,7 @@ fun DeveloperPortalShell(
                 }
               }
 
-              // Compact segmented sub-tabs only for grouped tabs (Releases & Hub)
+              // Flat single-line underline sub-tabs only for grouped tabs (Devices, Releases, Tools)
               if (subTabItems.isNotEmpty()) {
                 HorizontalDivider(color = palette.hairline)
                 DevWorkspaceSubTabBar(
@@ -611,8 +591,8 @@ fun DeveloperPortalShell(
                 )
               }
 
-              // Show KPI status strip on wide screens or inside Releases & Hub to preserve vertical room on phones
-              if (isWide || activeTab == AdminSection.RELEASES || activeTab == AdminSection.SYNC_JSON) {
+              // Keep the compact KPI strip only on wide screens so phones never get triple-stacked top bars
+              if (isWide) {
                 HorizontalDivider(color = palette.hairline)
                 DevWorkspaceStatusStrip(
                   palette = palette,
@@ -765,7 +745,7 @@ fun DeveloperPortalShell(
                   )
                 } else {
                   val section =
-                    DeveloperSection.entries.firstOrNull { it.name == key } ?: DeveloperSection.DEVICES
+                    DeveloperSection.entries.firstOrNull { it.name == key } ?: DeveloperSection.SETUP
                   val livePreview =
                     remember(admin.builder, admin.inspector, admin.stagedManifests) {
                       viewModel.computeBuilderLivePreview()

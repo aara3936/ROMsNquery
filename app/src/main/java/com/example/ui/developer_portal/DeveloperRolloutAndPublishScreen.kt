@@ -93,7 +93,6 @@ import com.example.ui.components.PackageTypeBadge
 import com.example.ui.components.ReleaseStatusBadge
 import com.example.ui.components.SectionCard
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.WorkflowStepBanner
 import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
@@ -238,14 +237,6 @@ fun DeveloperRolloutAndPublishScreen(
         modifier = forgeItemMotion(reducedMotion).widthIn(max = 820.dp).fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        WorkflowStepBanner(
-          currentSection = DeveloperSection.ROLLOUT,
-          isConnected = isConnected,
-          hasDevicesAndRegions = admin.devices.isNotEmpty() && admin.regions.isNotEmpty(),
-          hasStagedManifests = admin.stagedManifests.isNotEmpty(),
-          onSelectSection = onNavigateSection,
-        )
-
         PrePublishReadinessChecklist(
           releases = flatReleases,
           stagedManifests = stagedList,

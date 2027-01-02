@@ -6,25 +6,26 @@
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "1.2.0-canary.2",
-    "name": "NextOS 1.2.0-canary.2",
+    "tag_name": "1.2.0-canary.3",
+    "name": "NextOS 1.2.0-canary.3",
     "channel": "Canary",
-    "published_at": "2027-01-01T00:00:00Z",
+    "published_at": "2027-01-02T00:00:00Z",
     "html_url": "",
     "download_url": "",
     "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
-      "Updated internal versionCode to 121 (SP2) and external SemVer version to 1.2.0-canary.2 (1.2 Canary 2).",
-      "Unified NEXTOS_DEV_CODE_HASH and NEXTOS_DEV_RECOVERY_HASH key names across build-apk.yml, Gradle BuildConfig, and DeveloperAccessConfig.",
-      "Developer Mode strictly requires build-time salted PBKDF2-SHA256 provisioning (no TOFU setup, no biometric bypass) and shows explicit UNPROVISIONED LOCKED state only when missing.",
-      "Single-Release Auto-Promotion Pipeline, Release Atlas command center, HTTPS-only SHA-256 verification, and zero-secret Worker-proxied web portal."
+      "Updated internal versionCode to 122 and external SemVer version to 1.2.0-canary.3 (1.2 Canary 3).",
+      "Developer Mode now opens directly on GitHub Setup with a streamlined 4-tab layout (Setup, Devices, Releases, Tools) and cleaner navigation bars.",
+      "Added live staged rollout batch visibility (active percentage window, device bucket inclusion, and next wave countdown/schedule).",
+      "Hardened HTTPS link validation, redirect downgrade blocking, and strict PBKDF2-SHA256 hex/Base64 build-time hash support.",
+      "Upgraded GitHub Pages with full EN / Urdu (RTL) / Chinese translation, animated voxel guardian mascot, and refreshed README."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "NextOS-1.2.0-canary.2-Android.apk",
+        "name": "NextOS-1.2.0-canary.3-Android.apk",
         "size_bytes": null,
         "download_count": null,
         "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
@@ -34,6 +35,16 @@
   },
   "history": [
     {
+      "tag_name": "1.2.0-canary.3",
+      "name": "NextOS 1.2.0-canary.3 — Prism Glass & Full i18n",
+      "channel": "Canary",
+      "published_at": "2027-01-02T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
+      "summary": "Build 122 featuring Setup-first 4-tab Developer Mode, staged rollout wave progress, hardened links, full EN/UR/ZH GitHub Pages, and voxel mascot."
+    },
+    {
       "tag_name": "1.2.0-canary.2",
       "name": "NextOS 1.2.0-canary.2 — Strict PBKDF2 Developer Gate",
       "channel": "Canary",
@@ -41,7 +52,7 @@
       "size_bytes": null,
       "download_count": null,
       "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
-      "summary": "Build 121 (SP2) unifying NEXTOS_DEV_CODE_HASH BuildConfig/CI wiring with fail-closed UNPROVISIONED LOCKED Developer Mode."
+      "summary": "Build 121 unifying NEXTOS_DEV_CODE_HASH BuildConfig/CI wiring with fail-closed UNPROVISIONED LOCKED Developer Mode."
     },
     {
       "tag_name": "1.2.0-canary.1",
@@ -51,17 +62,7 @@
       "size_bytes": null,
       "download_count": null,
       "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
-      "summary": "Build 120 (SP2) featuring Single-Release Auto-Promotion Pipelines, Release Atlas command center, and zero-secret Worker-proxied web security."
-    },
-    {
-      "tag_name": "1.1.0-canary.1",
-      "name": "NextOS 1.1.0-canary.1 — Clean Launch",
-      "channel": "Canary",
-      "published_at": "2026-12-30T00:00:00Z",
-      "size_bytes": null,
-      "download_count": null,
-      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
-      "summary": "Clean NextOS GlassOS launch with version 1.1.0-canary.1 (build 112), About NextOS panel, hardened security, clean device/region slate, 5-tab Developer Studio, and 3-model AI Studio."
+      "summary": "Build 120 featuring Single-Release Auto-Promotion Pipelines, Release Atlas command center, and zero-secret Worker-proxied web security."
     }
   ]
 }
