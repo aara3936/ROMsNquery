@@ -37,11 +37,6 @@
       "active": true
     },
     {
-      "code": "jp",
-      "carrier_tag": "JP-FELICA",
-      "active": true
-    },
-    {
       "code": "mx",
       "carrier_tag": "MX-IFT",
       "active": true
@@ -52,21 +47,22 @@
       "active": true
     },
     {
-      "code": "global",
-      "carrier_tag": "ROW-GLOBAL",
-      "notes": "Primary global rollout region",
+      "code": "th",
+      "carrier_tag": "TH-NBTC",
       "active": true
     },
     {
-      "code": "glbal",
-      "carrier_tag": "GLBAL",
+      "code": "global",
+      "carrier_tag": "ROW-GLOBAL",
+      "notes": "Primary global rollout region",
       "active": true
     }
   ],
   "deleted_ids": [
     "eu",
+    "glbal",
     "in",
-    "pk",
-    "th"
+    "jp",
+    "pk"
   ]
 }
