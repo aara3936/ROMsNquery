@@ -37,11 +37,6 @@
       "active": true
     },
     {
-      "code": "jp",
-      "carrier_tag": "JP-FELICA",
-      "active": true
-    },
-    {
       "code": "mx",
       "carrier_tag": "MX-IFT",
       "active": true
@@ -71,6 +66,7 @@
   "deleted_ids": [
     "eu",
     "in",
+    "jp",
     "pk"
   ]
 }
