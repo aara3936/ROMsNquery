@@ -33,7 +33,11 @@ fun resolvePbkdf2SecretHash(
       digestHex.length == 64 &&
       hex.matches(saltHex) &&
       hex.matches(digestHex)
-  return if (valid) listOf("pbkdf2_sha256", iterations.toString(), saltHex, digestHex).joinToString("$") else ""
+  if (!valid) {
+    return ""
+  }
+  val joined = listOf("pbkdf2_sha256", iterations.toString(), saltHex, digestHex).joinToString("$")
+  return joined.replace("$", "\\$")
 }
 
 plugins {
@@ -55,16 +59,21 @@ android {
     versionCode = 121
     versionName = "1.2.0-canary.2"
 
-    buildConfigField(
-      "String",
-      "NEXTOS_DEV_CODE_HASH",
-      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_CODE_HASH", providers.gradleProperty("NEXTOS_DEV_CODE_HASH").orNull)}\"",
-    )
-    buildConfigField(
-      "String",
-      "NEXTOS_DEV_RECOVERY_HASH",
-      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_RECOVERY_HASH", providers.gradleProperty("NEXTOS_DEV_RECOVERY_HASH").orNull)}\"",
-    )
+    val devCodeHash =
+      resolvePbkdf2SecretHash(
+        rootDir,
+        "NEXTOS_DEV_CODE_HASH",
+        providers.gradleProperty("NEXTOS_DEV_CODE_HASH").orNull,
+      )
+    val devRecoveryHash =
+      resolvePbkdf2SecretHash(
+        rootDir,
+        "NEXTOS_DEV_RECOVERY_HASH",
+        providers.gradleProperty("NEXTOS_DEV_RECOVERY_HASH").orNull,
+      )
+
+    buildConfigField("String", "NEXTOS_DEV_CODE_HASH", "\"$devCodeHash\"")
+    buildConfigField("String", "NEXTOS_DEV_RECOVERY_HASH", "\"$devRecoveryHash\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
