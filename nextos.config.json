@@ -3,8 +3,8 @@
   "product": {
     "name": "NextOS",
     "tagline": "Clean OS System Updater & Release Studio",
-    "version_name": "1.2.0-canary.1",
-    "version_code": 120,
+    "version_name": "1.2.0-canary.2",
+    "version_code": 121,
     "service_pack": 2,
     "official_release_sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076"
   },
@@ -24,7 +24,13 @@
     "client_secrets_prohibited": true,
     "public_read_write_separated": true,
     "proxy_auth_required_for_writes": true,
-    "bot_protection": "cloudflare_turnstile"
+    "bot_protection": "cloudflare_turnstile",
+    "dev_code_hash_key": "NEXTOS_DEV_CODE_HASH",
+    "dev_recovery_hash_key": "NEXTOS_DEV_RECOVERY_HASH",
+    "dev_auth_scheme": "pbkdf2_sha256",
+    "dev_auth_min_iterations": 100000,
+    "tofu_pin_setup_enabled": false,
+    "biometric_bypass_enabled": false
   },
   "theme": {
     "name": "NextOS Prism Glass",

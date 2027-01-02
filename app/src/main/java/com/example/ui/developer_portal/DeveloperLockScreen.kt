@@ -89,7 +89,7 @@ fun DeveloperLockScreen(
   onBackToSwitcher: () -> Unit,
   snackbarHostState: SnackbarHostState,
 ) {
-  val isProvisioned = admin.isDevPinConfigured && DeveloperAccessConfig.hasBuildDefaultPin()
+  val isProvisioned = DeveloperAccessConfig.hasBuildDefaultPin()
   val hasDedicatedRecovery = remember { DeveloperAccessConfig.hasDedicatedRecoverySecret() }
   val reducedMotion = LocalPrefersReducedMotion.current
   var showRecoveryPanel by remember { mutableStateOf(false) }
@@ -189,7 +189,7 @@ fun DeveloperLockScreen(
               Text(
                 text =
                   if (isProvisioned) "Developer Mode Locked"
-                  else "Developer Mode Unavailable",
+                  else "UNPROVISIONED LOCKED",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
               )
               Text(
@@ -211,7 +211,7 @@ fun DeveloperLockScreen(
             StatusBadge(
               text =
                 when {
-                  !isProvisioned -> "Unprovisioned • Locked"
+                  !isProvisioned -> "UNPROVISIONED LOCKED"
                   admin.hasCustomPin -> "PBKDF2 + Keystore"
                   else -> "PBKDF2 Build Secret"
                 },

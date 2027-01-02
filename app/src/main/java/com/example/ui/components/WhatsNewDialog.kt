@@ -80,9 +80,22 @@ object AppChangelog {
     listOf(
       WhatsNewEntry(
         version = OtaV5Version.RELEASE_LABEL,
+        title = "NextOS GlassOS 1.2.0-canary.2",
+        badge = "BUILD 121",
+        accent = Color(0xFF34D399),
+        highlights =
+          listOf(
+            "Consistent BuildConfig & CI auth keys: unified NEXTOS_DEV_CODE_HASH and NEXTOS_DEV_RECOVERY_HASH across build-apk.yml, Gradle BuildConfig, and DeveloperAccessConfig.",
+            "Fail-closed Developer Mode: opens PIN verification UI when NEXTOS_DEV_CODE_HASH is provisioned, and shows explicit UNPROVISIONED LOCKED state only when missing or invalid.",
+            "Zero bypasses: removed first-time PIN setup (TOFU), plaintext default passcodes, and biometric/screen-lock bypasses; kept constant-time salted PBKDF2-SHA256 verification.",
+            "Updated internal versionCode to 121 and external SemVer version to 1.2.0-canary.2 (1.2 Canary 2).",
+          ),
+      ),
+      WhatsNewEntry(
+        version = "1.2.0-canary.1",
         title = "NextOS GlassOS 1.2.0-canary.1",
         badge = "BUILD 120",
-        accent = Color(0xFF34D399),
+        accent = Color(0xFF2DD4BF),
         highlights =
           listOf(
             "Single-Release Auto-Promotion Pipeline: author one build and automatically progress it across Beta → Early Access → Stable (or Direct to Stable / custom schedule) with batch expansion.",

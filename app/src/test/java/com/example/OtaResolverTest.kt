@@ -265,6 +265,15 @@ class OtaResolverTest {
     assertEquals(5, DeveloperAccessConfig.MAX_FAILED_ATTEMPTS)
     assertEquals(30_000L, DeveloperAccessConfig.LOCKOUT_DURATION_MILLIS)
     assertEquals(6, DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH)
+
+    assertEquals(
+      DeveloperAccessConfig.isValidStoredHash(BuildConfig.NEXTOS_DEV_CODE_HASH),
+      DeveloperAccessConfig.hasBuildDefaultPin(),
+    )
+    assertEquals(
+      DeveloperAccessConfig.isValidStoredHash(BuildConfig.NEXTOS_DEV_RECOVERY_HASH),
+      DeveloperAccessConfig.hasDedicatedRecoverySecret(),
+    )
   }
 
   @Test

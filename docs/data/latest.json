@@ -6,26 +6,25 @@
   "data_source": "cached_fallback",
   "is_estimated": true,
   "latest": {
-    "tag_name": "1.2.0-canary.1",
-    "name": "NextOS 1.2.0-canary.1",
+    "tag_name": "1.2.0-canary.2",
+    "name": "NextOS 1.2.0-canary.2",
     "channel": "Canary",
-    "published_at": "2026-12-31T00:00:00Z",
+    "published_at": "2027-01-01T00:00:00Z",
     "html_url": "",
     "download_url": "",
     "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
     "release_notes": [
-      "Updated internal versionCode to 120 (SP2) and external SemVer version to 1.2.0-canary.1 (1.2 Canary 1).",
-      "Single-Release Auto-Promotion Pipeline: author once and automatically expand rollout across Closed Beta, Early Access, and Stable stages with readiness scoring.",
-      "Zero-secret public web portal: strict read-only OTA metadata separation, Cloudflare Worker auth/write proxy, Turnstile bot protection, and safe DOM rendering.",
-      "Hardened Developer Mode access: PBKDF2-SHA256 + Keystore encryption and server-side passcode verification with zero hardcoded credentials in public source.",
-      "Enforced HTTPS-only downloads, 64-char SHA-256 checksum checks, 30% battery floor gating, and redacted diagnostics."
+      "Updated internal versionCode to 121 (SP2) and external SemVer version to 1.2.0-canary.2 (1.2 Canary 2).",
+      "Unified NEXTOS_DEV_CODE_HASH and NEXTOS_DEV_RECOVERY_HASH key names across build-apk.yml, Gradle BuildConfig, and DeveloperAccessConfig.",
+      "Developer Mode strictly requires build-time salted PBKDF2-SHA256 provisioning (no TOFU setup, no biometric bypass) and shows explicit UNPROVISIONED LOCKED state only when missing.",
+      "Single-Release Auto-Promotion Pipeline, Release Atlas command center, HTTPS-only SHA-256 verification, and zero-secret Worker-proxied web portal."
     ],
     "estimated_rollout_percent": null,
     "estimated_rollout_label": "Estimated rollout unavailable offline",
     "total_downloads": null,
     "assets": [
       {
-        "name": "NextOS-1.2.0-canary.1-Android.apk",
+        "name": "NextOS-1.2.0-canary.2-Android.apk",
         "size_bytes": null,
         "download_count": null,
         "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
@@ -34,6 +33,16 @@
     ]
   },
   "history": [
+    {
+      "tag_name": "1.2.0-canary.2",
+      "name": "NextOS 1.2.0-canary.2 — Strict PBKDF2 Developer Gate",
+      "channel": "Canary",
+      "published_at": "2027-01-01T00:00:00Z",
+      "size_bytes": null,
+      "download_count": null,
+      "sha256": "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",
+      "summary": "Build 121 (SP2) unifying NEXTOS_DEV_CODE_HASH BuildConfig/CI wiring with fail-closed UNPROVISIONED LOCKED Developer Mode."
+    },
     {
       "tag_name": "1.2.0-canary.1",
       "name": "NextOS 1.2.0-canary.1 — Auto-Promotion & Hardened Portal",

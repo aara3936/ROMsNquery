@@ -50,12 +50,12 @@ class OtaV5InfrastructureTest {
     assertEquals(1, OtaV5Version.MAJOR_VERSION)
     assertEquals(2, OtaV5Version.SERVICE_PACK)
     assertEquals("SP2", OtaV5Version.SERVICE_PACK_LABEL)
-    assertEquals(120, OtaV5Version.APP_VERSION_CODE)
-    assertEquals("1.2.0-canary.1", OtaV5Version.APP_VERSION_NAME)
-    assertEquals("1.2 Canary 1", OtaV5Version.SHORT_DISPLAY_VERSION)
-    assertEquals("1.2.0-canary.1", OtaV5Version.DISPLAY_VERSION)
-    assertEquals("1.2.0-canary.1", OtaV5Version.RELEASE_LABEL)
-    assertEquals("1.2.0-canary.1", OtaV5Version.formatReleaseVersion(1, 2, 0, "canary", 1))
+    assertEquals(121, OtaV5Version.APP_VERSION_CODE)
+    assertEquals("1.2.0-canary.2", OtaV5Version.APP_VERSION_NAME)
+    assertEquals("1.2 Canary 2", OtaV5Version.SHORT_DISPLAY_VERSION)
+    assertEquals("1.2.0-canary.2", OtaV5Version.DISPLAY_VERSION)
+    assertEquals("1.2.0-canary.2", OtaV5Version.RELEASE_LABEL)
+    assertEquals("1.2.0-canary.2", OtaV5Version.formatReleaseVersion(1, 2, 0, "canary", 2))
     assertEquals("1.2.0", OtaV5Version.formatReleaseVersion(1, 2, 0, "stable", null))
     assertEquals(
       "f6439402ab78d9613b3da41a7b98cf0218ec2b801afa84b530e381a77282e076",

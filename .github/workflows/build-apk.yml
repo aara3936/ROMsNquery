@@ -103,6 +103,22 @@ jobs:
             echo "GRADLE_CMD=/tmp/gradle-dist/gradle-9.3.1/bin/gradle" >> "$GITHUB_ENV"
           fi
 
+      - name: Check Developer Mode hash provisioning (no secret values logged)
+        env:
+          NEXTOS_DEV_CODE_HASH: ${{ secrets.NEXTOS_DEV_CODE_HASH }}
+          NEXTOS_DEV_RECOVERY_HASH: ${{ secrets.NEXTOS_DEV_RECOVERY_HASH }}
+        run: |
+          if echo "${NEXTOS_DEV_CODE_HASH:-}" | grep -Eq '^pbkdf2_sha256\$([1-9][0-9]{5}|1000000)\$[0-9a-fA-F]{16,128}\$[0-9a-fA-F]{64}$'; then
+            echo "NEXTOS_DEV_CODE_HASH=provisioned (valid pbkdf2_sha256)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "NEXTOS_DEV_CODE_HASH=missing_or_invalid (Developer Mode will stay UNPROVISIONED LOCKED)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if echo "${NEXTOS_DEV_RECOVERY_HASH:-}" | grep -Eq '^pbkdf2_sha256\$([1-9][0-9]{5}|1000000)\$[0-9a-fA-F]{16,128}\$[0-9a-fA-F]{64}$'; then
+            echo "NEXTOS_DEV_RECOVERY_HASH=provisioned (valid pbkdf2_sha256)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "NEXTOS_DEV_RECOVERY_HASH=not_set (falls back to NEXTOS_DEV_CODE_HASH when provisioned)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build Debug APK
         env:
           NEXTOS_DEV_CODE_HASH: ${{ secrets.NEXTOS_DEV_CODE_HASH }}
@@ -114,6 +130,9 @@ jobs:
           --no-daemon --no-configuration-cache --stacktrace
 
       - name: Run unit tests
+        env:
+          NEXTOS_DEV_CODE_HASH: ${{ secrets.NEXTOS_DEV_CODE_HASH }}
+          NEXTOS_DEV_RECOVERY_HASH: ${{ secrets.NEXTOS_DEV_RECOVERY_HASH }}
         run: >
           $GRADLE_CMD :app:testDebugUnitTest
           --tests "com.example.OtaResolverTest"

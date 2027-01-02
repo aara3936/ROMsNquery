@@ -14,10 +14,10 @@ import javax.crypto.spec.PBEKeySpec
  * SECURITY NOTES:
  * - Zero plain-text PINs, static hashes, or biometric/screen-lock bypasses exist in this app.
  * - Developer Mode requires a build-time provisioned salted PBKDF2-HMAC-SHA256 hash
- *   ([BuildConfig.DEV_ACCESS_HASH], injected from GitHub Actions secret `NEXTOS_DEV_CODE_HASH`).
+ *   ([BuildConfig.NEXTOS_DEV_CODE_HASH], injected from GitHub Actions secret `NEXTOS_DEV_CODE_HASH`).
  *   Unprovisioned builds keep Developer Mode strictly locked (no first-time TOFU setup).
  * - Owner Recovery is strictly non-biometric and verifies against the build-provisioned
- *   `NEXTOS_DEV_RECOVERY_HASH` (or `NEXTOS_DEV_CODE_HASH` when no separate recovery hash is set).
+ *   [BuildConfig.NEXTOS_DEV_RECOVERY_HASH] (or [BuildConfig.NEXTOS_DEV_CODE_HASH] when no separate recovery hash is set).
  * - Brute-force protection enforces constant-time verification and a lockout cooldown after
  *   [MAX_FAILED_ATTEMPTS].
  */
@@ -33,11 +33,11 @@ object DeveloperAccessConfig {
 
   val BUILD_DEFAULT_DEV_CODE_HASH: String
     get() =
-      BuildConfig.DEV_ACCESS_HASH.trim().takeIf { isValidStoredHash(it) } ?: ""
+      BuildConfig.NEXTOS_DEV_CODE_HASH.trim().takeIf { isValidStoredHash(it) } ?: ""
 
   val BUILD_OWNER_RECOVERY_HASH: String
     get() =
-      BuildConfig.DEV_RECOVERY_HASH.trim().takeIf { isValidStoredHash(it) } ?: ""
+      BuildConfig.NEXTOS_DEV_RECOVERY_HASH.trim().takeIf { isValidStoredHash(it) } ?: ""
 
   fun hasBuildDefaultPin(): Boolean = BUILD_DEFAULT_DEV_CODE_HASH.isNotEmpty()
 

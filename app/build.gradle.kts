@@ -2,14 +2,22 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 import java.io.File
 import java.util.Properties
 
-fun resolvePbkdf2SecretHash(rootDir: File, secretName: String): String {
+fun resolvePbkdf2SecretHash(
+  rootDir: File,
+  secretName: String,
+  gradlePropertyValue: String? = null,
+): String {
   var candidateHash = System.getenv(secretName)?.trim().orEmpty()
+  if (candidateHash.isEmpty()) {
+    candidateHash = gradlePropertyValue?.trim().orEmpty()
+  }
   val dotEnvFile = File(rootDir, ".env")
   if (candidateHash.isEmpty() && dotEnvFile.isFile) {
     val props = Properties()
     runCatching { dotEnvFile.inputStream().use { props.load(it) } }
     candidateHash = props.getProperty(secretName, "").trim()
   }
+  candidateHash = candidateHash.removeSurrounding("\"").removeSurrounding("'").trim()
   val parts = candidateHash.split('$')
   if (parts.size != 4 || parts[0] != "pbkdf2_sha256") {
     return ""
@@ -25,7 +33,7 @@ fun resolvePbkdf2SecretHash(rootDir: File, secretName: String): String {
       digestHex.length == 64 &&
       hex.matches(saltHex) &&
       hex.matches(digestHex)
-  return if (valid) "pbkdf2_sha256$$iterations$$saltHex$$digestHex" else ""
+  return if (valid) listOf("pbkdf2_sha256", iterations.toString(), saltHex, digestHex).joinToString("$") else ""
 }
 
 plugins {
@@ -44,18 +52,18 @@ android {
     applicationId = "com.aistudio.otaforge.krmvxq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 120
-    versionName = "1.2.0-canary.1"
+    versionCode = 121
+    versionName = "1.2.0-canary.2"
 
     buildConfigField(
       "String",
-      "DEV_ACCESS_HASH",
-      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_CODE_HASH")}\"",
+      "NEXTOS_DEV_CODE_HASH",
+      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_CODE_HASH", providers.gradleProperty("NEXTOS_DEV_CODE_HASH").orNull)}\"",
     )
     buildConfigField(
       "String",
-      "DEV_RECOVERY_HASH",
-      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_RECOVERY_HASH")}\"",
+      "NEXTOS_DEV_RECOVERY_HASH",
+      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_RECOVERY_HASH", providers.gradleProperty("NEXTOS_DEV_RECOVERY_HASH").orNull)}\"",
     )
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
