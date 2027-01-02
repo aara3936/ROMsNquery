@@ -1,0 +1,43 @@
+name: Generate Dev Hash
+
+on:
+  workflow_dispatch:
+    inputs:
+      passcode:
+        description: "Developer passcode (do not share in chat)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  generate-hash:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate salted PBKDF2-SHA256 hash
+        env:
+          RAW_PASSCODE: ${{ inputs.passcode }}
+        run: |
+          python3 - <<'EOF' > hash_output.txt
+          import base64, hashlib, os
+          raw = os.environ["RAW_PASSCODE"].encode("utf-8")
+          salt = os.urandom(16)
+          iterations = 210000
+          digest = hashlib.pbkdf2_hmac("sha256", raw, salt, iterations)
+          out = (
+              f"pbkdf2_sha256${iterations}$"
+              f"{base64.b64encode(salt).decode()}$"
+              f"{base64.b64encode(digest).decode()}"
+          )
+          print(out)
+          EOF
+          echo "::add-mask::$(cat hash_output.txt)"
+
+      - name: Upload hash artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextos-dev-hash
+          path: hash_output.txt
+          retention-days: 1
