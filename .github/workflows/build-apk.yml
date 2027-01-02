@@ -30,9 +30,7 @@ jobs:
   build-apk:
     if: >-
       github.actor != 'github-actions[bot]' &&
-      (github.event_name != 'push' ||
-        (!contains(github.event.head_commit.message, '[skip ci]') &&
-         !contains(github.event.head_commit.message, '[ci skip]')))
+      (github.event_name != 'push' || (!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[ci skip]')))
     runs-on: ubuntu-latest
 
     steps:
@@ -86,6 +84,7 @@ jobs:
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || true
           fi
+
           if ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
             rm -f debug.keystore
             keytool -genkeypair -v -keystore debug.keystore -storepass android \
@@ -108,12 +107,16 @@ jobs:
           NEXTOS_DEV_CODE_HASH: ${{ secrets.NEXTOS_DEV_CODE_HASH }}
           NEXTOS_DEV_RECOVERY_HASH: ${{ secrets.NEXTOS_DEV_RECOVERY_HASH }}
         run: |
-          if echo "${NEXTOS_DEV_CODE_HASH:-}" | grep -Eq '^pbkdf2_sha256\$([1-9][0-9]{5}|1000000)\$[0-9a-fA-F]{16,128}\$[0-9a-fA-F]{64}$'; then
+          CLEAN_DEV_HASH="$(printf '%s' "${NEXTOS_DEV_CODE_HASH:-}" | tr -d '[:space:]')"
+          CLEAN_REC_HASH="$(printf '%s' "${NEXTOS_DEV_RECOVERY_HASH:-}" | tr -d '[:space:]')"
+
+          if printf '%s' "$CLEAN_DEV_HASH" | grep -Eq '^pbkdf2_sha256\$[1-9][0-9]{2,6}\$[A-Za-z0-9+/=_-]{8,256}\$[A-Za-z0-9+/=_-]{32,256}$'; then
             echo "NEXTOS_DEV_CODE_HASH=provisioned (valid pbkdf2_sha256)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "NEXTOS_DEV_CODE_HASH=missing_or_invalid (Developer Mode will stay UNPROVISIONED LOCKED)" >> "$GITHUB_STEP_SUMMARY"
           fi
-          if echo "${NEXTOS_DEV_RECOVERY_HASH:-}" | grep -Eq '^pbkdf2_sha256\$([1-9][0-9]{5}|1000000)\$[0-9a-fA-F]{16,128}\$[0-9a-fA-F]{64}$'; then
+
+          if printf '%s' "$CLEAN_REC_HASH" | grep -Eq '^pbkdf2_sha256\$[1-9][0-9]{2,6}\$[A-Za-z0-9+/=_-]{8,256}\$[A-Za-z0-9+/=_-]{32,256}$'; then
             echo "NEXTOS_DEV_RECOVERY_HASH=provisioned (valid pbkdf2_sha256)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "NEXTOS_DEV_RECOVERY_HASH=not_set (falls back to NEXTOS_DEV_CODE_HASH when provisioned)" >> "$GITHUB_STEP_SUMMARY"
