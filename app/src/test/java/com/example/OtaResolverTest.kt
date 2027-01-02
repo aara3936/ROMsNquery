@@ -240,18 +240,31 @@ class OtaResolverTest {
   }
 
   @Test
-  fun `verifies developer access code via PBKDF2-SHA256 and constant-time sha256 without committed defaults`() {
-    val syntheticShaHash = DeveloperAccessConfig.sha256Hex("test-pin-849201")
-    assertTrue(DeveloperAccessConfig.verifyAccessCode("test-pin-849201", syntheticShaHash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("009988", syntheticShaHash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("", syntheticShaHash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("test-pin-849201", ""))
+  fun `verifies developer access code strictly via salted PBKDF2-SHA256 with 5-attempt 30s cooldown`() {
+    val unsaltedSha256 = "a".repeat(64)
+    assertFalse(DeveloperAccessConfig.isValidStoredHash(unsaltedSha256))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("any-passcode", unsaltedSha256))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("any-passcode", ""))
 
-    val pbkdf2Hash = DeveloperAccessConfig.hashPasscodePbkdf2("custom-secret-998877")
-    assertTrue(DeveloperAccessConfig.isValidStoredHash(pbkdf2Hash))
-    assertTrue(DeveloperAccessConfig.verifyAccessCode("custom-secret-998877", pbkdf2Hash))
-    assertFalse(DeveloperAccessConfig.verifyAccessCode("test-pin-849201", pbkdf2Hash))
+    val weakPbkdf2 = "pbkdf2_sha256$10000$00112233445566778899aabbccddeeff$" + "b".repeat(64)
+    assertFalse(DeveloperAccessConfig.isValidStoredHash(weakPbkdf2))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("custom-secret-998877", weakPbkdf2))
+
+    val workerCompatibleHash =
+      DeveloperAccessConfig.hashPasscodePbkdf2("custom-secret-998877", iterations = 100_000)
+    assertTrue(DeveloperAccessConfig.isValidStoredHash(workerCompatibleHash))
+    assertTrue(DeveloperAccessConfig.verifyAccessCode("custom-secret-998877", workerCompatibleHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("wrong-secret-112233", workerCompatibleHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("", workerCompatibleHash))
+
+    val androidDefaultHash = DeveloperAccessConfig.hashPasscodePbkdf2("owner-recovery-778899")
+    assertTrue(DeveloperAccessConfig.isValidStoredHash(androidDefaultHash))
+    assertTrue(DeveloperAccessConfig.verifyAccessCode("owner-recovery-778899", androidDefaultHash))
+    assertFalse(DeveloperAccessConfig.verifyAccessCode("custom-secret-998877", androidDefaultHash))
+
     assertEquals(5, DeveloperAccessConfig.MAX_FAILED_ATTEMPTS)
+    assertEquals(30_000L, DeveloperAccessConfig.LOCKOUT_DURATION_MILLIS)
+    assertEquals(6, DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH)
   }
 
   @Test

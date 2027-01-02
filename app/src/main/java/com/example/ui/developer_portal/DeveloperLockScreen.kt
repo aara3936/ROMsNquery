@@ -1,9 +1,5 @@
 package com.example.ui.developer_portal
 
-import android.app.Activity
-import android.app.KeyguardManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Restore
@@ -73,6 +70,7 @@ import com.example.ui.theme.ForgeCornerRadius
 import com.example.ui.theme.ForgeShapeTokens
 import com.example.ui.theme.LocalPrefersReducedMotion
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.theme.forgeCollapseExit
@@ -86,32 +84,18 @@ fun DeveloperLockScreen(
   onPinChange: (String) -> Unit,
   onToggleShowPin: () -> Unit,
   onUnlockClick: () -> Unit,
-  onCreateInitialPin: (String, String) -> Unit = { _, _ -> },
   onRecoverWithOwnerPasscode: (String, String, String) -> Boolean = { _, _, _ -> false },
-  onRecoverAfterDeviceCredential: (String, String) -> Boolean = { _, _ -> false },
   onOpenUserPortal: () -> Unit,
   onBackToSwitcher: () -> Unit,
   snackbarHostState: SnackbarHostState,
 ) {
-  val context = androidx.compose.ui.platform.LocalContext.current
-  val keyguardManager = remember(context) { context.getSystemService(KeyguardManager::class.java) }
-  val isDeviceSecure = remember(keyguardManager) {
-    runCatching { keyguardManager?.isDeviceSecure == true }.getOrDefault(false)
-  }
-  val hasOwnerSecret = remember { DeveloperAccessConfig.hasBuildDefaultPin() }
+  val isProvisioned = admin.isDevPinConfigured && DeveloperAccessConfig.hasBuildDefaultPin()
+  val hasDedicatedRecovery = remember { DeveloperAccessConfig.hasDedicatedRecoverySecret() }
   val reducedMotion = LocalPrefersReducedMotion.current
-  var confirmInitialPin by remember { mutableStateOf("") }
   var showRecoveryPanel by remember { mutableStateOf(false) }
-  var deviceCredentialVerified by remember { mutableStateOf(false) }
   var ownerSecretInput by remember { mutableStateOf("") }
   var recoveryNewPin by remember { mutableStateOf("") }
   var recoveryConfirmPin by remember { mutableStateOf("") }
-  val deviceCredentialLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-      if (result.resultCode == Activity.RESULT_OK) {
-        deviceCredentialVerified = true
-      }
-    }
   var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(admin.lockoutUntilMillis) {
     while (nowMillis < admin.lockoutUntilMillis) {
@@ -122,7 +106,12 @@ fun DeveloperLockScreen(
   val lockoutRemainingSec =
     ((admin.lockoutUntilMillis - nowMillis) / 1000L).coerceAtLeast(0L)
   val isLockedOut = lockoutRemainingSec > 0L
-  val lockGlow = if (isLockedOut) StatusCoral else MaterialTheme.colorScheme.secondary
+  val lockGlow =
+    when {
+      isLockedOut -> StatusCoral
+      !isProvisioned -> StatusAmber
+      else -> MaterialTheme.colorScheme.secondary
+    }
 
   Scaffold(
     modifier = Modifier.fillMaxSize(),
@@ -191,7 +180,7 @@ fun DeveloperLockScreen(
           ) {
             GlowingRippleOrb(
               glowColor = lockGlow,
-              isActivePulse = !isLockedOut,
+              isActivePulse = isProvisioned && !isLockedOut,
               size = 54.dp,
             ) {
               NextOsBrandMark(size = 36.dp)
@@ -199,16 +188,16 @@ fun DeveloperLockScreen(
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text =
-                  if (admin.isDevPinConfigured) "Developer Mode Locked"
-                  else "Create Private Developer PIN",
+                  if (isProvisioned) "Developer Mode Locked"
+                  else "Developer Mode Unavailable",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
               )
               Text(
                 text =
-                  if (admin.isDevPinConfigured)
+                  if (isProvisioned)
                     "Enter your Developer Access PIN to manage sync settings, devices, releases, and rollout waves."
                   else
-                    "No PIN is stored in public source. Set a private Keystore-encrypted PIN (${DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH}+ chars) to lock Developer Mode.",
+                    "This build has no provisioned salted PBKDF2-SHA256 hash (NEXTOS_DEV_CODE_HASH). Developer Mode stays locked by default.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -220,8 +209,13 @@ fun DeveloperLockScreen(
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             StatusBadge(
-              if (admin.hasCustomPin || !admin.isDevPinConfigured) "PBKDF2 + Keystore" else "Private Build Hash",
-              StatusEmerald,
+              text =
+                when {
+                  !isProvisioned -> "Unprovisioned • Locked"
+                  admin.hasCustomPin -> "PBKDF2 + Keystore"
+                  else -> "PBKDF2 Build Secret"
+                },
+              color = if (isProvisioned) StatusEmerald else StatusAmber,
             )
             StatusBadge(
               text =
@@ -231,68 +225,53 @@ fun DeveloperLockScreen(
             )
           }
 
-          ForgeTextField(
-            value = admin.pinInput,
-            onValueChange = onPinChange,
-            label = {
-              Text(
-                if (admin.isDevPinConfigured) "Developer Access PIN"
-                else "New Private PIN (${DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH}+ chars)"
-              )
-            },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Filled.Shield, contentDescription = null) },
-            visualTransformation =
-              if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-              ForgeIconButton(
-                onClick = onToggleShowPin,
-                glowColor = lockGlow,
-                modifier = Modifier.testTag("toggle_pin_visibility"),
+          if (!isProvisioned) {
+            ForgeGlassBanner(accentColor = StatusAmber) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Icon(
-                  imageVector =
-                    if (admin.showPin) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                  contentDescription =
-                    if (admin.showPin) "Hide access code" else "Show access code",
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = StatusAmber)
+                Text(
+                  text = "First-time PIN setup and biometric bypass are disabled. Inject NEXTOS_DEV_CODE_HASH (salted pbkdf2_sha256) via GitHub Actions secrets at build time to enable Developer Mode.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
                 )
               }
-            },
-            keyboardOptions =
-              KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = if (admin.isDevPinConfigured) ImeAction.Done else ImeAction.Next,
-              ),
-            keyboardActions =
-              KeyboardActions(
-                onDone = {
-                  if (admin.isDevPinConfigured) onUnlockClick()
-                }
-              ),
-            isError = admin.pinErrorMessage != null,
-            glowColor = lockGlow,
-            modifier = Modifier.fillMaxWidth().testTag("developer_pin_input"),
-          )
-
-          if (!admin.isDevPinConfigured) {
+            }
+          } else {
             ForgeTextField(
-              value = confirmInitialPin,
-              onValueChange = { confirmInitialPin = it },
-              label = { Text("Confirm Private PIN") },
+              value = admin.pinInput,
+              onValueChange = onPinChange,
+              label = { Text("Developer Access PIN") },
               singleLine = true,
+              enabled = !isLockedOut,
               leadingIcon = { Icon(Icons.Filled.Shield, contentDescription = null) },
               visualTransformation =
                 if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
+              trailingIcon = {
+                ForgeIconButton(
+                  onClick = onToggleShowPin,
+                  glowColor = lockGlow,
+                  modifier = Modifier.testTag("toggle_pin_visibility"),
+                ) {
+                  Icon(
+                    imageVector =
+                      if (admin.showPin) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription =
+                      if (admin.showPin) "Hide access code" else "Show access code",
+                  )
+                }
+              },
               keyboardOptions =
                 KeyboardOptions(
                   keyboardType = KeyboardType.Password,
                   imeAction = ImeAction.Done,
                 ),
-              keyboardActions =
-                KeyboardActions(onDone = { onCreateInitialPin(admin.pinInput, confirmInitialPin) }),
+              keyboardActions = KeyboardActions(onDone = { onUnlockClick() }),
               isError = admin.pinErrorMessage != null,
               glowColor = lockGlow,
-              modifier = Modifier.fillMaxWidth().testTag("developer_confirm_pin_input"),
+              modifier = Modifier.fillMaxWidth().testTag("developer_pin_input"),
             )
           }
 
@@ -316,27 +295,23 @@ fun DeveloperLockScreen(
             }
           }
 
-          ForgeButton(
-            onClick = {
-              if (admin.isDevPinConfigured) onUnlockClick()
-              else onCreateInitialPin(admin.pinInput, confirmInitialPin)
-            },
-            enabled = !isLockedOut,
-            glowColor = lockGlow,
-            modifier = Modifier.fillMaxWidth().testTag("unlock_developer_portal_button"),
-          ) {
-            Icon(Icons.Filled.LockOpen, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text =
-                when {
-                  isLockedOut -> "Locked (${lockoutRemainingSec}s)"
-                  !admin.isDevPinConfigured -> "Save Private PIN & Unlock"
-                  else -> "Unlock Developer Mode"
-                },
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
+          if (isProvisioned) {
+            ForgeButton(
+              onClick = onUnlockClick,
+              enabled = !isLockedOut,
+              glowColor = lockGlow,
+              modifier = Modifier.fillMaxWidth().testTag("unlock_developer_portal_button"),
+            ) {
+              Icon(Icons.Filled.LockOpen, contentDescription = null)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text =
+                  if (isLockedOut) "Locked (${lockoutRemainingSec}s)"
+                  else "Unlock Developer Mode",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
           }
 
           ForgeOutlinedButton(
@@ -349,7 +324,7 @@ fun DeveloperLockScreen(
             Text("Open Public User Portal (/user)")
           }
 
-          if (admin.isDevPinConfigured) {
+          if (isProvisioned) {
             ForgeOutlinedButton(
               onClick = { showRecoveryPanel = !showRecoveryPanel },
               glowColor = MaterialTheme.colorScheme.tertiary,
@@ -368,91 +343,78 @@ fun DeveloperLockScreen(
               ForgeGlassBanner(accentColor = MaterialTheme.colorScheme.tertiary) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                   Text(
-                    text = "Maintainer Recovery (No Public Backdoor)",
+                    text = "Non-Biometric Owner Recovery",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                   )
-                  if (isDeviceSecure && !deviceCredentialVerified) {
-                    ForgeOutlinedButton(
-                      onClick = {
-                        @Suppress("DEPRECATION")
-                        val intent = keyguardManager?.createConfirmDeviceCredentialIntent(
-                          "NextOS Owner Recovery",
-                          "Verify your device screen lock to reset the local Developer PIN.",
-                        )
-                        if (intent != null) {
-                          deviceCredentialLauncher.launch(intent)
-                        }
-                      },
-                      glowColor = MaterialTheme.colorScheme.tertiary,
-                      modifier = Modifier.fillMaxWidth().testTag("recover_via_device_lock_button"),
-                    ) {
-                      Text("Verify Device Screen Lock")
-                    }
-                  }
-                  if (deviceCredentialVerified || hasOwnerSecret) {
-                    if (hasOwnerSecret && !deviceCredentialVerified) {
-                      ForgeTextField(
-                        value = ownerSecretInput,
-                        onValueChange = { ownerSecretInput = it },
-                        label = { Text("Private Build Owner Passcode") },
-                        singleLine = true,
-                        visualTransformation =
-                          if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
-                        glowColor = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.fillMaxWidth().testTag("owner_recovery_passcode_input"),
+                  Text(
+                    text =
+                      if (hasDedicatedRecovery)
+                        "Verify with your build-provisioned recovery secret (NEXTOS_DEV_RECOVERY_HASH) to reset the local Keystore PIN."
+                      else
+                        "Verify with your build-provisioned owner passcode (NEXTOS_DEV_CODE_HASH) to reset the local Keystore PIN.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  ForgeTextField(
+                    value = ownerSecretInput,
+                    onValueChange = { ownerSecretInput = it },
+                    label = {
+                      Text(
+                        if (hasDedicatedRecovery) "Build Recovery Secret"
+                        else "Build Owner Passcode"
                       )
-                    }
-                    ForgeTextField(
-                      value = recoveryNewPin,
-                      onValueChange = { recoveryNewPin = it },
-                      label = { Text("New Private PIN (${DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH}+ chars)") },
-                      singleLine = true,
-                      visualTransformation =
-                        if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
-                      glowColor = MaterialTheme.colorScheme.tertiary,
-                      modifier = Modifier.fillMaxWidth().testTag("owner_recovery_new_pin_input"),
-                    )
-                    ForgeTextField(
-                      value = recoveryConfirmPin,
-                      onValueChange = { recoveryConfirmPin = it },
-                      label = { Text("Confirm New PIN") },
-                      singleLine = true,
-                      visualTransformation =
-                        if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
-                      glowColor = MaterialTheme.colorScheme.tertiary,
-                      modifier = Modifier.fillMaxWidth().testTag("owner_recovery_confirm_pin_input"),
-                    )
-                    ForgeButton(
-                      onClick = {
-                        val ok =
-                          if (deviceCredentialVerified) {
-                            onRecoverAfterDeviceCredential(recoveryNewPin, recoveryConfirmPin)
-                          } else {
-                            onRecoverWithOwnerPasscode(
-                              ownerSecretInput,
-                              recoveryNewPin,
-                              recoveryConfirmPin,
-                            )
-                          }
-                        if (ok) {
-                          ownerSecretInput = ""
-                          recoveryNewPin = ""
-                          recoveryConfirmPin = ""
-                          deviceCredentialVerified = false
-                          showRecoveryPanel = false
-                        }
-                      },
-                      enabled = !isLockedOut,
-                      glowColor = MaterialTheme.colorScheme.tertiary,
-                      modifier = Modifier.fillMaxWidth().testTag("owner_recovery_submit_button"),
-                    ) {
-                      Text("Reset Local Developer PIN & Unlock")
-                    }
-                  } else if (!isDeviceSecure) {
+                    },
+                    singleLine = true,
+                    enabled = !isLockedOut,
+                    visualTransformation =
+                      if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    glowColor = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.fillMaxWidth().testTag("owner_recovery_passcode_input"),
+                  )
+                  ForgeTextField(
+                    value = recoveryNewPin,
+                    onValueChange = { recoveryNewPin = it },
+                    label = { Text("New Private PIN (${DeveloperAccessConfig.MIN_CUSTOM_PIN_LENGTH}+ chars)") },
+                    singleLine = true,
+                    enabled = !isLockedOut,
+                    visualTransformation =
+                      if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    glowColor = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.fillMaxWidth().testTag("owner_recovery_new_pin_input"),
+                  )
+                  ForgeTextField(
+                    value = recoveryConfirmPin,
+                    onValueChange = { recoveryConfirmPin = it },
+                    label = { Text("Confirm New PIN") },
+                    singleLine = true,
+                    enabled = !isLockedOut,
+                    visualTransformation =
+                      if (admin.showPin) VisualTransformation.None else PasswordVisualTransformation(),
+                    glowColor = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.fillMaxWidth().testTag("owner_recovery_confirm_pin_input"),
+                  )
+                  ForgeButton(
+                    onClick = {
+                      val ok =
+                        onRecoverWithOwnerPasscode(
+                          ownerSecretInput,
+                          recoveryNewPin,
+                          recoveryConfirmPin,
+                        )
+                      if (ok) {
+                        ownerSecretInput = ""
+                        recoveryNewPin = ""
+                        recoveryConfirmPin = ""
+                        showRecoveryPanel = false
+                      }
+                    },
+                    enabled = !isLockedOut,
+                    glowColor = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.fillMaxWidth().testTag("owner_recovery_submit_button"),
+                  ) {
                     Text(
-                      text = "Set a device screen lock (PIN/pattern/biometric) in Android Settings or sign a build with NEXTOS_DEV_CODE_HASH to enable owner recovery.",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      if (isLockedOut) "Locked (${lockoutRemainingSec}s)"
+                      else "Reset Local Developer PIN & Unlock"
                     )
                   }
                 }
@@ -461,7 +423,7 @@ fun DeveloperLockScreen(
           }
 
           Text(
-            text = "Salted PBKDF2 / SHA-256 verification. UI unlock never embeds GitHub write credentials; /user portal stays read-only.",
+            text = "Constant-time salted PBKDF2-SHA256 verification (5-attempt / 30s cooldown, no biometric bypass). Write actions require server/workflow auth; /user remains read-only.",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )

@@ -1,52 +1,31 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import java.io.File
-import java.security.SecureRandom
 import java.util.Properties
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
-fun resolveDevAccessHash(rootDir: File): String {
-  val envHash = System.getenv("NEXTOS_DEV_CODE_HASH")?.trim().orEmpty()
-  val envRaw = System.getenv("NEXTOS_DEV_PASSCODE")?.trim().orEmpty()
-  var candidateHash = envHash
-  var candidateRaw = envRaw
+fun resolvePbkdf2SecretHash(rootDir: File, secretName: String): String {
+  var candidateHash = System.getenv(secretName)?.trim().orEmpty()
   val dotEnvFile = File(rootDir, ".env")
-  if (candidateHash.isEmpty() && candidateRaw.isEmpty() && dotEnvFile.isFile) {
+  if (candidateHash.isEmpty() && dotEnvFile.isFile) {
     val props = Properties()
     runCatching { dotEnvFile.inputStream().use { props.load(it) } }
-    candidateHash = props.getProperty("NEXTOS_DEV_CODE_HASH", "").trim()
-    candidateRaw = props.getProperty("NEXTOS_DEV_PASSCODE", "").trim()
+    candidateHash = props.getProperty(secretName, "").trim()
   }
-  val hex64 = Regex("^[0-9a-f]{64}$")
-  val normalizedHash = candidateHash.lowercase()
-  if (hex64.matches(normalizedHash)) {
-    return normalizedHash
+  val parts = candidateHash.split('$')
+  if (parts.size != 4 || parts[0] != "pbkdf2_sha256") {
+    return ""
   }
-  val pbkdf2Parts = candidateHash.split('$')
-  if (
-    pbkdf2Parts.size == 4 &&
-      pbkdf2Parts[0] == "pbkdf2_sha256" &&
-      (pbkdf2Parts[1].toIntOrNull() ?: 0) in 10_000..1_000_000 &&
-      pbkdf2Parts[2].length in 16..128 &&
-      hex64.matches(pbkdf2Parts[3].lowercase())
-  ) {
-    return "${pbkdf2Parts[0]}$${pbkdf2Parts[1]}$${pbkdf2Parts[2].lowercase()}$${pbkdf2Parts[3].lowercase()}"
-  }
-  if (candidateRaw.isNotEmpty()) {
-    val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-    val saltHex = salt.joinToString("") { "%02x".format(it) }
-    val iterations = 100_000
-    val spec = PBEKeySpec(candidateRaw.toCharArray(), salt, iterations, 256)
-    val derived =
-      try {
-        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
-      } finally {
-        spec.clearPassword()
-      }
-    val digestHex = derived.joinToString("") { "%02x".format(it) }
-    return "pbkdf2_sha256$$iterations$$saltHex$$digestHex"
-  }
-  return ""
+  val iterations = parts[1].toIntOrNull() ?: return ""
+  val saltHex = parts[2].lowercase()
+  val digestHex = parts[3].lowercase()
+  val hex = Regex("^[0-9a-f]+$")
+  val valid =
+    iterations in 100_000..1_000_000 &&
+      saltHex.length in 16..128 &&
+      saltHex.length % 2 == 0 &&
+      digestHex.length == 64 &&
+      hex.matches(saltHex) &&
+      hex.matches(digestHex)
+  return if (valid) "pbkdf2_sha256$$iterations$$saltHex$$digestHex" else ""
 }
 
 plugins {
@@ -68,7 +47,16 @@ android {
     versionCode = 120
     versionName = "1.2.0-canary.1"
 
-    buildConfigField("String", "DEV_ACCESS_HASH", "\"${resolveDevAccessHash(rootDir)}\"")
+    buildConfigField(
+      "String",
+      "DEV_ACCESS_HASH",
+      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_CODE_HASH")}\"",
+    )
+    buildConfigField(
+      "String",
+      "DEV_RECOVERY_HASH",
+      "\"${resolvePbkdf2SecretHash(rootDir, "NEXTOS_DEV_RECOVERY_HASH")}\"",
+    )
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

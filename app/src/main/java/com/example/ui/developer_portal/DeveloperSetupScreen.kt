@@ -528,7 +528,7 @@ fun DeveloperSetupScreen(
               ForgeTextField(
                 value = newPinInput,
                 onValueChange = { newPinInput = it },
-                label = { Text("New PIN (4+ chars)") },
+                label = { Text("New PIN (6+ chars)") },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.weight(1f).testTag("rotate_new_pin_input"),

@@ -138,30 +138,29 @@ export async function verifyPasscodeHash(candidatePasscode, storedHash) {
   const expected = String(storedHash || "").trim();
   if (!candidate || !expected) return false;
 
-  if (expected.startsWith("pbkdf2_sha256$")) {
-    const parts = expected.split("$");
-    if (parts.length !== 4) return false;
-    const iters = Number.parseInt(parts[1], 10);
-    const saltHex = parts[2].toLowerCase();
-    const expectedHex = parts[3].toLowerCase();
-    if (!Number.isFinite(iters) || iters < 10_000 || iters > 1_000_000 || !HEX_64_REGEX.test(expectedHex)) {
-      return false;
-    }
-    const recomputed = await hashPasscodePbkdf2(candidate, saltHex, iters);
-    const recomputedHex = recomputed.split("$")[3];
-    return timingSafeEqualBytes(TEXT_ENCODER.encode(recomputedHex), TEXT_ENCODER.encode(expectedHex));
+  if (!expected.startsWith("pbkdf2_sha256$")) {
+    return false;
   }
-
-  if (expected.startsWith("sha256$")) {
-    const parts = expected.split("$");
-    if (parts.length !== 3 || !HEX_64_REGEX.test(parts[2].toLowerCase())) return false;
-    const digest = new Uint8Array(
-      await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(`${parts[1]}:${candidate}`))
-    );
-    return timingSafeEqualBytes(TEXT_ENCODER.encode(bytesToHex(digest)), TEXT_ENCODER.encode(parts[2].toLowerCase()));
+  const parts = expected.split("$");
+  if (parts.length !== 4) return false;
+  const iters = Number.parseInt(parts[1], 10);
+  const saltHex = parts[2].toLowerCase();
+  const expectedHex = parts[3].toLowerCase();
+  if (
+    !Number.isFinite(iters) ||
+    iters < 100_000 ||
+    iters > 1_000_000 ||
+    saltHex.length < 16 ||
+    saltHex.length > 128 ||
+    saltHex.length % 2 !== 0 ||
+    !/^[0-9a-f]+$/.test(saltHex) ||
+    !HEX_64_REGEX.test(expectedHex)
+  ) {
+    return false;
   }
-
-  return false;
+  const recomputed = await hashPasscodePbkdf2(candidate, saltHex, iters);
+  const recomputedHex = recomputed.split("$")[3];
+  return timingSafeEqualBytes(TEXT_ENCODER.encode(recomputedHex), TEXT_ENCODER.encode(expectedHex));
 }
 
 function hasForbiddenKeys(val, depth = 0) {

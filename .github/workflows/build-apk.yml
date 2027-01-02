@@ -106,7 +106,7 @@ jobs:
       - name: Build Debug APK
         env:
           NEXTOS_DEV_CODE_HASH: ${{ secrets.NEXTOS_DEV_CODE_HASH }}
-          NEXTOS_DEV_PASSCODE: ${{ secrets.NEXTOS_DEV_PASSCODE }}
+          NEXTOS_DEV_RECOVERY_HASH: ${{ secrets.NEXTOS_DEV_RECOVERY_HASH }}
         run: >
           $GRADLE_CMD assembleDebug
           -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
